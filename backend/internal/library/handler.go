@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -70,7 +71,8 @@ type RecentDocument struct {
 }
 
 type RecentDocuments struct {
-	Documents []RecentDocument `json:"documents"`
+	Documents  []RecentDocument `json:"documents"`
+	NextCursor string           `json:"nextCursor"`
 }
 
 type NewDocument struct {
@@ -139,17 +141,55 @@ func Register(api huma.API, db *gorm.DB) {
 		return &out, httpError(err)
 	})
 
-	huma.Get(api, "/api/documents/recent", func(ctx context.Context, _ *struct{}) (*body[RecentDocuments], error) {
+	type recentInput struct {
+		Query  string `query:"q"`
+		Cursor string `query:"cursor"`
+	}
+	huma.Get(api, "/api/documents/recent", func(ctx context.Context, in *recentInput) (*body[RecentDocuments], error) {
+		const pageSize = 10
+		// 旧文档没有创建时间，统一排在末尾，仍可按 ID 继续翻页。
+		const created = "COALESCE(wiki_documents.created_at, '-infinity'::timestamptz)"
 		var out body[RecentDocuments]
-		err := documents(ctx, true).
+		q := documents(ctx, true).
 			Select(`wiki_documents.id, wiki_documents.title, slug, created_at, updated_at, version,
 				left(content, 512) AS excerpt, b.title AS book_title, b.path AS book_path`).
-			Joins("JOIN wiki_books b ON b.id = wiki_documents.book_id AND b.visible").
-			Order("created_at DESC NULLS LAST, wiki_documents.id DESC").Find(&out.Body.Documents).Error
+			Joins("JOIN wiki_books b ON b.id = wiki_documents.book_id AND b.visible")
+		if term := strings.TrimSpace(in.Query); term != "" {
+			q = q.Where("strpos(lower(wiki_documents.title), lower(?)) > 0", term)
+		}
+		if in.Cursor != "" {
+			date, rawID, _ := strings.Cut(in.Cursor, ",")
+			id, err := strconv.ParseInt(rawID, 10, 64)
+			if err != nil || id < 1 {
+				return nil, huma.Error422UnprocessableEntity("无效的分页游标")
+			}
+			var before *time.Time
+			if date != "" {
+				t, err := time.Parse(time.RFC3339Nano, date)
+				if err != nil {
+					return nil, huma.Error422UnprocessableEntity("无效的分页游标")
+				}
+				before = &t
+			}
+			q = q.Where("("+created+", wiki_documents.id) < (COALESCE(?::timestamptz, '-infinity'), ?)", before, id)
+		}
+		err := q.Order(created + " DESC, wiki_documents.id DESC").Limit(pageSize + 1).Find(&out.Body.Documents).Error
+		if err != nil {
+			return nil, httpError(err)
+		}
+		if len(out.Body.Documents) > pageSize {
+			out.Body.Documents = out.Body.Documents[:pageSize]
+			last := out.Body.Documents[pageSize-1]
+			date := ""
+			if last.CreatedAt != nil {
+				date = last.CreatedAt.UTC().Format(time.RFC3339Nano)
+			}
+			out.Body.NextCursor = date + "," + strconv.FormatInt(last.ID, 10)
+		}
 		for i, doc := range out.Body.Documents {
 			out.Body.Documents[i].Excerpt = documentExcerpt(doc.Excerpt)
 		}
-		return &out, httpError(err)
+		return &out, nil
 	})
 
 	huma.Get(api, "/api/documents/{id}", func(ctx context.Context, in *readDocument) (*body[Document], error) {

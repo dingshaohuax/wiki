@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import useInfiniteScroll from 'react-infinite-scroll-hook'
 import {
   LuArrowRight, LuBookOpen, LuBookPlus, LuChevronRight, LuClock3, LuFileText, LuFolder, LuFolderPlus, LuFolders,
   LuLayoutGrid, LuList, LuLockKeyhole, LuPencil, LuSearchX,
@@ -62,7 +63,7 @@ export default function Library({ admin, search, view, select }: {
       </div>}
     </div>
     {error && <div className="notice" role="alert">{error} <button className="btn" onClick={load}>重试</button></div>}
-    {recent ? <RecentDocuments query={q} /> : <section aria-label="手册" className={list ? 'books rows' : 'books'}>
+    {recent ? <RecentDocuments key={q} query={q} /> : <section aria-label="手册" className={list ? 'books rows' : 'books'}>
       {matches.map(b => {
         const category = categories.find(c => c.id === b.categoryId)
         return <article className="book" key={b.id}>
@@ -101,37 +102,56 @@ const publishedTime = new Intl.DateTimeFormat('zh-CN', {
 })
 
 function RecentDocuments({ query }: { query: string }) {
-  const [docs, setDocs] = useState<RecentDocument[]>()
+  const [docs, setDocs] = useState<RecentDocument[]>([])
+  const [cursor, setCursor] = useState('')
+  const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  function load() {
-    setError('')
-    request<{ documents: RecentDocument[] }>('/api/documents/recent')
-      .then(data => setDocs(data.documents)).catch(e => setError(e.message))
-  }
-  useEffect(load, [])
+  const [infiniteRef] = useInfiniteScroll({
+    loading, hasNextPage: !!cursor, onLoadMore: load, disabled: !!error,
+  })
 
-  if (!docs) return <div className="notice" role="status">
-    {error || '正在加载文档…'} {error && <button className="btn" onClick={load}>重试</button>}
-  </div>
-  const matches = docs.filter(d => d.title.toLowerCase().includes(query))
-  if (!matches.length) return <div className="empty">
+  function load() {
+    setLoading(true)
+    setError('')
+    const params = new URLSearchParams()
+    if (query) params.set('q', query)
+    if (cursor) params.set('cursor', cursor)
+    request<{ documents: RecentDocument[]; nextCursor: string }>(`/api/documents/recent?${params}`)
+      .then(data => {
+        setDocs(prev => prev.concat(data.documents))
+        setCursor(data.nextCursor)
+      })
+      .catch(e => setError(e.message))
+      .finally(() => setLoading(false))
+  }
+  useEffect(() => {
+    const timer = setTimeout(load, query ? 250 : 0)
+    return () => clearTimeout(timer)
+  }, [])
+
+  if (!docs.length && !loading && !error) return <div className="empty">
     {query ? <LuSearchX /> : <LuFileText />}
     <h2>{query ? '没有找到匹配的文档' : '暂无公开文档'}</h2>
   </div>
-  return <ul className="recent-docs" aria-label="最近发布">
-    {matches.map(d => {
-      const date = d.createdAt ?? d.updatedAt
-      return <li key={d.id}>
-        <a href={`/book/${d.bookPath}/${encodeURIComponent(d.slug || d.id)}`}>
-          <h2>{d.title}</h2>
-          {d.excerpt && <p>{d.excerpt}</p>}
-          <div className="post-meta">
-            <span><LuBookOpen />{d.bookTitle}</span>
-            <time dateTime={date}><LuClock3 />{d.createdAt || d.version === 1 ? '发布于' : '更新于'} {publishedTime.format(new Date(date))}</time>
-            <span className="read-more">阅读全文<LuArrowRight /></span>
-          </div>
-        </a>
-      </li>
-    })}
-  </ul>
+  return <>
+    <ul className="recent-docs" aria-label="最近发布">
+      {docs.map(d => {
+        const date = d.createdAt ?? d.updatedAt
+        return <li key={d.id}>
+          <a href={`/book/${d.bookPath}/${encodeURIComponent(d.slug || d.id)}`}>
+            <h2>{d.title}</h2>
+            {d.excerpt && <p>{d.excerpt}</p>}
+            <div className="post-meta">
+              <span><LuBookOpen />{d.bookTitle}</span>
+              <time dateTime={date}><LuClock3 />{d.createdAt || d.version === 1 ? '发布于' : '更新于'} {publishedTime.format(new Date(date))}</time>
+              <span className="read-more">阅读全文<LuArrowRight /></span>
+            </div>
+          </a>
+        </li>
+      })}
+    </ul>
+    {(cursor || loading || error) && <div className="notice" role="status" ref={infiniteRef}>
+      {loading ? '正在加载文档…' : <>{error} <button className="btn" onClick={load}>{error ? '重试' : '加载更多'}</button></>}
+    </div>}
+  </>
 }

@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"regexp"
 	"slices"
@@ -79,9 +80,12 @@ func TestWiki(t *testing.T) {
 		}
 		return res
 	}
-	checkChapters := func(path string, session *http.Cookie, want ...int64) {
+	checkChapters := func(path string, session *http.Cookie, want ...int64) string {
 		t.Helper()
-		var list library.DocumentList
+		var list struct {
+			library.DocumentList
+			NextCursor string `json:"nextCursor"`
+		}
 		if err := json.Unmarshal(request("GET", path, "", session, 200).Body.Bytes(), &list); err != nil {
 			t.Fatal(err)
 		}
@@ -92,6 +96,7 @@ func TestWiki(t *testing.T) {
 		if !slices.Equal(ids, want) {
 			t.Fatalf("%s 文档 ID = %v，期望 %v", path, ids, want)
 		}
+		return list.NextCursor
 	}
 	const category = `{"name":"知识库","description":"","cover":""}`
 	request("POST", "categories", category, nil, 401)
@@ -224,6 +229,23 @@ func TestWiki(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkChapters("documents/recent", nil, 4, 2, 3, 1)
+
+	// 第一页在相同创建时间处截断，第二页在没有创建时间的旧文档中截断。
+	if err := tx.Exec(`INSERT INTO wiki_documents (book_id, title, created_at)
+		SELECT 1, CASE WHEN n = 1 THEN '教程 Go%_示例' ELSE 'GoX' END, CASE WHEN n > 6 THEN now() END
+		FROM generate_series(1, 17) AS n`).Error; err != nil {
+		t.Fatal(err)
+	}
+	cursor := checkChapters("documents/recent", nil, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12)
+	request("POST", "documents", `{"bookId":1,"title":"Go%X GoX_","content":"Go%_"}`, cookie, 201)
+	cursor = checkChapters("documents/recent?cursor="+url.QueryEscape(cursor), nil, 11, 4, 2, 10, 9, 8, 7, 6, 5, 3)
+	if checkChapters("documents/recent?cursor="+url.QueryEscape(cursor), nil, 1) != "" {
+		t.Fatal("最近发布末页仍返回游标")
+	}
+	checkChapters("documents/recent?q="+url.QueryEscape("go%_"), nil, 5)
+	cursor = checkChapters("documents/recent?q=go", nil, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13)
+	checkChapters("documents/recent?q=go&cursor="+url.QueryEscape(cursor), nil, 12, 11, 10, 9, 8, 7, 6, 5)
+	request("GET", "documents/recent?cursor=invalid", "", nil, 422)
 
 	request("DELETE", "categories/1", "", cookie, 409)
 	request("POST", "auth/logout", "", cookie, 204)

@@ -50,6 +50,8 @@ ALTER TABLE wiki_documents
 -- 先加列再设默认值，避免把升级时间写成旧文档的创建时间。
 ALTER TABLE wiki_documents ALTER COLUMN created_at SET DEFAULT now();
 
+CREATE INDEX IF NOT EXISTS wiki_documents_recent_idx
+    ON wiki_documents (COALESCE(created_at, '-infinity'::timestamptz) DESC, id DESC) WHERE visible;
 CREATE UNIQUE INDEX IF NOT EXISTS wiki_documents_slug_idx ON wiki_documents(book_id, slug);
 CREATE UNIQUE INDEX IF NOT EXISTS wiki_documents_book_id_idx ON wiki_documents(book_id, id);
 CREATE INDEX IF NOT EXISTS wiki_documents_parent_idx ON wiki_documents(book_id, parent_id, position, id);
