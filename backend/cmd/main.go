@@ -1,0 +1,59 @@
+package main
+
+import (
+	"cmp"
+	"log"
+	"net/http"
+	"os"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humago"
+	"github.com/dingshaohuax/wiki/backend/internal/auth"
+	"github.com/dingshaohuax/wiki/backend/internal/library"
+	"github.com/dingshaohuax/wiki/backend/internal/platform/database"
+	"gorm.io/gorm"
+)
+
+func main() {
+	if err := run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run() error {
+	admin, err := auth.New()
+	if err != nil {
+		return err
+	}
+	defer admin.Close()
+	db, closeDB, err := database.OpenPostgres()
+	if err != nil {
+		return err
+	}
+	defer closeDB()
+	if err := library.Init(db); err != nil {
+		return err
+	}
+
+	server := &http.Server{
+		Addr:              "127.0.0.1:" + cmp.Or(os.Getenv("HTTP_PORT"), "18081"),
+		Handler:           newHandler(db, admin),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+	log.Printf("知屿 Wiki  http://%s", server.Addr)
+	return server.ListenAndServe()
+}
+
+func newHandler(db *gorm.DB, admin *auth.Auth) http.Handler {
+	mux := http.NewServeMux()
+	config := huma.DefaultConfig("知屿 Wiki", "1.0.0")
+	config.DocsPath = "/api/docs"
+	config.OpenAPIPath = "/api/openapi"
+	config.CreateHooks = nil
+	api := humago.New(mux, config)
+	admin.Register(api)
+	library.Register(api, db)
+	registerWeb(mux)
+	return http.NewCrossOriginProtection().Handler(admin.Middleware(mux))
+}

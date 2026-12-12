@@ -1,0 +1,9 @@
+.DS_Store
+.env
+.env.*
+!.env.example
+/.local/
+/frontend/node_modules/
+/backend/cmd/.wrangler/
+/backend/cmd/dist/
+/dist/

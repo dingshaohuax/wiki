@@ -1,0 +1,53 @@
+:is(.document-tree, .document-drag-preview) ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+:is(.document-tree, .document-drag-preview) ul.document-children { padding-inline-start: .75rem; }
+:is(.document-tree, .document-drag-preview) .reader-chapter { display: flow-root; }
+.document-tree .reader-chapter > a, .document-preview-title {
+  padding: 6px 12px;
+  padding-inline-end: 2.5rem;
+  font-size: 14px;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+  margin: 2px 0 0;
+}
+.document-tree a[draggable=false] { touch-action: manipulation; user-select: none; cursor: grab; }
+.document-tree a small { margin-inline-start: 6px; color: var(--muted); white-space: nowrap; }
+.document-tree :is(a, button):focus-visible { outline: 2px solid var(--playground-focus, #1765d8); outline-offset: -2px; }
+.document-branch[data-dragging] { outline: 1px dashed var(--playground-muted); outline-offset: -1px; border-radius: .5rem; }
+.document-branch[data-dragging] > * { opacity: 0; }
+.document-preview-title { display: block; color: var(--playground-nav-text); border-radius: 8px; }
+.document-preview-title[aria-current=page] {
+  background: var(--playground-hover, rgb(127 163 255 / 16%));
+  color: var(--playground-accent, #07f);
+}
+.document-drag-preview { position: fixed; pointer-events: none; }
+.document-drag-preview > ul {
+  position: relative;
+  inset-inline-start: .75rem;
+  border-radius: .5rem;
+  background: var(--playground-surface);
+  opacity: .4;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 18%), 0 1px 4px rgb(0 0 0 / 10%);
+}
+.document-tree .document-row[data-drop-placement=inside] a {
+  background: color-mix(in srgb, var(--playground-focus, #1765d8) 12%, var(--playground-surface));
+  box-shadow: inset 0 0 0 1px var(--playground-focus, #1765d8);
+}
+.document-row::before, .document-row::after, .document-branch::after {
+  display: block;
+  block-size: 0;
+  content: '';
+}
+.document-row[data-drop-placement=before]::before,
+.document-branch:not([data-nested-drop-after]) > .document-row[data-drop-placement=after]::after,
+.document-branch[data-nested-drop-after]::after {
+  --drop-line-color: var(--playground-focus, #1765d8);
+  block-size: 1.5rem;
+  background: linear-gradient(var(--drop-line-color), var(--drop-line-color)) center / 100% 2px no-repeat;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .document-row::before, .document-row::after, .document-branch::after { transition: block-size 130ms ease-out; }
+}

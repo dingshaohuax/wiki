@@ -1,0 +1,210 @@
+package auth
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"math/big"
+	"net/http"
+	"net/mail"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/redis/go-redis/v9"
+)
+
+const (
+	cookieName = "wiki_session"
+	sessionTTL = 7 * 24 * time.Hour
+)
+
+type Auth struct {
+	email  string
+	secure bool
+	send   func(string) error
+
+	// shortcut: 验证码只在发码进程有效，多实例部署时需粘性路由或共享验证码。
+	mu       sync.Mutex
+	code     string
+	sentAt   time.Time
+	tries    int
+	redis    *redis.Client
+	sessions map[string]time.Time
+}
+
+func New() (*Auth, error) {
+	a := &Auth{
+		email:  strings.TrimSpace(os.Getenv("USER_EMAIL")),
+		secure: os.Getenv("COOKIE_SECURE") == "true",
+	}
+	if a.email == "" {
+		return a, nil
+	}
+	if !validAddress(a.email) {
+		return nil, errors.New("USER_EMAIL 应为完整邮箱地址")
+	}
+	if os.Getenv("AUTH_LOG_CODE") == "true" {
+		a.send = func(code string) error {
+			log.Printf("本地登录验证码 %s，5 分钟内有效", code)
+			return nil
+		}
+	} else if os.Getenv("EMAIL_SMTP_HOST") != "" {
+		send, err := smtpSender(a.email)
+		if err != nil {
+			return nil, err
+		}
+		a.send = send
+	}
+	if a.send != nil {
+		if err := a.openSessions(); err != nil {
+			return nil, err
+		}
+	}
+	return a, nil
+}
+
+func validAddress(s string) bool {
+	addr, err := mail.ParseAddress(s)
+	return err == nil && addr.Address == s && !strings.ContainsAny(s, "\r\n")
+}
+
+type sessionKey struct{}
+
+func IsAdmin(ctx context.Context) bool {
+	return ctx.Value(sessionKey{}) != nil
+}
+
+func (a *Auth) Middleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			w.Header().Set("Cache-Control", "no-store")
+			if cookie, err := r.Cookie(cookieName); err == nil && cookie.Value != "" && a.send != nil {
+				key := a.sessionKey(cookie.Value)
+				ok, err := a.validSession(r.Context(), key)
+				if err != nil {
+					w.Header().Set("Content-Type", "application/problem+json")
+					w.WriteHeader(http.StatusServiceUnavailable)
+					json.NewEncoder(w).Encode(huma.Error503ServiceUnavailable("登录服务暂时不可用"))
+					return
+				}
+				if ok {
+					r = r.WithContext(context.WithValue(r.Context(), sessionKey{}, key))
+				}
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+type cookieOutput struct {
+	Cookie http.Cookie `header:"Set-Cookie"`
+}
+
+func (a *Auth) cookie(token string, maxAge int) *cookieOutput {
+	return &cookieOutput{Cookie: http.Cookie{
+		Name: cookieName, Value: token, MaxAge: maxAge, Path: "/api/",
+		HttpOnly: true, Secure: a.secure, SameSite: http.SameSiteLaxMode,
+	}}
+}
+
+func (a *Auth) Register(api huma.API) {
+	type sessionOutput struct {
+		Body struct {
+			Admin        bool `json:"admin"`
+			LoginEnabled bool `json:"loginEnabled"`
+		}
+	}
+	huma.Get(api, "/api/session", func(ctx context.Context, _ *struct{}) (*sessionOutput, error) {
+		out := &sessionOutput{}
+		out.Body.Admin = IsAdmin(ctx)
+		out.Body.LoginEnabled = a.send != nil
+		return out, nil
+	})
+	huma.Post(api, "/api/auth/code", a.requestCode)
+	huma.Post(api, "/api/auth/login", a.login)
+	huma.Post(api, "/api/auth/logout", func(ctx context.Context, _ *struct{}) (*cookieOutput, error) {
+		if err := a.replaceSession(ctx, ""); err != nil {
+			return nil, huma.Error503ServiceUnavailable("登录服务暂时不可用")
+		}
+		return a.cookie("", -1), nil
+	})
+}
+
+type codeInput struct {
+	Body struct {
+		Email string `json:"email" format:"email" maxLength:"254"`
+	}
+}
+
+func (a *Auth) requestCode(_ context.Context, in *codeInput) (*struct{}, error) {
+	if a.send == nil {
+		return nil, huma.Error403Forbidden("站点未开启登录")
+	}
+	// 统一响应，避免通过邮件发送耗时或冷却提示猜测管理员邮箱。
+	if strings.EqualFold(in.Body.Email, a.email) {
+		go a.sendCode()
+	}
+	return nil, nil
+}
+
+func (a *Auth) sendCode() {
+	a.mu.Lock()
+	if time.Since(a.sentAt) < time.Minute {
+		a.mu.Unlock()
+		return
+	}
+	n, err := rand.Int(rand.Reader, big.NewInt(1000000))
+	if err != nil {
+		a.mu.Unlock()
+		log.Print("生成验证码失败")
+		return
+	}
+	code := fmt.Sprintf("%06d", n)
+	a.code, a.sentAt, a.tries = code, time.Now(), 5
+	a.mu.Unlock()
+	if err := a.send(code); err != nil {
+		log.Printf("发送登录验证码失败：%v", err)
+		a.mu.Lock()
+		a.tries = 0
+		a.mu.Unlock()
+	}
+}
+
+type loginInput struct {
+	Body struct {
+		Email string `json:"email" format:"email" maxLength:"254"`
+		Code  string `json:"code" pattern:"^[0-9]{6}$"`
+	}
+}
+
+func (a *Auth) consumeCode(email, code string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.tries == 0 || time.Since(a.sentAt) >= 5*time.Minute || !strings.EqualFold(email, a.email) {
+		return false
+	}
+	a.tries--
+	if subtle.ConstantTimeCompare([]byte(code), []byte(a.code)) != 1 {
+		return false
+	}
+	a.code, a.tries = "", 0
+	return true
+}
+
+func (a *Auth) login(ctx context.Context, in *loginInput) (*cookieOutput, error) {
+	if !a.consumeCode(in.Body.Email, in.Body.Code) {
+		return nil, huma.Error401Unauthorized("邮箱或验证码有误，或验证码已失效")
+	}
+	token := rand.Text()
+	if err := a.replaceSession(ctx, a.sessionKey(token)); err != nil {
+		return nil, huma.Error503ServiceUnavailable("登录服务暂时不可用")
+	}
+	return a.cookie(token, int(sessionTTL.Seconds())), nil
+}

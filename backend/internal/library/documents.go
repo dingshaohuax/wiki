@@ -1,0 +1,268 @@
+package library
+
+import (
+	"errors"
+	"math"
+	"regexp"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/danielgtaylor/huma/v2"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
+	"golang.org/x/text/unicode/norm"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+type DocumentList struct {
+	Documents []DocumentSummary `json:"documents"`
+}
+
+type ImportDocuments struct {
+	BookID    int64         `json:"bookId" minimum:"1"`
+	ParentID  *int64        `json:"parentId,omitempty" nullable:"true" minimum:"1"`
+	Documents []ImportEntry `json:"documents" nullable:"false" minItems:"1" maxItems:"1000"`
+}
+
+type ImportEntry struct {
+	ParentIndex *int   `json:"parentIndex" minimum:"0"`
+	Title       string `json:"title" maxLength:"180"`
+	Content     string `json:"content" maxLength:"2000000"`
+}
+
+type MoveDocument struct {
+	TargetID  int64  `json:"targetId" minimum:"1"`
+	Placement string `json:"placement" enum:"before,after,inside"`
+}
+
+type DocumentSlug struct {
+	Slug string `json:"slug"`
+}
+
+type DocumentVisibility struct {
+	Visible bool `json:"visible"`
+}
+
+// 只沿可见的父文档向上查，能到达根节点才允许阅读。UNION 也能终止异常的循环引用。
+const visibleDocument = `wiki_documents.visible AND EXISTS (
+	WITH RECURSIVE ancestors(parent_id) AS (
+		SELECT wiki_documents.parent_id
+		UNION
+		SELECT d.parent_id FROM wiki_documents d JOIN ancestors a ON d.id = a.parent_id
+		WHERE d.visible
+	)
+	SELECT 1 FROM ancestors WHERE parent_id IS NULL
+)`
+
+func listDocuments(db *gorm.DB, bookID int64, docs *[]DocumentSummary) error {
+	return db.Model(&Document{}).Where("book_id = ?", bookID).
+		Order("parent_id NULLS FIRST, position, id").Find(docs).Error
+}
+
+// shortcut: 只清理开头 512 字内的常见 Markdown 标记，需要完整语法支持时再用解析器。
+var (
+	excerptBlocks = regexp.MustCompile("(?ms)^```.*?(?:^```|\\z)|^~~~.*?(?:^~~~|\\z)|<!--.*?(?:-->|\\z)")
+	excerptMarkup = regexp.MustCompile(`(?m)^#{1,6}[ \t]+.*$|^[-+*>] |!\[[^\n\]]*\]\([^\n)]*\)|</?[a-zA-Z][^>\n]*>|\*\*|~~|\x60`)
+	excerptLinks  = regexp.MustCompile(`\[([^\]\n]+)\]\([^\n)]*\)`)
+)
+
+func documentExcerpt(markdown string) string {
+	text := strings.ReplaceAll(markdown, "\r\n", "\n")
+	text = excerptBlocks.ReplaceAllString(text, "")
+	text = excerptMarkup.ReplaceAllString(text, "")
+	text = excerptLinks.ReplaceAllString(text, "$1")
+	first, _, _ := strings.Cut(strings.TrimSpace(text), "\n\n")
+	first = strings.Join(strings.Fields(first), " ")
+	if runes := []rune(first); len(runes) > 120 {
+		return string(runes[:120]) + "…"
+	}
+	return first
+}
+
+// 新建、导入、移动和删除都先锁同一行手册，避免并发修改导致目录成环或误删新子文档。
+func lockBook(tx *gorm.DB, bookID, documentID int64) (int64, error) {
+	q := tx.Select("id").Clauses(clause.Locking{Strength: "UPDATE"})
+	if documentID != 0 {
+		q = q.Where("id = (SELECT book_id FROM wiki_documents WHERE id = ?)", documentID)
+	} else {
+		q = q.Where("id = ?", bookID)
+	}
+	var book Book
+	err := q.Take(&book).Error
+	return book.ID, err
+}
+
+func validateDocument(title, content string) error {
+	if title == "" {
+		return huma.Error422UnprocessableEntity("请输入文档标题")
+	}
+	if strings.ContainsRune(title, 0) || strings.ContainsRune(content, 0) {
+		return huma.Error422UnprocessableEntity("文档中含有无效的空字符")
+	}
+	return nil
+}
+
+func appendDocuments(db *gorm.DB, bookID int64, parentID *int64, entries []ImportEntry) ([]DocumentSummary, error) {
+	total := 0
+	for i, entry := range entries {
+		if entry.ParentIndex != nil && (*entry.ParentIndex < 0 || *entry.ParentIndex >= i) {
+			return nil, huma.Error422UnprocessableEntity("父文档必须排在子文档之前")
+		}
+		entries[i].Title = strings.TrimSpace(entry.Title)
+		if err := validateDocument(entries[i].Title, entry.Content); err != nil {
+			return nil, err
+		}
+		total += len(entry.Title) + len(entry.Content)
+	}
+	if total > 20<<20 {
+		return nil, huma.Error413RequestEntityTooLarge("一次最多导入 20 MiB 文档")
+	}
+
+	result := make([]DocumentSummary, len(entries))
+	err := db.Transaction(func(tx *gorm.DB) error {
+		if _, err := lockBook(tx, bookID, 0); err != nil {
+			return err
+		}
+		if parentID != nil {
+			if err := tx.Select("id").Where("book_id = ?", bookID).Take(&Document{}, *parentID).Error; err != nil {
+				return err
+			}
+		}
+		var last int64
+		if err := tx.Raw("SELECT coalesce(max(position), 0) FROM wiki_documents WHERE book_id = ? AND parent_id IS NOT DISTINCT FROM ?", bookID, parentID).Scan(&last).Error; err != nil {
+			return err
+		}
+
+		// 先预取整批 ID，再一次性写入带父子引用的文档。不能假设序列连续。
+		var ids []int64
+		if err := tx.Raw("SELECT nextval(pg_get_serial_sequence('wiki_documents', 'id')) FROM generate_series(1, ?)", len(entries)).Scan(&ids).Error; err != nil {
+			return err
+		}
+		docs := make([]Document, len(entries))
+		positions := make(map[int]int32)
+		for i, entry := range entries {
+			s := DocumentSummary{ID: ids[i], BookID: bookID, Title: entry.Title, Visible: true, Version: 1}
+			if p := entry.ParentIndex; p != nil {
+				positions[*p]++
+				s.ParentID, s.Position = &ids[*p], positions[*p]
+			} else {
+				last++
+				s.ParentID, s.Position = parentID, int32(min(last, math.MaxInt32))
+			}
+			docs[i] = Document{s, entry.Content}
+		}
+		if err := tx.Create(&docs).Error; err != nil {
+			return err
+		}
+		for i := range docs {
+			result[i] = docs[i].DocumentSummary
+		}
+		return nil
+	})
+	return result, err
+}
+
+func moveDocument(db *gorm.DB, id int64, move MoveDocument) ([]DocumentSummary, error) {
+	var docs []DocumentSummary
+	err := db.Transaction(func(tx *gorm.DB) error {
+		bookID, err := lockBook(tx, 0, id)
+		if err != nil {
+			return err
+		}
+		if err := listDocuments(tx, bookID, &docs); err != nil {
+			return err
+		}
+		parents := make(map[int64]int64, len(docs))
+		siblings := make(map[int64][]int64)
+		for _, d := range docs {
+			var parent int64
+			if d.ParentID != nil {
+				parent = *d.ParentID
+			}
+			parents[d.ID] = parent
+			if d.ID != id {
+				siblings[parent] = append(siblings[parent], d.ID)
+			}
+		}
+		from, hasSource := parents[id]
+		to, hasTarget := parents[move.TargetID]
+		if !hasSource || !hasTarget {
+			return gorm.ErrRecordNotFound
+		}
+		for p, depth := move.TargetID, 0; p != 0; p, depth = parents[p], depth+1 {
+			if p == id || depth >= len(parents) {
+				return huma.Error409Conflict("不能将文档移到自身或子文档中")
+			}
+		}
+		if move.Placement == "inside" {
+			to = move.TargetID
+			siblings[to] = append(siblings[to], id)
+		} else {
+			index := slices.Index(siblings[to], move.TargetID)
+			if move.Placement == "after" {
+				index++
+			}
+			siblings[to] = slices.Insert(siblings[to], index, id)
+		}
+		if from != to {
+			if err := orderSiblings(tx, from, siblings[from]); err != nil {
+				return err
+			}
+		}
+		if err := orderSiblings(tx, to, siblings[to]); err != nil {
+			return err
+		}
+		return listDocuments(tx, bookID, &docs)
+	})
+	return docs, err
+}
+
+func orderSiblings(tx *gorm.DB, parentID int64, ids []int64) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	list := clause.Expr{SQL: "?", Vars: []any{ids}, WithoutParentheses: true}
+	return tx.Exec(`UPDATE wiki_documents AS d SET parent_id = nullif(?::bigint, 0), position = s.pos
+		FROM unnest(ARRAY[?]::bigint[]) WITH ORDINALITY AS s(id, pos)
+		WHERE d.id = s.id AND (coalesce(d.parent_id, 0) <> ? OR d.position <> s.pos)`, parentID, list, parentID).Error
+}
+
+var slugPattern = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(-[\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*$`)
+
+const returningSummary = ` RETURNING id, book_id, parent_id, slug, visible, title, position, version, updated_at`
+
+func setSlug(db *gorm.DB, id int64, value string) (DocumentSummary, error) {
+	var doc DocumentSummary
+	clean := norm.NFC.String(strings.TrimSpace(value))
+	slug := norm.NFC.String(cases.Lower(language.Und).String(clean))
+	if slug != "" && (utf8.RuneCountInString(slug) > 80 || !slugPattern.MatchString(slug) || strings.Trim(slug, "0123456789") == "") {
+		return doc, huma.Error422UnprocessableEntity("路径最多 80 字，可用文字、数字和短横线，不能为纯数字")
+	}
+	result := db.Raw(`UPDATE wiki_documents SET slug = nullif(?, '') WHERE id = ?`+returningSummary, slug, id).Scan(&doc)
+	var pgErr interface{ SQLState() string }
+	if errors.Is(result.Error, gorm.ErrDuplicatedKey) || (errors.As(result.Error, &pgErr) && pgErr.SQLState() == "23505") {
+		return doc, huma.Error409Conflict("本手册已使用这个文档路径")
+	}
+	return doc, affected(result)
+}
+
+func deleteDocument(db *gorm.DB, id int64, cascade bool) error {
+	return db.Transaction(func(tx *gorm.DB) error {
+		bookID, err := lockBook(tx, 0, id)
+		if err != nil {
+			return err
+		}
+		if !cascade {
+			var children int64
+			if err := tx.Model(&Document{}).Where("book_id = ? AND parent_id = ?", bookID, id).Count(&children).Error; err != nil {
+				return err
+			}
+			if children > 0 {
+				return huma.Error409Conflict("文档包含子文档，请确认是否一起删除")
+			}
+		}
+		return affected(tx.Delete(&Document{}, id))
+	})
+}

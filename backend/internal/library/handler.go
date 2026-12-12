@@ -1,0 +1,322 @@
+package library
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"log"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/dingshaohuax/wiki/backend/internal/auth"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+type body[T any] struct{ Body T }
+
+type itemID struct {
+	ID int64 `path:"id" minimum:"1"`
+}
+
+type update[T any] struct {
+	ID   int64 `path:"id" minimum:"1"`
+	Body T
+}
+
+type bookPath struct {
+	Path     string `path:"path"`
+	ReadOnly bool   `query:"readonly"`
+}
+
+type readDocument struct {
+	ID       int64 `path:"id" minimum:"1"`
+	ReadOnly bool  `query:"readonly"`
+}
+
+type CatalogBook struct {
+	Book
+	DocumentCount int64 `json:"documentCount"`
+}
+
+type Catalog struct {
+	Categories []Category    `json:"categories"`
+	Books      []CatalogBook `json:"books"`
+}
+
+type coverOutput struct {
+	ContentType string `header:"Content-Type"`
+	NoSniff     string `header:"X-Content-Type-Options"`
+	Body        []byte
+}
+
+type Handbook struct {
+	Book      Book              `json:"book"`
+	Documents []DocumentSummary `json:"documents"`
+}
+
+type RecentDocument struct {
+	ID        int64      `json:"id"`
+	Title     string     `json:"title"`
+	Slug      *string    `json:"slug"`
+	BookTitle string     `json:"bookTitle"`
+	BookPath  string     `json:"bookPath"`
+	Excerpt   string     `json:"excerpt"`
+	CreatedAt *time.Time `json:"createdAt"`
+	UpdatedAt time.Time  `json:"updatedAt"`
+	Version   int64      `json:"version"`
+}
+
+type RecentDocuments struct {
+	Documents []RecentDocument `json:"documents"`
+}
+
+type NewDocument struct {
+	BookID   int64  `json:"bookId" minimum:"1"`
+	ParentID *int64 `json:"parentId,omitempty" nullable:"true" minimum:"1"`
+	DocumentDraft
+}
+
+type EditDocument struct {
+	Version int64 `json:"version" minimum:"1"`
+	DocumentDraft
+}
+
+func Register(api huma.API, db *gorm.DB) {
+	books := func(ctx context.Context) *gorm.DB {
+		q := db.WithContext(ctx).Model(&Book{})
+		if !auth.IsAdmin(ctx) {
+			q = q.Where("visible")
+		}
+		return q
+	}
+	documents := func(ctx context.Context, readOnly bool) *gorm.DB {
+		q := db.WithContext(ctx).Model(&Document{})
+		if readOnly || !auth.IsAdmin(ctx) {
+			q = q.Where(visibleDocument)
+		}
+		return q
+	}
+
+	type coverKey struct {
+		Key string `path:"key"`
+	}
+	huma.Get(api, "/api/covers/{key}", func(ctx context.Context, in *coverKey) (*coverOutput, error) {
+		var out coverOutput
+		cover := "/api/covers/" + in.Key
+		result := db.WithContext(ctx).Raw(`
+			SELECT cover_image AS body FROM wiki_categories WHERE cover = ?
+			UNION ALL
+			SELECT cover_image FROM wiki_books WHERE cover = ? AND (visible OR ?)`,
+			cover, cover, auth.IsAdmin(ctx)).Scan(&out)
+		if err := affected(result); err != nil {
+			return nil, err
+		}
+		out.ContentType = http.DetectContentType(out.Body)
+		out.NoSniff = "nosniff"
+		return &out, nil
+	})
+
+	huma.Get(api, "/api/library", func(ctx context.Context, _ *struct{}) (*body[Catalog], error) {
+		var out body[Catalog]
+		if err := db.WithContext(ctx).Omit("CoverImage").Order("id").Find(&out.Body.Categories).Error; err != nil {
+			return nil, httpError(err)
+		}
+		count := documents(ctx, false).Select("count(*)").Where("book_id = wiki_books.id")
+		err := books(ctx).Select("id, category_id, title, description, cover, path, visible, position, (?) AS document_count", count).
+			Order("position, id").Find(&out.Body.Books).Error
+		return &out, httpError(err)
+	})
+
+	huma.Get(api, "/api/books/{path}", func(ctx context.Context, in *bookPath) (*body[Handbook], error) {
+		var out body[Handbook]
+		if err := books(ctx).Omit("CoverImage").Where("path = ?", in.Path).First(&out.Body.Book).Error; err != nil {
+			return nil, httpError(err)
+		}
+		err := listDocuments(documents(ctx, in.ReadOnly), out.Body.Book.ID, &out.Body.Documents)
+		return &out, httpError(err)
+	})
+
+	huma.Get(api, "/api/documents/recent", func(ctx context.Context, _ *struct{}) (*body[RecentDocuments], error) {
+		var out body[RecentDocuments]
+		err := documents(ctx, true).
+			Select(`wiki_documents.id, wiki_documents.title, slug, created_at, updated_at, version,
+				left(content, 512) AS excerpt, b.title AS book_title, b.path AS book_path`).
+			Joins("JOIN wiki_books b ON b.id = wiki_documents.book_id AND b.visible").
+			Order("created_at DESC NULLS LAST, wiki_documents.id DESC").Find(&out.Body.Documents).Error
+		for i, doc := range out.Body.Documents {
+			out.Body.Documents[i].Excerpt = documentExcerpt(doc.Excerpt)
+		}
+		return &out, httpError(err)
+	})
+
+	huma.Get(api, "/api/documents/{id}", func(ctx context.Context, in *readDocument) (*body[Document], error) {
+		var out body[Document]
+		err := documents(ctx, in.ReadOnly).Where("book_id IN (?)", books(ctx).Select("id")).First(&out.Body, in.ID).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, huma.Error404NotFound("这篇文档暂不可见")
+		}
+		return &out, httpError(err)
+	})
+
+	admin := huma.NewGroup(api)
+	admin.UseMiddleware(func(ctx huma.Context, next func(huma.Context)) {
+		if !auth.IsAdmin(ctx.Context()) {
+			huma.WriteErr(api, ctx, http.StatusUnauthorized, "请先登录")
+			return
+		}
+		next(ctx)
+	})
+	// 5 MiB 的封面经 Base64 编码后需要约 6.7 MiB。
+	allowCover := func(op *huma.Operation) { op.MaxBodyBytes = 7 << 20 }
+	huma.Post(admin, "/api/categories", func(ctx context.Context, in *body[CategoryDraft]) (*body[Category], error) {
+		return saveCategory(db.WithContext(ctx), 0, in.Body)
+	}, created, allowCover)
+	huma.Put(admin, "/api/categories/{id}", func(ctx context.Context, in *update[CategoryDraft]) (*body[Category], error) {
+		return saveCategory(db.WithContext(ctx), in.ID, in.Body)
+	}, allowCover)
+	huma.Delete(admin, "/api/categories/{id}", func(ctx context.Context, in *itemID) (*struct{}, error) {
+		result := db.WithContext(ctx).Delete(&Category{}, in.ID)
+		// PostgreSQL 18 单独用 restrict_violation 表示 ON DELETE RESTRICT。
+		var pgErr interface{ SQLState() string }
+		if errors.Is(result.Error, gorm.ErrForeignKeyViolated) || (errors.As(result.Error, &pgErr) && pgErr.SQLState() == "23001") {
+			return nil, huma.Error409Conflict("请先移走或删除分类下的手册")
+		}
+		return nil, affected(result)
+	})
+
+	huma.Post(admin, "/api/books", func(ctx context.Context, in *body[BookDraft]) (*body[Book], error) {
+		return saveBook(db.WithContext(ctx), 0, in.Body)
+	}, created, allowCover)
+	huma.Put(admin, "/api/books/{id}", func(ctx context.Context, in *update[BookDraft]) (*body[Book], error) {
+		return saveBook(db.WithContext(ctx), in.ID, in.Body)
+	}, allowCover)
+	huma.Delete(admin, "/api/books/{id}", func(ctx context.Context, in *itemID) (*struct{}, error) {
+		return nil, affected(db.WithContext(ctx).Delete(&Book{}, in.ID))
+	})
+
+	allowDocument := func(op *huma.Operation) { op.MaxBodyBytes = 8 << 20 }
+	huma.Post(admin, "/api/documents", func(ctx context.Context, in *body[NewDocument]) (*body[Document], error) {
+		d := in.Body
+		docs, err := appendDocuments(db.WithContext(ctx), d.BookID, d.ParentID, []ImportEntry{{Title: d.Title, Content: d.Content}})
+		if err != nil {
+			return nil, httpError(err)
+		}
+		return &body[Document]{Document{docs[0], d.Content}}, nil
+	}, created, allowDocument)
+
+	huma.Put(admin, "/api/documents/{id}", func(ctx context.Context, in *update[EditDocument]) (*body[Document], error) {
+		d := in.Body
+		title := strings.TrimSpace(d.Title)
+		if err := validateDocument(title, d.Content); err != nil {
+			return nil, err
+		}
+		var doc Document
+		result := db.WithContext(ctx).Model(&doc).Clauses(clause.Returning{}).
+			Where("id = ? AND version = ?", in.ID, d.Version).
+			Updates(map[string]any{"title": title, "content": d.Content, "version": gorm.Expr("version + 1")})
+		if result.Error == nil && result.RowsAffected == 0 {
+			return nil, huma.Error409Conflict("文档已在别处修改或删除，请保留当前内容并刷新")
+		}
+		return &body[Document]{doc}, httpError(result.Error)
+	}, allowDocument)
+	huma.Post(admin, "/api/documents/import", func(ctx context.Context, in *body[ImportDocuments]) (*body[DocumentList], error) {
+		d := in.Body
+		docs, err := appendDocuments(db.WithContext(ctx), d.BookID, d.ParentID, d.Documents)
+		return &body[DocumentList]{DocumentList{docs}}, httpError(err)
+	}, created, func(op *huma.Operation) { op.MaxBodyBytes = 32 << 20 })
+	huma.Put(admin, "/api/documents/{id}/move", func(ctx context.Context, in *update[MoveDocument]) (*body[DocumentList], error) {
+		docs, err := moveDocument(db.WithContext(ctx), in.ID, in.Body)
+		return &body[DocumentList]{DocumentList{docs}}, httpError(err)
+	})
+	huma.Put(admin, "/api/documents/{id}/slug", func(ctx context.Context, in *update[DocumentSlug]) (*body[DocumentSummary], error) {
+		doc, err := setSlug(db.WithContext(ctx), in.ID, in.Body.Slug)
+		return &body[DocumentSummary]{doc}, httpError(err)
+	})
+	huma.Put(admin, "/api/documents/{id}/visibility", func(ctx context.Context, in *update[DocumentVisibility]) (*body[DocumentSummary], error) {
+		var out body[DocumentSummary]
+		result := db.WithContext(ctx).Raw(`UPDATE wiki_documents SET visible = ? WHERE id = ?`+returningSummary, in.Body.Visible, in.ID).Scan(&out.Body)
+		return &out, affected(result)
+	})
+	type deleteDocumentInput struct {
+		ID      int64 `path:"id" minimum:"1"`
+		Cascade bool  `query:"cascade"`
+	}
+	huma.Delete(admin, "/api/documents/{id}", func(ctx context.Context, in *deleteDocumentInput) (*struct{}, error) {
+		return nil, httpError(deleteDocument(db.WithContext(ctx), in.ID, in.Cascade))
+	})
+}
+
+func created(op *huma.Operation) { op.DefaultStatus = http.StatusCreated }
+
+func saveCategory(db *gorm.DB, id int64, d CategoryDraft) (*body[Category], error) {
+	d.Name = strings.TrimSpace(d.Name)
+	if d.Name == "" {
+		return nil, huma.Error422UnprocessableEntity("请输入分类名称")
+	}
+	item := Category{id, d}
+	return save(db, id, &item, &item.CoverFields)
+}
+
+func saveBook(db *gorm.DB, id int64, d BookDraft) (*body[Book], error) {
+	d.Title = strings.TrimSpace(d.Title)
+	if d.Title == "" {
+		return nil, huma.Error422UnprocessableEntity("请输入手册标题")
+	}
+	item := Book{id, d}
+	return save(db, id, &item, &item.CoverFields)
+}
+
+func save[T Category | Book](db *gorm.DB, id int64, item *T, fields *CoverFields) (*body[T], error) {
+	omit := []string{"ID"}
+	switch {
+	case fields.CoverImage != nil:
+		if err := validateCoverImage(fields.CoverImage); err != nil {
+			return nil, err
+		}
+		fields.Cover = "/api/covers/" + rand.Text()
+	case id != 0 && strings.HasPrefix(fields.Cover, "/api/covers/"):
+		// 只可保留本条记录的当前图片，避免用旧地址覆盖已更换的封面。
+		db = db.Where("cover = ?", fields.Cover)
+		omit = append(omit, "CoverImage")
+	case !validCover(fields.Cover):
+		return nil, huma.Error422UnprocessableEntity("封面地址无效")
+	}
+	var result *gorm.DB
+	if id == 0 {
+		result = db.Create(item)
+	} else {
+		// 设置为私有、清空封面或把排序改回零时，也要写入零值。
+		result = db.Select("*").Omit(omit...).Updates(item)
+	}
+	fields.CoverImage = nil
+	return &body[T]{*item}, affected(result)
+}
+
+func affected(result *gorm.DB) error {
+	if result.Error == nil && result.RowsAffected == 0 {
+		return huma.Error404NotFound("记录不存在")
+	}
+	return httpError(result.Error)
+}
+
+func httpError(err error) error {
+	if _, ok := err.(huma.StatusError); ok {
+		return err
+	}
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return huma.Error404NotFound("记录不存在")
+	case errors.Is(err, gorm.ErrDuplicatedKey):
+		return huma.Error409Conflict("手册路径已被使用")
+	case errors.Is(err, gorm.ErrForeignKeyViolated):
+		return huma.Error409Conflict("所属分类或手册不存在")
+	default:
+		log.Printf("知识库操作失败: %v", err)
+		return huma.Error500InternalServerError("知识库操作失败")
+	}
+}

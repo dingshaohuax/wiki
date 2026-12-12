@@ -1,0 +1,126 @@
+html[data-playground-theme] {
+  --playground-page-max-width: 90rem;
+  --reader-header: calc(3rem + 1px);
+  --playground-padding-block: 2rem;
+  --playground-surface: #fff;
+  --playground-text: #292929;
+  --playground-nav-text: #4a4a4a;
+  --playground-muted: #626262;
+  --playground-divider: #0000001f;
+  --playground-progress: #0095ff;
+  --playground-danger-text: #a5221b;
+  --playground-save-success: #237147;
+  color-scheme: light;
+  --reader-top: var(--reader-header);
+  --ink: var(--playground-text);
+  --muted: var(--playground-muted);
+  --line: var(--playground-divider);
+  --accent: var(--playground-accent, #1559bf);
+  background: var(--playground-surface);
+  scroll-padding-top: var(--reader-top);
+  overscroll-behavior-y: none;
+  /* 长短文档切换时为主滚动条预留同样的空间。 */
+  scrollbar-gutter: stable;
+}
+
+html:where([data-playground-theme])[data-vizel-theme="dark"] {
+  color-scheme: dark;
+  --playground-surface: var(--vizel-background, #18181b);
+  --playground-backdrop: rgb(0 0 0 / 55%);
+  --playground-border: #353537;
+  --playground-control-border: #4c4c50;
+  --playground-divider: #ffffff26;
+  --playground-text: #e8e8e9;
+  --playground-muted: #a8a8ac;
+  --playground-nav-text: #c5c5c9;
+  --playground-hover: #2a2a2d;
+  --playground-accent: #91bcff;
+  --playground-focus: #7cb0ff;
+  --playground-progress: #71b7ff;
+  --playground-skeleton-base: #28282b;
+  --playground-skeleton-highlight: #39393d;
+  --playground-danger-text: #ff9b91;
+  --playground-save-success: #89d6a4;
+  --playground-primary: #2362bd;
+}
+
+.reader-swatch[data-theme="blue"] {
+  --playground-theme-light: #1559bf;
+  --playground-theme-dark: #91bcff;
+}
+
+html[data-playground-theme="orange"],
+.reader-swatch[data-theme="orange"] {
+  --playground-theme-light: #a34012;
+  --playground-theme-dark: #ffaf7d;
+}
+
+html[data-playground-theme="pink"],
+.reader-swatch[data-theme="pink"] {
+  --playground-theme-light: #a52b65;
+  --playground-theme-dark: #f6a3c9;
+}
+
+html[data-playground-theme="green"],
+.reader-swatch[data-theme="green"] {
+  --playground-theme-light: #087443;
+  --playground-theme-dark: #6bdca1;
+}
+
+html:is([data-playground-theme="orange"], [data-playground-theme="pink"], [data-playground-theme="green"]) {
+  --playground-accent: var(--playground-theme-light);
+  --playground-focus: var(--playground-accent);
+  --playground-hover: color-mix(in srgb, var(--playground-accent) 12%, var(--playground-surface));
+  --playground-progress: var(--playground-accent);
+  --playground-primary: var(--playground-theme-light);
+  accent-color: var(--playground-accent);
+}
+
+html[data-vizel-theme="dark"]:is([data-playground-theme="orange"], [data-playground-theme="pink"], [data-playground-theme="green"]) {
+  --playground-accent: var(--playground-theme-dark);
+}
+
+html[data-playground-theme] body {
+  background: var(--playground-surface);
+  color: var(--playground-text);
+  font: 1rem/1.5 system-ui, sans-serif;
+}
+
+.reader-document .md-editor-theme { --vizel-z-popover: 30; }
+.reader-document .md-editor-theme[data-vizel-theme="light"] { --vizel-foreground: var(--playground-text); }
+html[data-playground-theme]:not([data-playground-theme="blue"]) :is(.md-editor-theme, .chapter-dialog) {
+  --vizel-primary: var(--playground-accent);
+  --vizel-primary-hover: color-mix(in srgb, var(--vizel-primary) 84%, var(--vizel-foreground));
+  --vizel-primary-active: color-mix(in srgb, var(--vizel-primary) 74%, var(--vizel-foreground));
+  --vizel-primary-bg: color-mix(in srgb, var(--vizel-primary) 14%, transparent);
+  --vizel-primary-bg-hover: color-mix(in srgb, var(--vizel-primary) 20%, transparent);
+  --vizel-border-focus: var(--vizel-primary);
+  --vizel-ring: var(--vizel-primary);
+}
+html[data-playground-theme] .btn,
+html[data-playground-theme] :is(.modal, .modal input:not([type=checkbox]), .chapter-dialog input) {
+  background: var(--playground-surface);
+  border-color: var(--playground-control-border, #dfe7f1);
+}
+html[data-playground-theme] :is(.btn, .icon-btn):hover:enabled {
+  color: var(--accent);
+  background: var(--playground-hover, #edf4ff);
+}
+html[data-playground-theme] :is(.btn.primary, .btn.login) {
+  background: var(--playground-primary, #1559bf);
+  color: white;
+  border-color: transparent;
+}
+html[data-playground-theme] :is(.btn.primary, .btn.login):hover:enabled {
+  background: color-mix(in srgb, var(--playground-primary, #1559bf) 88%, black);
+  color: white;
+}
+html[data-playground-theme] .modal [role=alert] { color: var(--playground-danger-text); }
+html[data-playground-theme] :is(.modal input:focus, :focus-visible) { outline-color: var(--playground-focus, #1765d8); }
+
+#reader-theme { max-inline-size: min(10rem, calc(100% - 2rem)); }
+#reader-theme button { min-block-size: 2.75rem; padding: .25rem .75rem; gap: .5rem; }
+#reader-theme hr { margin: .25rem .375rem; border: 0; border-block-start: 1px solid var(--playground-border, #dfe7f1); }
+.reader-swatch { flex: none; width: .875rem; height: .875rem; border-radius: 50%; background: var(--playground-theme-light); }
+html[data-vizel-theme="dark"] .reader-swatch { background: var(--playground-theme-dark); }
+.reader-check { margin-inline-start: auto; }

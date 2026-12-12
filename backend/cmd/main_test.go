@@ -1,0 +1,232 @@
+package main
+
+import (
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"log"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dingshaohuax/wiki/backend/internal/auth"
+	"github.com/dingshaohuax/wiki/backend/internal/library"
+	"github.com/dingshaohuax/wiki/backend/internal/platform/database"
+)
+
+type loginCodes chan string
+
+func (codes loginCodes) Write(p []byte) (int, error) {
+	if m := regexp.MustCompile(`本地登录验证码 ([0-9]{6})`).FindSubmatch(p); m != nil {
+		codes <- string(m[1])
+	}
+	return len(p), nil
+}
+
+func TestWiki(t *testing.T) {
+	dsn := os.Getenv("TEST_PGSQL_PARAMS")
+	if dsn == "" {
+		t.Skip("未配置 TEST_PGSQL_PARAMS")
+	}
+	t.Setenv("PGSQL_PARAMS", dsn)
+	db, closeDB, err := database.OpenPostgres()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeDB()
+	tx := db.Begin()
+	defer tx.Rollback()
+	schema := "wiki_test_" + rand.Text()
+	if err := tx.Exec("CREATE SCHEMA " + schema + "; SET LOCAL search_path TO " + schema).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := library.Init(tx); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("USER_EMAIL", "admin@example.com")
+	t.Setenv("AUTH_LOG_CODE", "true")
+	t.Setenv("EMAIL_SMTP_HOST", "")
+	for _, key := range []string{"REDIS_ADDR", "REDIS_PASSWORD", "REDIS_DB"} {
+		t.Setenv(key, os.Getenv("TEST_"+key))
+	}
+	newServer := func() http.Handler {
+		admin, err := auth.New()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { admin.Close() })
+		return newHandler(tx, admin)
+	}
+	first := newServer()
+	handler := first
+	request := func(method, path, body string, cookie *http.Cookie, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, "/api/"+path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, req)
+		if res.Code != status {
+			t.Fatalf("%s %s: got %d, want %d: %s", method, path, res.Code, status, res.Body)
+		}
+		return res
+	}
+	checkChapters := func(path string, session *http.Cookie, want ...int64) {
+		t.Helper()
+		var list library.DocumentList
+		if err := json.Unmarshal(request("GET", path, "", session, 200).Body.Bytes(), &list); err != nil {
+			t.Fatal(err)
+		}
+		var ids []int64
+		for _, doc := range list.Documents {
+			ids = append(ids, doc.ID)
+		}
+		if !slices.Equal(ids, want) {
+			t.Fatalf("%s 文档 ID = %v，期望 %v", path, ids, want)
+		}
+	}
+	const category = `{"name":"知识库","description":"","cover":""}`
+	request("POST", "categories", category, nil, 401)
+	codes := make(loginCodes, 1)
+	defer log.SetOutput(log.Writer())
+	log.SetOutput(codes)
+	request("POST", "auth/code", `{"email":"admin@example.com"}`, nil, 204)
+	var cookie *http.Cookie
+	select {
+	case code := <-codes:
+		res := request("POST", "auth/login", `{"email":"admin@example.com","code":"`+code+`"}`, nil, 204)
+		cookies := res.Result().Cookies()
+		if len(cookies) != 1 || !cookies[0].HttpOnly {
+			t.Fatal("未返回 HttpOnly 会话 Cookie")
+		}
+		cookie = cookies[0]
+		log.SetOutput(os.Stderr)
+	case <-time.After(3 * time.Second):
+		t.Fatal("未收到本地验证码")
+	}
+
+	if os.Getenv("REDIS_ADDR") != "" {
+		handler = newServer()
+	}
+	request("POST", "categories", category, cookie, 201)
+	request("PUT", "categories/1", `{"name":"知识库","description":"","cover":"/covers/vue.svg"}`, cookie, 422)
+	request("PUT", "categories/1", `{"name":"知识库","description":"","cover":"","coverImage":"PHN2Zz4="}`, cookie, 422)
+	const pngData = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+	checkUpload := func(res *httptest.ResponseRecorder, session *http.Cookie) string {
+		t.Helper()
+		var item struct{ Cover string }
+		if err := json.Unmarshal(res.Body.Bytes(), &item); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(item.Cover, "/api/covers/") || strings.Contains(res.Body.String(), `"coverImage"`) {
+			t.Fatalf("封面响应有误：%s", res.Body)
+		}
+		path := strings.TrimPrefix(item.Cover, "/api/")
+		img := request("GET", path, "", session, 200)
+		if img.Header().Get("Content-Type") != "image/png" || base64.StdEncoding.EncodeToString(img.Body.Bytes()) != pngData {
+			t.Fatal("封面格式或内容与上传的图片不符")
+		}
+		return path
+	}
+	created := request("POST", "books", `{"categoryId":1,"path":"private","title":"手册","cover":"","coverImage":"`+pngData+`","description":"","position":0,"visible":false}`, cookie, 201)
+	cover := checkUpload(created, cookie)
+	request("GET", cover, "", nil, 404)
+	request("POST", "documents", `{"bookId":1,"title":"文档","content":"初稿","position":0}`, cookie, 201)
+	request("GET", "books/private", "", nil, 404)
+	request("GET", "documents/1", "", nil, 404)
+	checkChapters("documents/recent", nil)
+	checkChapters("documents/recent", cookie)
+	const edit = `{"title":"文档","content":"**修订**\n\n正文","position":0,"version":1}`
+	request("PUT", "documents/1", edit, cookie, 200)
+	request("PUT", "documents/1", edit, cookie, 409)
+
+	publish := func(url string) *httptest.ResponseRecorder {
+		return request("PUT", "books/1", `{"categoryId":1,"path":"public","title":"手册","cover":"`+url+`","description":"","position":0,"visible":true}`, cookie, 200)
+	}
+	if checkUpload(publish("/api/"+cover), nil) != cover {
+		t.Fatal("只修改手册信息时封面地址不应改变")
+	}
+	publish("https://example.com/vue.svg")
+	publish("")
+	request("GET", cover, "", nil, 404)
+	request("GET", cover, "", cookie, 404)
+	updated := request("PUT", "categories/1", `{"name":"知识库","description":"","cover":"","coverImage":"`+pngData+`"}`, cookie, 200)
+	checkUpload(updated, nil)
+	request("POST", "documents/import", `{"bookId":1,"documents":[
+		{"parentIndex":null,"title":"父文档","content":""},
+		{"parentIndex":0,"title":"子文档","content":""},
+		{"parentIndex":1,"title":"孙文档","content":"私密正文"}
+	]}`, cookie, 201)
+	checkChapters("documents/recent", nil, 4, 3, 2, 1)
+	if err := tx.Exec("UPDATE wiki_documents SET created_at = now() - interval '1 day' WHERE id > 1").Error; err != nil {
+		t.Fatal(err)
+	}
+	checkChapters("documents/recent", nil, 1, 4, 3, 2)
+	const hide, show = `{"visible":false}`, `{"visible":true}`
+	checkChapters("books/public", nil, 1, 2, 3, 4)
+	request("PUT", "documents/2/visibility", hide, nil, 401)
+	request("PUT", "documents/2/visibility", `{}`, cookie, 422)
+	request("PUT", "documents/99/visibility", hide, cookie, 404)
+	request("PUT", "documents/2/visibility", hide, cookie, 200)
+	request("PUT", "documents/2/slug", `{"slug":"hidden"}`, cookie, 200)
+	request("PUT", "documents/2", `{"title":"父文档","content":"新稿","version":1}`, cookie, 200)
+	checkChapters("books/public", nil, 1)
+	checkChapters("books/public?readonly=true", cookie, 1)
+	checkChapters("books/public", cookie, 1, 2, 3, 4)
+	checkChapters("documents/recent", nil, 1)
+	checkChapters("documents/recent", cookie, 1)
+	var recent library.RecentDocuments
+	if err := json.Unmarshal(request("GET", "documents/recent", "", nil, 200).Body.Bytes(), &recent); err != nil {
+		t.Fatal(err)
+	}
+	if len(recent.Documents) != 1 || recent.Documents[0].Excerpt != "修订" || recent.Documents[0].CreatedAt == nil {
+		t.Fatalf("最近发布的摘要或时间有误：%+v", recent.Documents)
+	}
+	var catalog library.Catalog
+	if err := json.Unmarshal(request("GET", "library", "", nil, 200).Body.Bytes(), &catalog); err != nil {
+		t.Fatal(err)
+	}
+	if len(catalog.Categories) != 1 || len(catalog.Categories[0].CoverImage) != 0 {
+		t.Fatal("分类列表应仅返回封面地址")
+	}
+	if len(catalog.Books) != 1 || catalog.Books[0].DocumentCount != 1 {
+		t.Fatalf("访客手册文档计数有误：%+v", catalog.Books)
+	}
+	for _, path := range []string{"documents/2", "documents/3", "documents/4?readonly=false"} {
+		body := request("GET", path, "", nil, 404).Body.String()
+		if !strings.Contains(body, "暂不可见") || strings.Contains(body, "私密正文") {
+			t.Fatalf("%s 隐藏文档响应有误：%s", path, body)
+		}
+	}
+	request("GET", "documents/4?readonly=true", "", cookie, 404)
+	request("GET", "documents/4", "", cookie, 200)
+
+	request("PUT", "documents/3/move", `{"targetId":1,"placement":"inside"}`, cookie, 200)
+	checkChapters("books/public", nil, 1, 3, 4)
+	request("PUT", "documents/3/move", `{"targetId":2,"placement":"inside"}`, cookie, 200)
+	request("GET", "documents/4", "", nil, 404)
+	request("PUT", "documents/4/visibility", hide, cookie, 200)
+	request("PUT", "documents/2/visibility", show, cookie, 200)
+	checkChapters("books/public", nil, 1, 2, 3)
+	checkChapters("documents/recent", nil, 1, 3, 2)
+	request("GET", "documents/4", "", nil, 404)
+	request("PUT", "documents/4/visibility", show, cookie, 200)
+	request("GET", "documents/4", "", nil, 200)
+	if err := tx.Exec("UPDATE wiki_documents SET created_at = NULL WHERE id IN (1, 3)").Error; err != nil {
+		t.Fatal(err)
+	}
+	checkChapters("documents/recent", nil, 4, 2, 3, 1)
+
+	request("DELETE", "categories/1", "", cookie, 409)
+	request("POST", "auth/logout", "", cookie, 204)
+	handler = first
+	request("POST", "categories", category, cookie, 401)
+}

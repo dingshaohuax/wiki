@@ -1,0 +1,36 @@
+version: '3'
+
+dotenv: ['.env']
+
+tasks:
+  install:
+    dir: frontend
+    cmds:
+      - pnpm install --frozen-lockfile
+
+  dev:
+    desc: 启动 Vite 和 Go
+    deps: [api, ui]
+
+  api:
+    dir: backend
+    cmds:
+      - go run ./cmd
+
+  ui:
+    deps: [install]
+    dir: frontend
+    cmds:
+      - pnpm dev
+
+  build:
+    desc: 打包为单个可执行文件
+    deps: [install]
+    cmds:
+      - pnpm --dir frontend build
+      - go -C backend build -trimpath -tags production -o ../dist/wiki{{exeExt}} ./cmd
+
+  start:
+    desc: 运行已打包的 Wiki
+    cmds:
+      - ./dist/wiki{{exeExt}}
