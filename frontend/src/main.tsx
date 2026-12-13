@@ -100,7 +100,7 @@ function App({ page }: { page: 'recent' | 'books' | 'book' | 'guestbook' }) {
     {error && <div className="notice" role="alert">{error} <button className="btn" onClick={() => location.reload()}>重新加载</button></div>}
     {book && path && !error && <Suspense fallback={<ReaderSkeleton />}>
       {session
-        ? <Reader key={path} appearance={theme.appearance} path={path} admin={session.admin} artalkServer={session.artalkServer} />
+        ? <Reader key={path} appearance={theme.appearance} path={path} session={session} />
         : <ReaderSkeleton />}
     </Suspense>}
     {!book && session && <Library session={session} search={search} page={page} dark={theme.appearance === 'dark'} />}

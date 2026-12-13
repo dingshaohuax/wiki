@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/dingshaohuax/wiki/backend/internal/artalk"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -29,6 +30,7 @@ const (
 type Auth struct {
 	email        string
 	artalkServer string
+	Comments     *artalk.Client
 	secure       bool
 	send         func(string) error
 
@@ -54,6 +56,18 @@ func New() (*Auth, error) {
 			return nil, errors.New("ARTALK_SERVER 应填写公开的 http(s) 域名和可选端口")
 		}
 		a.artalkServer = u.Scheme + "://" + u.Host
+		name := strings.TrimSpace(os.Getenv("ARTALK_ADMIN_NAME"))
+		email := strings.TrimSpace(os.Getenv("ARTALK_ADMIN_EMAIL"))
+		password := os.Getenv("ARTALK_ADMIN_PASSWORD")
+		if name != "" || email != "" || password != "" {
+			if !validAddress(email) || password == "" {
+				return nil, errors.New("评论管理需要 ARTALK_ADMIN_EMAIL 和 ARTALK_ADMIN_PASSWORD")
+			}
+			if host := u.Hostname(); u.Scheme != "https" && host != "localhost" && host != "127.0.0.1" && host != "::1" {
+				return nil, errors.New("远程评论管理需要 HTTPS")
+			}
+			a.Comments = artalk.New(a.artalkServer, name, email, password)
+		}
 	}
 	if a.email == "" {
 		return a, nil
@@ -131,6 +145,7 @@ func (a *Auth) Register(api huma.API) {
 			Admin        bool   `json:"admin"`
 			LoginEnabled bool   `json:"loginEnabled"`
 			ArtalkServer string `json:"artalkServer,omitempty"`
+			CommentAdmin bool   `json:"commentAdmin,omitempty"`
 		}
 	}
 	huma.Get(api, "/api/session", func(ctx context.Context, _ *struct{}) (*sessionOutput, error) {
@@ -138,6 +153,7 @@ func (a *Auth) Register(api huma.API) {
 		out.Body.Admin = IsAdmin(ctx)
 		out.Body.LoginEnabled = a.send != nil
 		out.Body.ArtalkServer = a.artalkServer
+		out.Body.CommentAdmin = out.Body.Admin && a.Comments != nil
 		return out, nil
 	})
 	huma.Post(api, "/api/auth/code", a.requestCode)

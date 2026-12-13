@@ -17,6 +17,9 @@
 ```dotenv
 HTTP_PORT=18081
 ARTALK_SERVER=
+ARTALK_ADMIN_NAME=
+ARTALK_ADMIN_EMAIL=
+ARTALK_ADMIN_PASSWORD=
 PGSQL_PARAMS="host=127.0.0.1 port=5432 user=wiki password=replace_me dbname=wiki sslmode=disable"
 REDIS_ADDR=127.0.0.1:6379
 REDIS_PASSWORD=
@@ -70,7 +73,11 @@ task dev
 
 `ARTALK_SERVER` 填写浏览器可访问的 Artalk 地址（如 `https://comments.example.com`），重启 Wiki 后生效。留空时首页和文档页不加载评论。只在公开手册的可见文档阅读页显示评论。首页的「留言板」`/guestbook` 与「最近发布」「全部手册」共用导航。昵称可自填或随机生成，邮箱必填，用于回复通知。新留言和评论默认直接公开。文档页和留言板不显示通知中心。Artalk 管理员使用独立的邮箱密码登录评论服务的 `/sidebar/`。
 
-`task dev` 会通过 Vite 的 `/artalk/` 路径转发评论请求。更改根目录 `.env` 后需重启前后端。若填写正式评论服务地址，本地提交的留言也会写入正式库。
+要在 Wiki 内管理评论，请在后端配置已有 Artalk 管理员的 `ARTALK_ADMIN_EMAIL` 和 `ARTALK_ADMIN_PASSWORD`。同一邮箱有多个昵称时，填写对应的 `ARTALK_ADMIN_NAME`。远程服务须使用 HTTPS。三项都留空时，评论区保持原有行为。
+
+登录 Wiki 后，在文档阅读页和留言板点「编辑」可修改评论或回复的 Markdown 正文，作者和审核状态保持不变。「删除」需要确认，**会永久删除该条评论及其全部回复**。退出 Wiki 后通过 Wiki 获得的管理权限立即失效。Wiki 后端只管理本站公开页面的评论，不会在浏览器中登录 Artalk。
+
+`task dev` 会通过 Vite 的 `/artalk/` 路径转发评论请求。更改根目录 `.env` 后需重启前后端。**若填写正式评论服务地址，本地发表、编辑、删除都会直接影响正式数据。**
 
 阅读公开文档时，点击标题下方字数旁的「点赞」，再点一次即可取消。Artalk 按访问 IP 判断点赞状态，无需填写邮箱。尚未登记的文档第一次打开时会通过 Artalk 的页面浏览接口创建记录，计一次浏览。已有记录的文档不会重复计浏览。留言板不显示文档点赞按钮。
 

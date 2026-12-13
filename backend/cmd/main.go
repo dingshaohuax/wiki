@@ -56,7 +56,7 @@ func newHandler(db *gorm.DB, admin *auth.Auth) http.Handler {
 	config.CreateHooks = nil
 	api := humago.New(mux, config)
 	admin.Register(api)
-	library.Register(api, db)
+	library.Register(api, db, admin.Comments)
 	registerWeb(mux)
 	return http.NewCrossOriginProtection().Handler(admin.Middleware(mux))
 }

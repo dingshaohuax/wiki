@@ -1,7 +1,8 @@
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import type { default as Artalk, Editor } from 'artalk'
-import type { Article } from '../api/wiki'
+import type { default as Artalk, CommentData, Editor } from 'artalk'
+import { request, type Article } from '../api/wiki'
+import Dialog from './Dialog'
 
 const moods = ['漫游', '看海', '追风', '听雨', '潜水', '晒太阳', '发呆', '探险', '散步', '赶海', '听风', '赏月']
 const animals = ['海鸥', '小鲸鱼', '河豚', '海獭', '企鹅', '白鹭', '海星', '海豹', '螃蟹', '海豚', '小海龟', '水母']
@@ -13,12 +14,55 @@ function rollName(input: HTMLInputElement) {
   input.dispatchEvent(new Event('input', { bubbles: true }))
 }
 
-export default function Comments({ server, dark, article, voteButton }: {
-  server: string; dark: boolean; article?: Article; voteButton?: RefObject<HTMLButtonElement | null>
+type CommentAction = { comment: CommentData; deleting: boolean }
+
+function CommentDialog({ action, done, close }: {
+  action: CommentAction; done: (content: string) => void; close: () => void
+}) {
+  const { comment, deleting } = action
+  const [content, setContent] = useState(comment.content)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const input = useRef<HTMLTextAreaElement>(null)
+  const cancel = useRef<HTMLButtonElement>(null)
+  const label = comment.page_key === '/guestbook' ? '留言' : '评论'
+
+  async function submit() {
+    setBusy(true)
+    setError('')
+    try {
+      const url = `/api/comments/${comment.id}?pageKey=${encodeURIComponent(comment.page_key)}`
+      if (deleting) await request(url, 'DELETE')
+      else await request(url, 'PUT', { content, original: comment.content })
+    } catch (e) {
+      setError((e as Error).message)
+      setBusy(false)
+      return
+    }
+    done(content)
+  }
+
+  return <Dialog title={(deleting ? '删除' : '编辑') + label} busy={busy} onDismiss={close} onConfirm={submit}
+    className={deleting ? 'modal deleting' : 'modal'} cancelRef={cancel} initialFocusRef={deleting ? cancel : input}
+    confirmLabel={deleting ? '确认删除' : '保存'} confirmDisabled={!deleting && (!content.trim() || content === comment.content)}>
+    {deleting ? <>
+      <p>确定删除「{comment.nick}」的这条{label}及其全部回复吗？删除后无法恢复。</p>
+      <small className="comment-preview">{comment.content}</small>
+    </> : <label>{comment.nick}的{label}
+      <textarea ref={input} required rows={6} disabled={busy} value={content}
+        onChange={e => setContent(e.target.value)} />
+    </label>}
+    {error && <p role="alert">{error}</p>}
+  </Dialog>
+}
+
+export default function Comments({ server, dark, article, voteButton, canManage }: {
+  server: string; dark: boolean; article?: Article; voteButton?: RefObject<HTMLButtonElement | null>; canManage?: boolean
 }) {
   const root = useRef<HTMLDivElement>(null)
   const instance = useRef<Artalk | null>(null)
   const [ui, setUI] = useState<ReturnType<Editor['getUI']>>()
+  const [action, setAction] = useState<CommentAction>()
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const pageKey = article ? '/doc/' + article.id : '/guestbook'
@@ -38,7 +82,7 @@ export default function Comments({ server, dark, article, voteButton }: {
         site: '知屿 Wiki', pageKey, pageTitle, locale: 'zh-CN',
         darkMode: currentDark(), pvAdd: false, pageVote: !!vote, uaBadge: false,
         avatarURLBuilder: () => '/covers/sea.svg',
-        placeholder: article ? '对这篇文档有什么想法？评论发出后无法修改，请仔细检查再发表。' : '写下你的留言…',
+        placeholder: article ? '对这篇文档有什么想法？' + (canManage ? '' : '评论发出后无法修改，请仔细检查再发表。') : '写下你的留言…',
         sendBtn: article ? '发表评论' : '发表留言',
         beforeSubmit(editor, next) {
           if (editor.getState() === 'edit') return next()
@@ -51,6 +95,16 @@ export default function Comments({ server, dark, article, voteButton }: {
         },
       })
       instance.current = widget
+      if (canManage) widget.on('comment-rendered', node => {
+        for (const deleting of [false, true]) {
+          const button = document.createElement('button')
+          button.type = 'button'
+          button.className = 'atk-common-action-btn wiki-comment-action'
+          button.textContent = deleting ? '删除' : '编辑'
+          button.onclick = () => setAction({ comment: node.getData(), deleting })
+          node.getRender().$actions.append(button)
+        }
+      })
       // 未登记的页面 ID 为 0，Artalk 无法投票。仅首次阅读时登记一次，再取回页面 ID。
       let registering = false
       if (vote) widget.on('list-fetched', async ({ data }) => {
@@ -102,7 +156,7 @@ export default function Comments({ server, dark, article, voteButton }: {
       instance.current?.destroy()
       instance.current = null
     }
-  }, [server, pageKey, pageTitle, attempt, voteButton])
+  }, [server, pageKey, pageTitle, attempt, voteButton, canManage])
 
   useEffect(() => { instance.current?.setDarkMode(dark) }, [dark])
 
@@ -113,6 +167,11 @@ export default function Comments({ server, dark, article, voteButton }: {
         onClick={() => rollName(ui.$name)}><span aria-hidden="true">🎲</span></button>,
       ui.$header,
     )}
+    {canManage && action && <CommentDialog action={action} close={() => setAction(undefined)} done={content => {
+      setAction(undefined)
+      if (action.deleting) instance.current?.reload()
+      else instance.current?.ctx.getData().updateComment({ ...action.comment, content })
+    }} />}
     <p role="alert" className="notice" hidden={!failed}>
       评论暂时无法加载。 <button className="btn" onClick={() => { setFailed(false); setAttempt(n => n + 1) }}>重试</button>
     </p>

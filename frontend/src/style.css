@@ -115,6 +115,13 @@ html[data-vizel-theme="dark"] .hero :is(p, .stats, .stats svg) { color: #c5dcdb 
 }
 .wiki-comments .roll-name:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent) }
 .wiki-comments .roll-name:active span { transform: rotate(30deg) }
+.wiki-comments .wiki-comment-action { font-size: 13px; color: var(--at-color-meta) }
+.wiki-comment-action + .wiki-comment-action { margin-left: 16px }
+.wiki-comments .wiki-comment-action:hover { color: var(--accent) }
+.wiki-comments .wiki-comment-action:last-child:hover { color: var(--playground-danger-text) }
+/* 单独登录了 Artalk 管理员时沿用原生操作，避免按钮重复。 */
+.wiki-comments [atk-only-admin-show]:not(.atk-hide) ~ .wiki-comment-action { display: none }
+.comment-preview { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 8em; overflow: auto }
 @media (max-width: 540px) {
   .wiki-comments .atk-main-editor > .atk-header { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px; margin-inline: 10px }
   .wiki-comments .atk-main-editor > .atk-header .atk-email { padding-left: 10px }

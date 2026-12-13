@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/dingshaohuax/wiki/backend/internal/artalk"
 	"github.com/dingshaohuax/wiki/backend/internal/auth"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -94,7 +95,7 @@ func PublicDocuments(db *gorm.DB) *gorm.DB {
 		Joins("JOIN wiki_books b ON b.id = wiki_documents.book_id AND b.visible")
 }
 
-func Register(api huma.API, db *gorm.DB) {
+func Register(api huma.API, db *gorm.DB, comments *artalk.Client) {
 	books := func(ctx context.Context) *gorm.DB {
 		q := db.WithContext(ctx).Model(&Book{})
 		if !auth.IsAdmin(ctx) {
@@ -245,6 +246,9 @@ func Register(api huma.API, db *gorm.DB) {
 		}
 		next(ctx)
 	})
+	if comments != nil {
+		registerComments(admin, db, comments)
+	}
 	// 5 MiB 的封面经 Base64 编码后需要约 6.7 MiB。
 	allowCover := func(op *huma.Operation) { op.MaxBodyBytes = 7 << 20 }
 	huma.Post(admin, "/api/categories", func(ctx context.Context, in *body[CategoryDraft]) (*body[Category], error) {

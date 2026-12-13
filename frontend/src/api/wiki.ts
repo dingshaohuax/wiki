@@ -1,4 +1,4 @@
-export type Session = { admin: boolean; loginEnabled: boolean; artalkServer?: string }
+export type Session = { admin: boolean; loginEnabled: boolean; artalkServer?: string; commentAdmin?: boolean }
 export type Category = { id: number; name: string; description: string; cover: string }
 export type Book = {
   id: number; categoryId: number; title: string; description: string; cover: string

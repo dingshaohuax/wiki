@@ -31,14 +31,16 @@ docker compose logs --tail=20 zhiyu-artalk
 ```sh
 docker exec -i postgres psql -X -U postgres -d wiki < artalk/visibility.sql
 docker compose exec zhiyu-artalk artalk admin
-docker compose up -d --build zhiyu-wiki
 ```
+
+   如需让 Wiki 管理员直接编辑和删除评论，将上一步的昵称、邮箱和密码分别填入 `.env.wiki` 的 `ARTALK_ADMIN_NAME`、`ARTALK_ADMIN_EMAIL`、`ARTALK_ADMIN_PASSWORD`。确认 Wiki 容器可通过 HTTPS 访问 `ARTALK_SERVER`。这些凭证仅供后端使用，切勿放入前端配置或提交到仓库。首次启动执行 `docker compose up -d --build zhiyu-wiki`。
 
 5. 参考 [Nginx 配置](nginx.conf.example) 替换域名和证书，保留原站点需要的共享配置。测试配置通过后再重载。验证首页、`/guestbook`、已公开的 `/doc/{id}` 跳转和评论后台登录。管理员首次登录使用上一步设置的邮箱和密码。
 
 ## 日常维护
 
 - 仅更新 Wiki 时替换二进制文件，必要时先升级数据库，然后在部署目录执行 `docker compose up -d --build --no-deps zhiyu-wiki`。Artalk 客户端和服务端版本应同步升级。升级后确认两张表仍启用强制行级安全策略。
+- 修改 Artalk 管理员密码后同步更新 `.env.wiki`，执行 `docker compose up -d --no-deps zhiyu-wiki` 使凭证生效。移除上述三项即可关闭 Wiki 内的评论管理。
 - `wiki_artalk` 只能通过 `public.wiki_comment_pages` 获取允许评论的路径。策略检查手册、文档及全部上级文档，缓存保持关闭。隐藏、删除后的评论仍占用存储，管理后台也看不到，彻底清理请先备份并单独核对。备份请使用有完整读取权限的账号，覆盖 `public`、`artalk` 两个 schema 和 `artalk/data`。
 - 新评论、回复和留言默认直接公开，图片上传关闭。如需先审后发，在 `compose.yml` 将 `ATK_MODERATOR_PENDING_DEFAULT` 改为 `"true"`，再运行 `docker compose up -d --no-deps zhiyu-artalk`。切换设置不改变已有待审内容，可登录评论站点的 `/sidebar/` 处理。忘记密码可再次运行 `docker compose exec zhiyu-artalk artalk admin`，使用原昵称和邮箱重设。
 - 本次上线保留原 Outline 服务和数据。服务器上的 `/opt/zhiyu/backup` 保存切换前的 Wiki 数据库备份和旧代理配置。需要恢复原站入口时运行 `bash /opt/zhiyu/rollback.sh`，会同时撤下评论域名代理，保留新旧两套数据。

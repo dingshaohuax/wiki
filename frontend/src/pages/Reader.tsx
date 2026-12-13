@@ -5,7 +5,7 @@ import {
   LuArrowLeft, LuArrowRight, LuBookOpen, LuChevronDown, LuClock3,
   LuEyeOff, LuFilePlus2, LuMenu, LuThumbsUp,
 } from 'react-icons/lu'
-import { request, uploadFile, type Article, type Book, type DocumentNode, type DocumentPlacement, type DocumentSummary } from '../api/wiki'
+import { request, uploadFile, type Article, type Book, type DocumentNode, type DocumentPlacement, type DocumentSummary, type Session } from '../api/wiki'
 import DocumentDialog, { type DocumentAction } from '../components/DocumentDialog'
 import Comments from '../components/Comments'
 import DocumentSidebar from '../components/DocumentSidebar'
@@ -32,9 +32,10 @@ function withTitle(manual: Manual, { id, title, updatedAt, version }: Article) {
   return { ...manual, documents }
 }
 
-export default function Reader({ path, admin, appearance, artalkServer }: {
-  path: string; admin: boolean; appearance: EditorTheme; artalkServer?: string
+export default function Reader({ path, appearance, session }: {
+  path: string; appearance: EditorTheme; session: Session
 }) {
+  const { admin, artalkServer } = session
   const location = useLocation()
   const navigate = useNavigate()
   const { docKey } = useParams()
@@ -608,7 +609,7 @@ export default function Reader({ path, admin, appearance, artalkServer }: {
           {documents[index + 1] && <Link rel="next" {...chapterLink(documents[index + 1])}><span>下一篇<LuArrowRight /></span>{documents[index + 1].title}</Link>}
         </nav>}
         {commentsServer && <Comments key={`comments-${article.id}`} server={commentsServer} dark={appearance === 'dark'}
-          article={article} voteButton={voteButton} />}
+          article={article} voteButton={voteButton} canManage={session.commentAdmin} />}
       </>}
     </article>
     {(article || showSkeleton) && !source && <ReaderOutline items={article ? outline : undefined}

@@ -88,7 +88,7 @@ export default function Library({ session, search, page, dark }: {
     {error && <div className="notice" role="alert">{error} <button className="btn" onClick={load}>重试</button></div>}
     {page === 'recent' && <RecentDocuments key={q} query={q} from={from} books={books} />}
     {page === 'guestbook' && (artalkServer
-      ? <Comments server={artalkServer} dark={dark} />
+      ? <Comments server={artalkServer} dark={dark} canManage={session.commentAdmin} />
       : <p className="notice">留言板暂未开放。</p>)}
     {page === 'books' && <section aria-label="手册" className={active ? 'books' : 'books book-groups'}>
       {active ? matches.map(renderBook) : categories.map(c => {

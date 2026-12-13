@@ -1,0 +1,137 @@
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"log"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/dingshaohuax/wiki/backend/internal/auth"
+)
+
+func TestCommentAdmin(t *testing.T) {
+	var logins, edits, deletes atomic.Int32
+	artalk := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == "POST" && r.URL.Path == "/api/v2/user/access_token" {
+			logins.Add(1)
+			var user struct{ Name, Email, Password string }
+			if json.NewDecoder(r.Body).Decode(&user) != nil || user.Name != "moderator" ||
+				user.Email != "moderator@example.com" || user.Password != "test-password" {
+				t.Error("评论管理员登录信息不匹配")
+			}
+			if logins.Load() == 1 {
+				io.WriteString(w, `{"token":"test-token","user":{"is_admin":true}}`)
+			} else {
+				io.WriteString(w, `{"token":"renewed","user":{"is_admin":true}}`)
+			}
+			return
+		}
+		token := r.Header.Get("Authorization")
+		if r.Method == "DELETE" && token == "Bearer test-token" {
+			http.Error(w, `{"need_login":true}`, http.StatusForbidden)
+			return
+		}
+		if token != "Bearer test-token" && token != "Bearer renewed" {
+			t.Error("缺少评论管理员令牌")
+		}
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/v2/comments/7":
+			io.WriteString(w, `{"comment":{"id":7,"site_name":"知屿 Wiki","page_key":"/guestbook","content":"**原文**",
+				"rid":3,"is_pinned":true,"is_pending":true,"is_collapsed":false,"nick":"访客","email_encrypted":"hash"}}`)
+		case "GET /api/v2/comments/8":
+			io.WriteString(w, `{"comment":{"id":8,"site_name":"其他站点","page_key":"/guestbook"}}`)
+		case "GET /api/v2/comments/9":
+			io.WriteString(w, `{"comment":{"id":9,"site_name":"知屿 Wiki","page_key":"/doc/1"}}`)
+		case "PUT /api/v2/comments/7":
+			edits.Add(1)
+			var body map[string]any
+			if json.NewDecoder(r.Body).Decode(&body) != nil || body["content"] != "**修订**" ||
+				body["site_name"] != "知屿 Wiki" || body["page_key"] != "/guestbook" || body["rid"] != 3.0 ||
+				body["nick"] != nil || body["email"] != nil || body["email_encrypted"] != nil ||
+				body["is_pinned"] != true || body["is_pending"] != true || body["is_collapsed"] != false {
+				t.Errorf("评论更新内容或状态有误：%v", body)
+			}
+			io.WriteString(w, `{"id":7,"content":"**修订**"}`)
+		case "DELETE /api/v2/comments/7":
+			deletes.Add(1)
+			io.WriteString(w, `{"msg":"Success"}`)
+		default:
+			t.Errorf("意外的评论服务请求 %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer artalk.Close()
+	t.Setenv("ARTALK_SERVER", artalk.URL)
+	t.Setenv("ARTALK_ADMIN_NAME", "moderator")
+	t.Setenv("ARTALK_ADMIN_EMAIL", "moderator@example.com")
+	t.Setenv("ARTALK_ADMIN_PASSWORD", "test-password")
+	t.Setenv("USER_EMAIL", "admin@example.com")
+	t.Setenv("AUTH_LOG_CODE", "true")
+	t.Setenv("REDIS_ADDR", "")
+	admin, err := auth.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Close()
+	handler := newHandler(nil, admin)
+	var cookie *http.Cookie
+	request := func(method, path, body string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, "/api/"+path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, req)
+		if res.Code != status {
+			t.Fatalf("%s %s: got %d, want %d: %s", method, path, res.Code, status, res.Body)
+		}
+		return res
+	}
+	const path = "comments/7?pageKey=%2Fguestbook"
+	const edit = `{"content":"**修订**","original":"**原文**"}`
+	if strings.Contains(request("GET", "session", "", 200).Body.String(), `"commentAdmin":true`) {
+		t.Fatal("访客不应有评论管理权限")
+	}
+	request("PUT", path, edit, 401)
+	request("DELETE", path, "", 401)
+	codes := make(loginCodes, 1)
+	defer log.SetOutput(log.Writer())
+	log.SetOutput(codes)
+	request("POST", "auth/code", `{"email":"admin@example.com"}`, 204)
+	select {
+	case code := <-codes:
+		res := request("POST", "auth/login", `{"email":"admin@example.com","code":"`+code+`"}`, 204)
+		cookie = res.Result().Cookies()[0]
+	case <-time.After(3 * time.Second):
+		t.Fatal("未收到本地验证码")
+	}
+	request("DELETE", "comments/8?pageKey=%2Fguestbook", "", 404)
+	request("PUT", "comments/9?pageKey=%2Fguestbook", edit, 404)
+	request("DELETE", "comments/7?pageKey=%2Fother", "", 422)
+	request("PUT", "comments/7", edit, 422)
+	request("PUT", path, `{"content":"修订","original":"旧稿"}`, 409)
+	request("PUT", path, `{"content":" ","original":"**原文**"}`, 422)
+	request("PUT", path, edit, 204)
+	if logins.Load() != 1 {
+		t.Fatal("应复用评论管理令牌")
+	}
+	request("DELETE", path, "", 204)
+	session := request("GET", "session", "", 200).Body.String()
+	if !strings.Contains(session, `"commentAdmin":true`) || strings.Contains(session, "moderator") ||
+		strings.Contains(session, "test-password") || strings.Contains(session, "test-token") {
+		t.Fatal("会话缺少评论管理权限或泄露了评论管理员凭证")
+	}
+	request("POST", "auth/logout", "", 204)
+	request("DELETE", path, "", 401)
+	if logins.Load() != 2 || edits.Load() != 1 || deletes.Load() != 1 {
+		t.Fatalf("应只续期一次，编辑和删除各一次，实际登录、编辑和删除次数为 %d、%d、%d", logins.Load(), edits.Load(), deletes.Load())
+	}
+}
