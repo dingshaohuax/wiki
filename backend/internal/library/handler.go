@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -65,6 +66,7 @@ type RecentDocument struct {
 	BookTitle string     `json:"bookTitle"`
 	BookPath  string     `json:"bookPath"`
 	Excerpt   string     `json:"excerpt"`
+	Image     string     `json:"image,omitempty"`
 	CreatedAt *time.Time `json:"createdAt"`
 	UpdatedAt time.Time  `json:"updatedAt"`
 	Version   int64      `json:"version"`
@@ -84,6 +86,12 @@ type NewDocument struct {
 type EditDocument struct {
 	Version int64 `json:"version" minimum:"1"`
 	DocumentDraft
+}
+
+// PublicDocuments 始终按访客权限查询，管理员打开公开链接也不例外。
+func PublicDocuments(db *gorm.DB) *gorm.DB {
+	return db.Model(&Document{}).Where(visibleDocument).
+		Joins("JOIN wiki_books b ON b.id = wiki_documents.book_id AND b.visible")
 }
 
 func Register(api huma.API, db *gorm.DB) {
@@ -141,6 +149,34 @@ func Register(api huma.API, db *gorm.DB) {
 		return &out, httpError(err)
 	})
 
+	type documentLinkInput struct {
+		ID        int64  `path:"id" minimum:"1"`
+		CommentID int64  `query:"atk_comment" minimum:"1"`
+		NotifyKey string `query:"atk_notify_key" maxLength:"255"`
+	}
+	type documentLink struct {
+		Location string `header:"Location"`
+		Cache    string `header:"Cache-Control"`
+	}
+	huma.Get(api, "/doc/{id}", func(ctx context.Context, in *documentLinkInput) (*documentLink, error) {
+		var doc struct{ Path, DocKey string }
+		err := PublicDocuments(db.WithContext(ctx)).
+			Select("b.path, COALESCE(slug, wiki_documents.id::text) AS doc_key").
+			Where("wiki_documents.id = ?", in.ID).Take(&doc).Error
+		if err != nil {
+			return nil, huma.ErrorWithHeaders(httpError(err), http.Header{"Cache-Control": {"no-store"}})
+		}
+		query := url.Values{}
+		if in.CommentID > 0 {
+			query.Set("atk_comment", strconv.FormatInt(in.CommentID, 10))
+		}
+		if in.NotifyKey != "" {
+			query.Set("atk_notify_key", in.NotifyKey)
+		}
+		location := url.URL{Path: "/book/" + doc.Path + "/" + doc.DocKey, RawQuery: query.Encode()}
+		return &documentLink{location.String(), "no-store"}, nil
+	}, func(op *huma.Operation) { op.DefaultStatus = http.StatusFound })
+
 	type recentInput struct {
 		Query  string `query:"q"`
 		Cursor string `query:"cursor"`
@@ -150,10 +186,9 @@ func Register(api huma.API, db *gorm.DB) {
 		// 旧文档没有创建时间，统一排在末尾，仍可按 ID 继续翻页。
 		const created = "COALESCE(wiki_documents.created_at, '-infinity'::timestamptz)"
 		var out body[RecentDocuments]
-		q := documents(ctx, true).
+		q := PublicDocuments(db.WithContext(ctx)).
 			Select(`wiki_documents.id, wiki_documents.title, slug, created_at, updated_at, version,
-				left(content, 512) AS excerpt, b.title AS book_title, b.path AS book_path`).
-			Joins("JOIN wiki_books b ON b.id = wiki_documents.book_id AND b.visible")
+				left(content, 16384) AS excerpt, b.title AS book_title, b.path AS book_path`)
 		if term := strings.TrimSpace(in.Query); term != "" {
 			q = q.Where("strpos(lower(wiki_documents.title), lower(?)) > 0", term)
 		}
@@ -186,8 +221,9 @@ func Register(api huma.API, db *gorm.DB) {
 			}
 			out.Body.NextCursor = date + "," + strconv.FormatInt(last.ID, 10)
 		}
-		for i, doc := range out.Body.Documents {
-			out.Body.Documents[i].Excerpt = documentExcerpt(doc.Excerpt)
+		for i := range out.Body.Documents {
+			doc := &out.Body.Documents[i]
+			doc.Excerpt, doc.Image = documentPreview(doc.Excerpt)
 		}
 		return &out, nil
 	})

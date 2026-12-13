@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { LuCheck, LuMoon, LuPalette, LuSun } from 'react-icons/lu'
 import type { EditorTheme } from '@dingshaohuax/md-editor'
 
@@ -26,7 +26,19 @@ export default function ReaderTheme({ theme, onChange }: { theme: Theme; onChang
     const root = document.documentElement
     root.dataset.playgroundTheme = theme.color
     root.dataset.vizelTheme = theme.appearance
+    return () => {
+      delete root.dataset.playgroundTheme
+      delete root.dataset.vizelTheme
+    }
   }, [theme])
+
+  useEffect(() => {
+    function sync(event: StorageEvent) {
+      if (event.key === storageKey) onChange(readTheme())
+    }
+    window.addEventListener('storage', sync)
+    return () => window.removeEventListener('storage', sync)
+  }, [onChange])
 
   function select(next: Theme) {
     menu.current?.hidePopover()
@@ -34,7 +46,7 @@ export default function ReaderTheme({ theme, onChange }: { theme: Theme; onChang
     try { localStorage.setItem(storageKey, JSON.stringify(next)) } catch { /* 当前页仍能切换 */ }
   }
 
-  return <div className="reader-tools">
+  return <>
     <button title="主题" aria-label="主题" popoverTarget="reader-theme"><LuPalette /></button>
     <div ref={menu} id="reader-theme" className="reader-menu" role="group" aria-label="主题" popover="auto">
       {colors.map(({ id, label }) => <button key={id} aria-pressed={id === theme.color}
@@ -47,5 +59,5 @@ export default function ReaderTheme({ theme, onChange }: { theme: Theme; onChang
         {dark ? <><LuSun />日间模式</> : <><LuMoon />夜间模式</>}
       </button>
     </div>
-  </div>
+  </>
 }

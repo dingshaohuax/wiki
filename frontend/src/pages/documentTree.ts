@@ -8,7 +8,7 @@ export function normalizeSlug(value: string) {
 
 export function findChapter(documents: DocumentSummary[], key?: string) {
   if (!key) return documents[0]
-  const slug = normalizeSlug(decodeURIComponent(key))
+  const slug = normalizeSlug(key)
   return documents.find(d => String(d.id) === slug || d.slug === slug)
 }
 

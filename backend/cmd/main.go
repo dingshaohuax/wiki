@@ -32,12 +32,15 @@ func run() error {
 		return err
 	}
 	defer closeDB()
-	if err := library.Init(db); err != nil {
-		return err
+	// 线上用单独账号迁移表，Web 进程只需读写业务数据。
+	if os.Getenv("WIKI_AUTO_MIGRATE") != "false" {
+		if err := library.Init(db); err != nil {
+			return err
+		}
 	}
 
 	server := &http.Server{
-		Addr:              "127.0.0.1:" + cmp.Or(os.Getenv("HTTP_PORT"), "18081"),
+		Addr:              cmp.Or(os.Getenv("HTTP_HOST"), "127.0.0.1") + ":" + cmp.Or(os.Getenv("HTTP_PORT"), "18081"),
 		Handler:           newHandler(db, admin),
 		ReadHeaderTimeout: 5 * time.Second,
 	}

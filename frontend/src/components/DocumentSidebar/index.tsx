@@ -2,6 +2,7 @@ import { Accessibility, defaultPreset, PointerActivationConstraints, PointerSens
 import { DragDropProvider, DragOverlay, useDraggable, useDroppable, type DragEndEvent, type DragMoveEvent } from '@dnd-kit/react'
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { LuEllipsisVertical, LuEye, LuEyeOff, LuFilePlus, LuLink2, LuTrash2, LuUpload } from 'react-icons/lu'
+import { Link, type LinkProps } from 'react-router'
 import type { DocumentNode, DocumentPlacement } from '../../api/wiki'
 import './style.css'
 
@@ -11,8 +12,7 @@ interface DocumentSidebarProps {
   editable: boolean
   disabled: boolean
   moving: boolean
-  onSelect: (id: number) => void
-  href: (node: DocumentNode) => string
+  chapterLink: (node: DocumentNode) => LinkProps
   onInsertChild: (id: number) => void
   onImportChild: (id: number) => void
   onRequestDelete: (node: DocumentNode) => void
@@ -51,7 +51,7 @@ function getDropTarget({ source, target }: DragMoveEvent['operation'], point: { 
 }
 
 function DocumentBranch({ node, ancestors, ancestorHidden, ...navigation }: BranchProps) {
-  const { selectedId, editable, disabled, dropTarget, onMoveKey, href, onSelect,
+  const { selectedId, editable, disabled, dropTarget, onMoveKey, chapterLink,
     onInsertChild, onImportChild, onRequestDelete, onRequestSlugChange, onRequestVisibilityChange } = navigation
   const actionsId = useId()
   const canMove = editable && !disabled
@@ -67,20 +67,15 @@ function DocumentBranch({ node, ancestors, ancestorHidden, ...navigation }: Bran
     data-nested-drop-after={node.children.length > 0 && placement === 'after' || undefined}>
     <div ref={rowRef} className="document-row" data-document-id={node.id} data-drop-placement={placement}>
       <div className="reader-chapter">
-        <a ref={handleRef} href={href(node)} aria-current={node.id === selectedId ? 'page' : undefined}
+        <Link ref={handleRef} {...chapterLink(node)} aria-current={node.id === selectedId ? 'page' : undefined}
           aria-description={canMove ? '方向键上下排序、左右调整层级' : undefined}
           aria-keyshortcuts={canMove ? 'ArrowUp ArrowDown ArrowLeft ArrowRight' : undefined}
           draggable={canMove ? false : undefined}
           title={canMove ? '拖动排序，放到文档中间可设为子文档' : undefined}
-          onKeyDown={canMove ? event => onMoveKey(event, node.id) : undefined}
-          onClick={event => {
-            if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
-            event.preventDefault()
-            onSelect(node.id)
-          }}>
+          onKeyDown={canMove ? event => onMoveKey(event, node.id) : undefined}>
           {node.title}
           {editable && hidden && <small>{node.visible ? '随上级隐藏' : '已隐藏'}</small>}
-        </a>
+        </Link>
         {editable && <>
           <button className="icon-btn" aria-label={node.title + '的操作'} popoverTarget={actionsId} disabled={disabled || navigation.moving}>
             <LuEllipsisVertical size={16} aria-hidden="true" />

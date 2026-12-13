@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  LuCodeXml, LuDownload, LuEllipsis, LuEye, LuPencil, LuSave, LuUpload,
+  LuCodeXml, LuDownload, LuEllipsis, LuEye, LuList, LuPencil, LuSave, LuUpload,
 } from 'react-icons/lu'
 import type { Article } from '../api/wiki'
 import type { SaveState } from '../pages/useDocument'
@@ -19,6 +19,8 @@ type Props = {
   onMode: (mode: Mode) => void
   onSave: () => void
   onImport: () => void
+  outlineOpen: boolean
+  onToggleOutline: () => void
   feedback: string
 }
 
@@ -30,7 +32,8 @@ function download(article: Article) {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000)
 }
 
-export default function ReaderTools({ admin, mode, article, disabled, status, error, onMode, onSave, onImport, feedback }: Props) {
+export default function ReaderTools({ admin, mode, article, disabled, status, error, onMode, onSave, onImport,
+  outlineOpen, onToggleOutline, feedback }: Props) {
   const target = document.getElementById('reader-controls')
   const [compact, setCompact] = useState(false)
   useEffect(() => {
@@ -66,6 +69,8 @@ export default function ReaderTools({ admin, mode, article, disabled, status, er
   </>
 
   return createPortal(<div className="reader-tools">
+    {article && !source && <button className="reader-outline-toggle" aria-controls="reader-outline"
+      aria-expanded={outlineOpen} aria-label="本文目录" onClick={onToggleOutline}><LuList />目录</button>}
     {(editing || status || error || feedback) &&
       <SaveStatus key={article?.id} status={status} error={error} feedback={feedback} />}
     {!collapsed && actions}

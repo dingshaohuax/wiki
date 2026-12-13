@@ -1,7 +1,9 @@
 package library
 
 import (
+	"cmp"
 	"errors"
+	"html"
 	"math"
 	"regexp"
 	"slices"
@@ -61,24 +63,39 @@ func listDocuments(db *gorm.DB, bookID int64, docs *[]DocumentSummary) error {
 		Order("parent_id NULLS FIRST, position, id").Find(docs).Error
 }
 
-// shortcut: 只清理开头 512 字内的常见 Markdown 标记，需要完整语法支持时再用解析器。
+// shortcut: 列表只读前 16384 字，若需全文首图可在保存时提取并存储。
+const markdownImage = `!\[(?:\\.|[^\]\\\n])*\]\([ \t]*(?:<([^>\n]+)>|([^\s)]*))(?:[ \t]+[^\n)]*)?\)`
+
 var (
-	excerptBlocks = regexp.MustCompile("(?ms)^```.*?(?:^```|\\z)|^~~~.*?(?:^~~~|\\z)|<!--.*?(?:-->|\\z)")
-	excerptMarkup = regexp.MustCompile(`(?m)^#{1,6}[ \t]+.*$|^[-+*>] |!\[[^\n\]]*\]\([^\n)]*\)|</?[a-zA-Z][^>\n]*>|\*\*|~~|\x60`)
+	excerptBlocks = regexp.MustCompile("(?ms)^ {0,3}```.*?(?:^ {0,3}```|\\z)|^ {0,3}~~~.*?(?:^ {0,3}~~~|\\z)|<!--.*?(?:-->|\\z)")
+	previewImages = regexp.MustCompile(`(?i)\x60[^\x60\n]*\x60|` + markdownImage + `|<img\b[^>]*?\ssrc\s*=\s*(?:"([^"]+)"|'([^']+)')[^>]*>`)
+	excerptMarkup = regexp.MustCompile(`(?m)^#{1,6}[ \t]+.*$|^[-+*>] |` + markdownImage + `|</?[a-zA-Z][^>\n]*>|\*\*|~~|\x60`)
 	excerptLinks  = regexp.MustCompile(`\[([^\]\n]+)\]\([^\n)]*\)`)
 )
 
-func documentExcerpt(markdown string) string {
+func documentPreview(markdown string) (string, string) {
 	text := strings.ReplaceAll(markdown, "\r\n", "\n")
 	text = excerptBlocks.ReplaceAllString(text, "")
+	var image string
+	for _, match := range previewImages.FindAllStringSubmatch(text, -1) {
+		src := cmp.Or(match[1], match[2], html.UnescapeString(cmp.Or(match[3], match[4])))
+		if src == "" || len(src) > 2048 {
+			continue
+		}
+		local := strings.HasPrefix(src, "/") && !strings.HasPrefix(src, "//") && !strings.ContainsAny(src, "\\\r\n\t")
+		if local || validCover(src) {
+			image = src
+			break
+		}
+	}
 	text = excerptMarkup.ReplaceAllString(text, "")
 	text = excerptLinks.ReplaceAllString(text, "$1")
 	first, _, _ := strings.Cut(strings.TrimSpace(text), "\n\n")
 	first = strings.Join(strings.Fields(first), " ")
 	if runes := []rune(first); len(runes) > 120 {
-		return string(runes[:120]) + "…"
+		first = string(runes[:120]) + "…"
 	}
-	return first
+	return first, image
 }
 
 // 新建、导入、移动和删除都先锁同一行手册，避免并发修改导致目录成环或误删新子文档。

@@ -51,6 +51,7 @@ func TestWiki(t *testing.T) {
 	}
 
 	t.Setenv("USER_EMAIL", "admin@example.com")
+	t.Setenv("ARTALK_SERVER", "https://comments.example.com/")
 	t.Setenv("AUTH_LOG_CODE", "true")
 	t.Setenv("EMAIL_SMTP_HOST", "")
 	for _, key := range []string{"REDIS_ADDR", "REDIS_PASSWORD", "REDIS_DB"} {
@@ -68,7 +69,10 @@ func TestWiki(t *testing.T) {
 	handler := first
 	request := func(method, path, body string, cookie *http.Cookie, status int) *httptest.ResponseRecorder {
 		t.Helper()
-		req := httptest.NewRequest(method, "/api/"+path, strings.NewReader(body))
+		if !strings.HasPrefix(path, "/") {
+			path = "/api/" + path
+		}
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		if cookie != nil {
 			req.AddCookie(cookie)
@@ -97,6 +101,10 @@ func TestWiki(t *testing.T) {
 			t.Fatalf("%s 文档 ID = %v，期望 %v", path, ids, want)
 		}
 		return list.NextCursor
+	}
+	config := request("GET", "session", "", nil, 200)
+	if !strings.Contains(config.Body.String(), `"artalkServer":"https://comments.example.com"`) {
+		t.Fatalf("缺少公开评论地址: %s", config.Body)
 	}
 	const category = `{"name":"知识库","description":"","cover":""}`
 	request("POST", "categories", category, nil, 401)
@@ -147,9 +155,10 @@ func TestWiki(t *testing.T) {
 	request("POST", "documents", `{"bookId":1,"title":"文档","content":"初稿","position":0}`, cookie, 201)
 	request("GET", "books/private", "", nil, 404)
 	request("GET", "documents/1", "", nil, 404)
+	request("GET", "/doc/1", "", cookie, 404)
 	checkChapters("documents/recent", nil)
 	checkChapters("documents/recent", cookie)
-	const edit = `{"title":"文档","content":"**修订**\n\n正文","position":0,"version":1}`
+	edit := `{"title":"文档","content":"**修订**\n\n` + strings.Repeat("文", 600) + `\n![](https://example.org/first.png)","position":0,"version":1}`
 	request("PUT", "documents/1", edit, cookie, 200)
 	request("PUT", "documents/1", edit, cookie, 409)
 
@@ -161,6 +170,17 @@ func TestWiki(t *testing.T) {
 	}
 	publish("https://example.com/vue.svg")
 	publish("")
+	checkLink := func(path, want string) {
+		t.Helper()
+		headers := request("GET", path, "", nil, 302).Header()
+		if headers.Get("Location") != want || headers.Get("Cache-Control") != "no-store" {
+			t.Fatalf("文档永久链接应临时跳转至 %s，实际响应头 %v", want, headers)
+		}
+	}
+	checkLink("/doc/1", "/book/public/1")
+	request("PUT", "documents/1/slug", `{"slug":"概览"}`, cookie, 200)
+	checkLink("/doc/1?atk_comment=23&atk_notify_key=demo&other=ignored",
+		"/book/public/"+url.PathEscape("概览")+"?atk_comment=23&atk_notify_key=demo")
 	request("GET", cover, "", nil, 404)
 	request("GET", cover, "", cookie, 404)
 	updated := request("PUT", "categories/1", `{"name":"知识库","description":"","cover":"","coverImage":"`+pngData+`"}`, cookie, 200)
@@ -192,8 +212,9 @@ func TestWiki(t *testing.T) {
 	if err := json.Unmarshal(request("GET", "documents/recent", "", nil, 200).Body.Bytes(), &recent); err != nil {
 		t.Fatal(err)
 	}
-	if len(recent.Documents) != 1 || recent.Documents[0].Excerpt != "修订" || recent.Documents[0].CreatedAt == nil {
-		t.Fatalf("最近发布的摘要或时间有误：%+v", recent.Documents)
+	if len(recent.Documents) != 1 || recent.Documents[0].Excerpt != "修订" || recent.Documents[0].CreatedAt == nil ||
+		recent.Documents[0].Image != "https://example.org/first.png" {
+		t.Fatalf("最近发布的摘要、配图或时间有误：%+v", recent.Documents)
 	}
 	var catalog library.Catalog
 	if err := json.Unmarshal(request("GET", "library", "", nil, 200).Body.Bytes(), &catalog); err != nil {
@@ -213,6 +234,11 @@ func TestWiki(t *testing.T) {
 	}
 	request("GET", "documents/4?readonly=true", "", cookie, 404)
 	request("GET", "documents/4", "", cookie, 200)
+	request("GET", "/doc/2", "", nil, 404)
+	private := request("GET", "/doc/4", "", cookie, 404).Header()
+	if private.Get("Location") != "" || private.Get("Cache-Control") != "no-store" {
+		t.Fatalf("隐藏目录的文档应禁止跳转和缓存：%v", private)
+	}
 
 	request("PUT", "documents/3/move", `{"targetId":1,"placement":"inside"}`, cookie, 200)
 	checkChapters("books/public", nil, 1, 3, 4)

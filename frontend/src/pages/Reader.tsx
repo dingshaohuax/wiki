@@ -1,11 +1,13 @@
-import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type MouseEvent } from 'react'
-import Editor, { scrollToAnchor, type EditorOutlineItem, type EditorTheme } from '@dingshaohuax/md-editor'
+import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { Link, useBlocker, useLocation, useNavigate, useParams } from 'react-router'
+import Editor, { EditorDialog, scrollToAnchor, type EditorOutlineItem, type EditorTheme } from '@dingshaohuax/md-editor'
 import {
   LuArrowLeft, LuArrowRight, LuBookOpen, LuChevronDown, LuClock3,
-  LuEyeOff, LuFilePlus2, LuMenu,
+  LuEyeOff, LuFilePlus2, LuMenu, LuThumbsUp,
 } from 'react-icons/lu'
 import { request, uploadFile, type Article, type Book, type DocumentNode, type DocumentPlacement, type DocumentSummary } from '../api/wiki'
 import DocumentDialog, { type DocumentAction } from '../components/DocumentDialog'
+import Comments from '../components/Comments'
 import DocumentSidebar from '../components/DocumentSidebar'
 import { documentTree, findChapter, flatten, type Move } from './documentTree'
 import ReaderTools, { type Mode } from '../components/ReaderTools'
@@ -30,15 +32,22 @@ function withTitle(manual: Manual, { id, title, updatedAt, version }: Article) {
   return { ...manual, documents }
 }
 
-export default function Reader({ path, docKey, admin, appearance }: { path: string; docKey?: string; admin: boolean; appearance: EditorTheme }) {
+export default function Reader({ path, admin, appearance, artalkServer }: {
+  path: string; admin: boolean; appearance: EditorTheme; artalkServer?: string
+}) {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const { docKey } = useParams()
+  const from = location.state?.from
   const [page, setPage] = useState<Manual>()
   const [error, setError] = useState('')
   const [mode, setMode] = useState<Mode>(() => {
+    if (artalkServer && new URLSearchParams(location.search).has('atk_comment')) return 'read'
     try { if (admin && localStorage.getItem(preference) === 'true') return 'write' } catch { /* 可禁用本地存储 */ }
     return 'read'
   })
   const [busy, setBusy] = useState(false)
-  const [dialog, setDialog] = useState<DocumentAction>()
+  const [dialog, setDialog] = useState<DocumentAction | 'reload'>()
   const [dialogError, setDialogError] = useState('')
   const [operation, setOperation] = useState<Operation>()
   const [moves, setMoves] = useState<Move[]>([])
@@ -48,10 +57,11 @@ export default function Reader({ path, docKey, admin, appearance }: { path: stri
   const [outline, setOutline] = useState<EditorOutlineItem[]>()
   const [anchor, setAnchor] = useState<string | null>(null)
   const [panel, setPanel] = useState('')
-  const [loading, setLoading] = useState<{ id: number; slow?: boolean }>()
-  const navigation = useRef(0)
-  const historyIndex = useRef<number>(history.state?.chapterIndex ?? 0)
+  const [loading, setLoading] = useState<{ id?: number; slow?: boolean }>()
+  const prepared = useRef<Article | null>(null)
+  const inserted = useRef<{ id: number; focusTitle: boolean } | null>(null)
   const title = useRef<HTMLTextAreaElement>(null)
+  const voteButton = useRef<HTMLButtonElement>(null)
   const instance = useRef<RichEditor | null>(null)
   const original = useRef({ raw: '', rendered: '' })
   const sourceInput = useRef<SourceEditorHandle>(null)
@@ -80,6 +90,7 @@ export default function Reader({ path, docKey, admin, appearance }: { path: stri
   const current = documents[index]
   const moving = moves.length > 0
   const href = (node: DocumentSummary) => base + '/' + encodeURIComponent(node.slug || node.id)
+  const chapterLink = (node: DocumentNode) => ({ to: href(node), state: { from, chapterId: node.id } })
 
   function update(changes: Parameters<typeof updateDraft>[0]) {
     setOperation(undefined)
@@ -120,22 +131,110 @@ export default function Reader({ path, docKey, admin, appearance }: { path: stri
     return { manual, doc, error: key && !doc ? unavailable : '' }
   }
 
-  useEffect(() => {
+  // 切章成功后才提交路由。浏览器前进、后退也要等正文保存成功。
+  const blocker = useBlocker(({ historyAction, nextLocation }) => {
+    if (historyAction === 'REPLACE' || !page) return false
+    if (historyAction === 'PUSH' && inserted.current && inserted.current.id === nextLocation.state?.chapterId) return false
+    return busy || !!dialog || moving || dirty || saving || composing.current ||
+      nextLocation.pathname.startsWith(base + '/')
+  })
+
+  const prepareNavigation = useEffectEvent(() => {
+    if (blocker.state === 'unblocked') return setLoading(undefined)
+    if (blocker.state !== 'blocked') return
+    if (busy || dialog || moving) return blocker.reset()
+    const next = blocker.location
+    const id = next.pathname.startsWith(base + '/') ? next.state?.chapterId : undefined
     let active = true
-    loadManual(editing, docKey).then(({ manual, doc, error }) => {
+    let timer: number | undefined
+    closePanel()
+    setOperation(undefined)
+    setLoading({ id })
+    async function prepare() {
+      if (!await flush() || !active) return false
+      if (!id || id === article?.id || !documents.some(d => d.id === id)) return true
+      // 和 md-editor 一致，快速切章时保留旧正文，避免闪烁。
+      timer = window.setTimeout(() => {
+        setLoading({ id, slow: true })
+        window.scrollTo(0, 0)
+      }, 600)
+      const doc = await getArticle(id, editing)
+      if (active) prepared.current = doc
+      return true
+    }
+    finishInput(() => {
+      prepare().then(ok => {
+        if (!active) return
+        if (ok) blocker.proceed()
+        else blocker.reset()
+      }).catch(e => {
+        if (!active) return
+        // 只读目录中的文档可能刚被隐藏，切到目标链接后重新获取目录。
+        if (!editing && e.status === 404) blocker.proceed()
+        else {
+          blocker.reset()
+          setError(e.message)
+        }
+      })
+    })
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  })
+  useEffect(() => prepareNavigation(), [blocker])
+
+  const openRoute = useEffectEvent(() => {
+    const id = location.state?.chapterId
+    const next = prepared.current
+    prepared.current = null
+    if (next && next.id === id) {
+      show(next, loading?.slow)
+      return
+    }
+    if (page && id && id === article?.id) {
+      closePanel()
+      return
+    }
+    if (page && editing && id && !documents.some(d => d.id === id)) {
+      // 删除后浏览器里仍可能留有旧地址，让该条目指向现在的文档。
+      replaceChapter(current)
+      return
+    }
+    // 直达、返回手册或可见性变化时，重新读取目录，避免在新地址下展示旧正文。
+    setPage(undefined)
+    setError('')
+    open()
+    let active = true
+    loadManual(editing, id ? String(id) : docKey).then(({ manual, doc, error }) => {
       if (!active) return
       setPage(manual)
-      open(doc)
+      show(doc, true)
       setError(error)
     }).catch(e => {
       if (active) setError(docKey && e.status === 404 ? unavailable : e.message)
     })
     return () => { active = false }
-  }, [path, docKey])
+  })
+  useEffect(() => openRoute(), [location.key])
+  useEffect(() => {
+    if (!inserted.current || inserted.current.id !== article?.id) return
+    if (inserted.current.focusTitle) title.current?.select()
+    document.querySelector('.reader-chapters [aria-current]')?.scrollIntoView({ block: 'nearest' })
+    inserted.current = null
+  }, [article?.id])
+
+  function replaceChapter(node?: DocumentSummary) {
+    const target = node ? href(node) : base
+    if (location.pathname === target && location.state?.chapterId === node?.id) return
+    void navigate(target + location.search + location.hash, {
+      replace: true, preventScrollReset: true, state: { from, chapterId: node?.id },
+    })
+  }
 
   // 历史条目保留稳定的 ID，改过 Slug 后也能返回原文。
   useEffect(() => {
-    if (current) history.replaceState({ ...history.state, chapterId: current.id }, '', href(current) + location.hash)
+    if (current) replaceChapter(current)
   }, [current?.id, current?.slug])
 
   useEffect(() => {
@@ -159,28 +258,6 @@ export default function Reader({ path, docKey, admin, appearance }: { path: stri
     action?.()
   }
 
-  const onHistory = useEffectEvent(() => {
-    if (!page) return
-    const index = history.state?.chapterIndex ?? 0
-    if (index === historyIndex.current) {
-      navigation.current++
-      setLoading(undefined)
-      return
-    }
-    const key = location.pathname.split('/')[3]
-    const id = history.state?.chapterId ?? findChapter(documents, key)?.id
-    if ((id || key) && !documents.some(d => d.id === id)) {
-      if (!editing) {
-        location.reload()
-        return
-      }
-      // 删除后浏览器里仍可能留有旧地址，让该条目指向现在的文档。
-      historyIndex.current = index
-      history.replaceState({ chapterIndex: index, chapterId: current?.id }, '', current ? href(current) : base)
-      return
-    }
-    finishInput(() => void selectDocument(id, index))
-  })
   const shortcut = useEffectEvent((e: KeyboardEvent) => {
     if (e.key === 'Escape' && panel && !document.querySelector(':popover-open, dialog[open]')) closePanel()
     if (editing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
@@ -189,15 +266,8 @@ export default function Reader({ path, docKey, admin, appearance }: { path: stri
     }
   })
   useEffect(() => {
-    const previous = history.scrollRestoration
-    history.scrollRestoration = 'manual'
-    window.addEventListener('popstate', onHistory)
     window.addEventListener('keydown', shortcut)
-    return () => {
-      history.scrollRestoration = previous
-      window.removeEventListener('popstate', onHistory)
-      window.removeEventListener('keydown', shortcut)
-    }
+    return () => window.removeEventListener('keydown', shortcut)
   }, [])
   useEffect(() => {
     if (!panel) return
@@ -207,14 +277,20 @@ export default function Reader({ path, docKey, admin, appearance }: { path: stri
       entry.focus({ preventScroll: true })
       entry.scrollIntoView({ block: 'nearest' })
     }
-    const desktop = matchMedia('(width > 62rem)')
+    const desktop = matchMedia(panel === 'outline' ? '(width > 72rem)' : '(width >= 60rem)')
     const reset = () => setPanel('')
     desktop.addEventListener('change', reset)
     return () => desktop.removeEventListener('change', reset)
   }, [panel])
   function closePanel() {
     setPanel('')
-    if (panel) document.querySelector<HTMLButtonElement>(`[aria-controls="reader-${panel}"]`)?.focus({ preventScroll: true })
+    if (panel) {
+      const triggers = document.querySelectorAll<HTMLButtonElement>(`[aria-controls="reader-${panel}"]`)
+      Array.from(triggers).find(button => button.offsetWidth)?.focus({ preventScroll: true })
+    }
+  }
+  function toggleOutline() {
+    setPanel(panel === 'outline' ? '' : 'outline')
   }
 
   const connectSource = useCallback((input: SourceEditorHandle | null) => {
@@ -223,87 +299,14 @@ export default function Reader({ path, docKey, admin, appearance }: { path: stri
   }, [])
 
   if (!page) return error
-    ? <div className="reader-feedback" role="alert">{error}<a className="btn" href="/">返回知识库</a></div>
+    ? <div className="reader-feedback" role="alert">{error}<Link className="btn" to={from ?? '/recent'}>返回知识库</Link></div>
     : <ReaderSkeleton />
 
   const { book } = page
   const activeHeading = outline?.find(h => h.id === anchor)?.title
   const showSkeleton = loading?.slow || (!error && documents.length > 0 && (!article || !outline))
-
-  function chapterLink(node: DocumentNode) {
-    return {
-      href: href(node),
-      onClick(e: MouseEvent<HTMLAnchorElement>) {
-        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
-        e.preventDefault()
-        finishInput(() => void selectDocument(node.id))
-      },
-    }
-  }
-
-  function pushChapter(node: DocumentSummary) {
-    const chapterIndex = (history.state?.chapterIndex ?? 0) + 1
-    history.pushState({ chapterIndex, chapterId: node.id }, '', href(node))
-    historyIndex.current = chapterIndex
-  }
-
-  async function selectDocument(id?: number, targetIndex?: number) {
-    const attempt = ++navigation.current
-    const restore = () => {
-      // popstate 触发时 URL 已改变，保存或加载失败时回到原历史条目。
-      if (targetIndex !== undefined) history.go(historyIndex.current - targetIndex)
-    }
-    closePanel()
-    setLoading(undefined)
-    if (busy || dialog) { restore(); return false }
-    const target = documents.find(d => d.id === id)
-    if (target && target.id === article?.id) {
-      if (targetIndex !== undefined) historyIndex.current = targetIndex
-      history.replaceState(history.state, '', href(target))
-      return true
-    }
-    setError('')
-    setOperation(undefined)
-    let timer: number | undefined
-    let slow = false
-    try {
-      if (!id || !target) throw new Error('这篇文档已不在当前手册中')
-      setLoading({ id })
-      if (!await flush()) {
-        if (attempt === navigation.current) restore()
-        return false
-      }
-      if (attempt !== navigation.current) return false
-      // 和 md-editor 一致，快速切章时保留旧正文，避免闪烁。
-      timer = window.setTimeout(() => {
-        if (attempt !== navigation.current) return
-        slow = true
-        setLoading({ id, slow })
-        window.scrollTo(0, 0)
-      }, 600)
-      const next = await getArticle(id, editing)
-      if (attempt !== navigation.current) return false
-      if (targetIndex === undefined) pushChapter(next)
-      else historyIndex.current = targetIndex
-      show(next, slow)
-      return true
-    } catch (e) {
-      if (attempt === navigation.current) {
-        if (!editing && target && (e as { status?: number }).status === 404) {
-          // 打开目录后文档被隐藏，按当前链接重新获取只读目录。
-          if (targetIndex === undefined) pushChapter(target)
-          location.reload()
-          return false
-        }
-        restore()
-        setError((e as Error).message)
-      }
-      return false
-    } finally {
-      window.clearTimeout(timer)
-      if (attempt === navigation.current) setLoading(undefined)
-    }
-  }
+  // 读写切换会复用正文，评论和点赞以刚加载的只读目录为准。
+  const commentsServer = !editing && !showSkeleton && book.visible && current?.visible ? artalkServer : undefined
 
   async function changeMode(next: Mode) {
     closePanel()
@@ -311,7 +314,7 @@ export default function Reader({ path, docKey, admin, appearance }: { path: stri
       setBusy(true)
       try {
         if (!await flush()) return
-        const key = article ? String(article.id) : location.pathname.split('/')[3]
+        const key = article ? String(article.id) : docKey
         const result = await loadManual(next !== 'read', key, article)
         setPage(result.manual)
         if (result.doc !== article) show(result.doc)
@@ -401,12 +404,9 @@ export default function Reader({ path, docKey, admin, appearance }: { path: stri
         setPage(prev => prev && { book, documents: [...prev.documents, first] })
         setOperation(undefined)
       }
-      pushChapter(first)
-      show(first)
-      requestAnimationFrame(() => {
-        if (!file) title.current?.select()
-        document.querySelector('.reader-chapters [aria-current]')?.scrollIntoView({ block: 'nearest' })
-      })
+      prepared.current = first
+      inserted.current = { id: first.id, focusTitle: !file }
+      void navigate(href(first), { state: { from, chapterId: first.id } })
     } catch (e) {
       setOperation({ state: 'error', message: (e as Error).message })
     } finally {
@@ -421,7 +421,7 @@ export default function Reader({ path, docKey, admin, appearance }: { path: stri
   }
 
   async function confirmAction(slug: string) {
-    if (!dialog || busy) return
+    if (!dialog || dialog === 'reload' || busy) return
     const { type, node } = dialog
     const url = `/api/documents/${node.id}`
     setBusy(true)
@@ -454,12 +454,8 @@ export default function Reader({ path, docKey, admin, appearance }: { path: stri
       const parent = documents.find(d => d.id === node.parentId)
       const at = roots.findIndex(d => d.id === node.id)
       const next = parent ?? roots[at + 1] ?? roots[at - 1]
-      history.replaceState({ chapterIndex: historyIndex.current, chapterId: next?.id }, '', next ? href(next) : base)
+      replaceChapter(next)
       show()
-      if (next) {
-        try { show(await getArticle(next.id, editing), true) }
-        catch (e) { setError((e as Error).message) }
-      }
     } catch (e) {
       const err = e as Error & { status?: number }
       if (type === 'delete' && err.status === 409) {
@@ -471,7 +467,8 @@ export default function Reader({ path, docKey, admin, appearance }: { path: stri
   }
 
   function reload() {
-    if (!article || !confirm('重新加载将丢弃本地未保存的修改。确定继续吗？')) return
+    setDialog(undefined)
+    if (!article) return
     setBusy(true)
     getArticle(article.id, editing).then(doc => {
       setPage(prev => prev && withTitle(prev, doc))
@@ -504,6 +501,7 @@ export default function Reader({ path, docKey, admin, appearance }: { path: stri
 
   return <main className="reader-shell" data-panel={panel} data-source={source || undefined}>
     <ReaderTools admin={admin} mode={mode} article={article} disabled={locked || moving} status={toolbarStatus}
+      outlineOpen={panel === 'outline'} onToggleOutline={toggleOutline}
       error={failure?.message ?? (operation?.state === 'error' ? operation.message : undefined)}
       feedback={operation?.state === 'feedback' || operation?.state === 'saving' ? operation.message : ''}
       onMode={next => finishInput(() => void changeMode(next))} onSave={save} onImport={() => pickFile(null)} />
@@ -519,12 +517,12 @@ export default function Reader({ path, docKey, admin, appearance }: { path: stri
       </button>
       {article && !source && <button aria-controls="reader-outline" aria-expanded={panel === 'outline'}
         aria-label={activeHeading ? '本文目录，当前章节 ' + activeHeading : '本文目录'}
-        onClick={() => setPanel(panel === 'outline' ? '' : 'outline')}>
+        onClick={toggleOutline}>
         <span>{activeHeading || '目录'}</span><OutlineProgress /><LuChevronDown />
       </button>}
     </nav>
     {panel && <button className="reader-backdrop" aria-label="关闭导航" tabIndex={-1} onClick={closePanel} />}
-    <aside className="reader-chapters" id="reader-chapters">
+    <aside className="reader-chapters" id="reader-chapters" inert={panel === 'outline'}>
       <div className="reader-book">
         <img src={book.cover || '/covers/sea.svg'} alt="" />
         <strong>{book.title}</strong>
@@ -532,7 +530,7 @@ export default function Reader({ path, docKey, admin, appearance }: { path: stri
           onClick={() => finishInput(() => void create(null))}><LuFilePlus2 /></button>}
       </div>
       <DocumentSidebar nodes={roots} selectedId={loading?.id ?? article?.id} editable={editing} disabled={locked} moving={moving}
-        href={href} onSelect={id => finishInput(() => void selectDocument(id))}
+        chapterLink={chapterLink}
         onInsertChild={id => finishInput(() => void create(id))} onImportChild={pickFile}
         onRequestDelete={node => ask('delete', node)} onRequestSlugChange={node => ask('slug', node)}
         onRequestVisibilityChange={node => ask('visibility', node)}
@@ -544,7 +542,7 @@ export default function Reader({ path, docKey, admin, appearance }: { path: stri
       {!article && error && <div className="reader-feedback" role="alert">
         <LuEyeOff size={34} /><h1>{error}</h1>
         <p>你可以稍后再试，或返回手册查看其他文档。</p>
-        <a className="btn" href={base}>返回手册</a>
+        <Link className="btn" to={base} state={{ from }}>返回手册</Link>
       </div>}
       {!article && !error && !documents.length && <div className="reader-feedback">
         <LuBookOpen size={34} /><h1>{book.title}</h1>
@@ -557,7 +555,7 @@ export default function Reader({ path, docKey, admin, appearance }: { path: stri
       {failure && <div className="reader-error" role="alert">
         {failure.message}
         {failure.needsRefresh
-          ? <button disabled={locked} onClick={reload}>重新加载服务器版本</button>
+          ? <button disabled={locked} onClick={() => setDialog('reload')}>重新加载服务器版本</button>
           : <button disabled={locked || saving} onClick={save}>重试保存</button>}
       </div>}
       {article && <>
@@ -577,6 +575,11 @@ export default function Reader({ path, docKey, admin, appearance }: { path: stri
             <div className="reader-meta">
               <LuClock3 />更新于 {new Date(article.updatedAt).toLocaleDateString('zh-CN')}
               <span>{article.content.replace(/\s/g, '').length} 字</span>
+              {commentsServer && <button ref={voteButton} type="button" className="artalk-page-vote-up" hidden>
+                <LuThumbsUp aria-hidden="true" />
+                <span className="like">点赞</span><span className="liked">已赞</span>
+                <span className="artalk-page-vote-up-count" aria-live="polite" />
+              </button>}
             </div>
           </>}
           <div className="reader-body" hidden={source} data-empty={editing && !article.content}
@@ -601,14 +604,19 @@ export default function Reader({ path, docKey, admin, appearance }: { path: stri
           </Suspense>}
         </div>
         {!showSkeleton && documents.length > 1 && <nav className="reader-nearby" aria-label="翻页">
-          {index > 0 && <a rel="prev" {...chapterLink(documents[index - 1])}><span><LuArrowLeft />上一篇</span>{documents[index - 1].title}</a>}
-          {documents[index + 1] && <a rel="next" {...chapterLink(documents[index + 1])}><span>下一篇<LuArrowRight /></span>{documents[index + 1].title}</a>}
+          {index > 0 && <Link rel="prev" {...chapterLink(documents[index - 1])}><span><LuArrowLeft />上一篇</span>{documents[index - 1].title}</Link>}
+          {documents[index + 1] && <Link rel="next" {...chapterLink(documents[index + 1])}><span>下一篇<LuArrowRight /></span>{documents[index + 1].title}</Link>}
         </nav>}
+        {commentsServer && <Comments key={`comments-${article.id}`} server={commentsServer} dark={appearance === 'dark'}
+          article={article} voteButton={voteButton} />}
       </>}
     </article>
     {(article || showSkeleton) && !source && <ReaderOutline items={article ? outline : undefined}
       activeId={anchor} mobileOpen={panel === 'outline'} jump={loading || showSkeleton ? undefined : jump} />}
-    {dialog && <DocumentDialog action={dialog} base={base} busy={busy} error={dialogError}
+    {dialog === 'reload' ? <EditorDialog form className="chapter-dialog" title="重新加载服务器版本"
+      confirmLabel="重新加载" onConfirm={reload} onDismiss={() => setDialog(undefined)}>
+      <p>重新加载将丢弃本地未保存的修改。确定继续吗？</p>
+    </EditorDialog> : dialog && <DocumentDialog action={dialog} base={base} busy={busy} error={dialogError}
       onCancel={() => setDialog(undefined)} onConfirm={confirmAction} />}
   </main>
 }

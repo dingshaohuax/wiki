@@ -1,4 +1,4 @@
-export type Session = { admin: boolean; loginEnabled: boolean }
+export type Session = { admin: boolean; loginEnabled: boolean; artalkServer?: string }
 export type Category = { id: number; name: string; description: string; cover: string }
 export type Book = {
   id: number; categoryId: number; title: string; description: string; cover: string
@@ -6,7 +6,7 @@ export type Book = {
 }
 export type Library = { categories: Category[]; books: (Book & { documentCount: number })[] }
 export type RecentDocument = {
-  id: number; title: string; slug: string | null; bookTitle: string; bookPath: string; excerpt: string
+  id: number; title: string; slug: string | null; bookTitle: string; bookPath: string; excerpt: string; image?: string
   createdAt: string | null; updatedAt: string; version: number
 }
 export type DocumentSummary = {

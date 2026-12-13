@@ -11,6 +11,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/mail"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -26,9 +27,10 @@ const (
 )
 
 type Auth struct {
-	email  string
-	secure bool
-	send   func(string) error
+	email        string
+	artalkServer string
+	secure       bool
+	send         func(string) error
 
 	// shortcut: 验证码只在发码进程有效，多实例部署时需粘性路由或共享验证码。
 	mu       sync.Mutex
@@ -43,6 +45,15 @@ func New() (*Auth, error) {
 	a := &Auth{
 		email:  strings.TrimSpace(os.Getenv("USER_EMAIL")),
 		secure: os.Getenv("COOKIE_SECURE") == "true",
+	}
+	// 只把公开的评论服务地址发给浏览器，避免误把含账号或密钥的地址公开。
+	if server := strings.TrimSpace(os.Getenv("ARTALK_SERVER")); server != "" {
+		u, err := url.Parse(server)
+		if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") ||
+			u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+			return nil, errors.New("ARTALK_SERVER 应填写公开的 http(s) 域名和可选端口")
+		}
+		a.artalkServer = u.Scheme + "://" + u.Host
 	}
 	if a.email == "" {
 		return a, nil
@@ -117,14 +128,16 @@ func (a *Auth) cookie(token string, maxAge int) *cookieOutput {
 func (a *Auth) Register(api huma.API) {
 	type sessionOutput struct {
 		Body struct {
-			Admin        bool `json:"admin"`
-			LoginEnabled bool `json:"loginEnabled"`
+			Admin        bool   `json:"admin"`
+			LoginEnabled bool   `json:"loginEnabled"`
+			ArtalkServer string `json:"artalkServer,omitempty"`
 		}
 	}
 	huma.Get(api, "/api/session", func(ctx context.Context, _ *struct{}) (*sessionOutput, error) {
 		out := &sessionOutput{}
 		out.Body.Admin = IsAdmin(ctx)
 		out.Body.LoginEnabled = a.send != nil
+		out.Body.ArtalkServer = a.artalkServer
 		return out, nil
 	})
 	huma.Post(api, "/api/auth/code", a.requestCode)

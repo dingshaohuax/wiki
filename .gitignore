@@ -7,3 +7,6 @@
 /backend/cmd/.wrangler/
 /backend/cmd/dist/
 /dist/
+
+/deploy/artalk/data/
+/deploy/wiki

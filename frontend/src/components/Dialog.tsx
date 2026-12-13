@@ -1,23 +1,9 @@
-import { useEffect, useRef, type ReactNode } from 'react'
-import { LuX } from 'react-icons/lu'
+import type { EditorDialogProps } from '@dingshaohuax/md-editor'
+import { lazy, Suspense } from 'react'
 
-export default function Dialog({ title, close, busy, children }: {
-  title: string; close: () => void; busy: boolean; children: ReactNode
-}) {
-  const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
-    const modal = ref.current!
-    modal.showModal()
-    modal.querySelector('input')?.focus()
-    return () => modal.close()
-  }, [])
+// 打开弹窗时再加载编辑器，保持首页轻量。
+const EditorDialog = lazy(async () => ({ default: (await import('@dingshaohuax/md-editor')).EditorDialog }))
 
-  return <dialog className="modal" ref={ref} aria-label={title}
-    onCancel={e => { e.preventDefault(); if (!busy) close() }}>
-    <div className="modal-head">
-      <h2>{title}</h2>
-      <button className="icon-btn" aria-label="关闭" disabled={busy} onClick={close}><LuX /></button>
-    </div>
-    {children}
-  </dialog>
+export default function Dialog(props: EditorDialogProps) {
+  return <Suspense><EditorDialog form className="modal" {...props} /></Suspense>
 }

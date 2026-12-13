@@ -1,0 +1,45 @@
+services:
+  zhiyu-wiki:
+    build: .
+    restart: unless-stopped
+    networks: [web, pg, redis]
+    env_file: .env.wiki
+    environment:
+      HTTP_HOST: 0.0.0.0
+      HTTP_PORT: "18081"
+      WIKI_AUTO_MIGRATE: "false"
+      COOKIE_SECURE: "true"
+    volumes:
+      - /etc/ssl/certs/ca-certificates.crt:/etc/ssl/certs/ca-certificates.crt:ro
+    read_only: true
+
+  zhiyu-artalk:
+    image: artalk/artalk-go:2.10.1
+    restart: unless-stopped
+    networks: [web, pg]
+    volumes:
+      - ./artalk/data:/data
+    env_file: artalk/.env
+    environment:
+      TZ: Asia/Shanghai
+      ATK_LOCALE: zh-CN
+      ATK_SITE_DEFAULT: 知屿 Wiki
+      ATK_DB_TYPE: pgsql
+      ATK_DB_USER: wiki_artalk
+      ATK_DB_TABLE_PREFIX: atk_
+      ATK_DB_PORT: "5432"
+      ATK_CACHE_ENABLED: "false"
+      ATK_IMG_UPLOAD_ENABLED: "false"
+      ATK_MODERATOR_PENDING_DEFAULT: "false"
+      ATK_ADMIN_NOTIFY_NOTIFY_PENDING: "true"
+      ATK_HTTP_PROXY_HEADER: X-Real-IP
+networks:
+  web:
+    external: true
+    name: nginx_default
+  pg:
+    external: true
+    name: postgres_default
+  redis:
+    external: true
+    name: redis_default
