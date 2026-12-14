@@ -18,20 +18,32 @@ const documentHead = `<title>{{.Title}} · {{.BookTitle}} · 知屿 Wiki</title>
     <link rel="canonical" href="{{.Canonical}}">`
 
 const documentBody = `<main id="initial-article" class="reader-shell">
-      <article class="reader-paper">
-        <h1>{{.Title}}</h1>
-        {{if .Body}}{{.Body}}{{else}}<pre>{{.Content}}</pre>{{end}}
+      <article class="reader-paper" data-md-editor-layout="readonly">
+        <h1 class="reader-title">{{.Title}}</h1>
+        <div class="initial-body">{{if .Body}}{{.Body}}{{else}}<pre>{{.Content}}</pre>{{end}}</div>
       </article>
-      <script id="initial-document" type="application/json">{{.Document}}</script>
+      {{if .Interactive}}<script id="initial-document" type="application/json">{{.Document}}</script>{{end}}
     </main>`
 
 func documentHandler(db *gorm.DB, index []byte) http.HandlerFunc {
 	// 保留 Vite 生成的资源地址和开发环境的热更新脚本。
 	before, rest, _ := strings.Cut(string(index), "<title>")
 	_, after, ok := strings.Cut(rest, "</title>")
-	if !ok || !strings.Contains(after, "</body>") {
+	interactive := ok && strings.Contains(after, "</body>")
+	if interactive {
+		// 只有可启动阅读器的公开文档页才在解析正文前暂时隐藏快照。
+		before = strings.Replace(before, "<html", "<html data-initial-article", 1)
+	} else {
 		// Vite 未启动或模板暂不可用时，直接返回无需脚本的阅读页。
-		before = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">`
+		before = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    <style>
+      :root { color-scheme: light dark; font: 1rem/1.65 system-ui, sans-serif }
+      body { max-width: 48rem; margin: auto; padding: 1rem; overflow-wrap: anywhere }
+      img { max-width: 100%; height: auto }
+      pre, table { display: block; overflow: auto }
+      pre:not(:has(code)) { white-space: pre-wrap }
+      a[title="attachment"] { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+    </style>`
 		after = `</head><body></body></html>`
 		index = []byte(before + "<title>知屿 Wiki</title>" + after)
 	}
@@ -71,9 +83,10 @@ func documentHandler(db *gorm.DB, index []byte) http.HandlerFunc {
 		}
 		err = tmpl.Execute(w, struct {
 			library.DocumentPage
-			Canonical string
-			Body      template.HTML
-		}{page, canonical.String(), body})
+			Canonical   string
+			Body        template.HTML
+			Interactive bool
+		}{page, canonical.String(), body, interactive})
 		if err != nil {
 			log.Printf("渲染文档页失败: %v", err)
 		}

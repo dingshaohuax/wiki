@@ -15,7 +15,7 @@ cp dist/wiki deploy/wiki
 
 ## 已有站点升级文档 SEO
 
-启用 `WIKI_AUTO_MIGRATE=false` 时，发布新版本前由表所有者执行下面的 SQL。已有记录的 `html` 保持空值，文档页会展示转义后的 Markdown，后续编辑保存时自动生成 HTML。
+启用 `WIKI_AUTO_MIGRATE=false` 时，发布新版本前由表所有者执行下面的 SQL。已有记录的 `html` 保持空值，静态阅读页会展示转义后的 Markdown。下次保存时会自动生成 HTML，也可以直接手动保存来补齐缓存，无需修改正文。
 
 ```sql
 ALTER TABLE public.wiki_documents ADD COLUMN IF NOT EXISTS html text;

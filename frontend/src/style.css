@@ -197,7 +197,7 @@ html[data-vizel-theme="dark"] .hero :is(p, .stats, .stats svg) { color: #c5dcdb 
 .recent-docs img { grid-area: 1 / 2 / 4; align-self: center; margin-left: 40px; width: 168px; aspect-ratio: 7 / 4; object-fit: cover; border-radius: 10px }
 .post-meta, .post-meta span, .post-meta time { display: flex; align-items: center; gap: 6px }
 .post-meta { grid-area: 3 / 1; align-self: start; flex-wrap: wrap; gap: 7px 14px; margin-top: 10px; color: var(--muted); font-size: 13px }
-.post-meta span { color: var(--accent); font-weight: 500 }
+.post-meta span { font-weight: 500 }
 .post-meta svg { flex: none; font-size: 15px }
 .post-meta time { font-variant-numeric: tabular-nums }
 @media (min-width: 851px) {

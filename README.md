@@ -71,9 +71,11 @@ task dev
 
 ## 文档 SEO
 
-在开发和打包环境直接访问 `/book/{手册路径}/{文档 ID 或 Slug}`，查看网页源代码即可看到公开文档的标题、摘要、规范链接和正文。关闭 JavaScript 也能阅读。阅读器加载后会核对目录中的文档 ID 和版本，一致时直接复用正文。
+在开发和打包环境直接访问 `/book/{手册路径}/{文档 ID 或 Slug}`，查看网页源代码即可看到公开文档的标题、摘要、规范链接和正文。启用 JavaScript 时，页面先按本地主题显示阅读器骨架。阅读器核对目录中的文档 ID 和版本，一致时直接复用正文。首屏若有 Mermaid 等异步预览，最多等待 3 秒再显示编辑器。
 
-新建、导入或修改文档时，后端将 Markdown 和生成的 HTML 一起写入 `wiki_documents.content` 和 `wiki_documents.html`。原生 HTML 和危险链接不会作为可执行内容写入页面。旧文档的 `html` 默认是 `NULL`，为空时用 `<pre>` 显示转义后的 Markdown 原文。访问页面不会回写数据库，下一次实际修改并保存时才会生成 HTML。
+关闭 JavaScript 时可直接阅读静态正文。如果 5 秒后阅读器仍未就绪，页面也会显示静态正文。此时若已滚动到某一节，阅读器接管时会尽量保持该节标题在屏幕中的位置。
+
+新建、导入或保存文档时，后端将 Markdown 和生成的 HTML 一起写入 `wiki_documents.content` 和 `wiki_documents.html`。原生 HTML 和危险链接不会作为可执行内容写入页面。旧文档的 `html` 默认为 `NULL`，静态正文缺少 HTML 时用 `<pre>` 显示转义后的 Markdown。访问页面不会回写数据库。管理员可以在编辑模式下手动保存来补齐 HTML，标题和正文未变化时保留原版本和更新时间。
 
 规范链接优先使用 Slug，没有 Slug 时使用数字 ID，不包含查询参数。反向代理应传递原始 `Host`，并将 `X-Forwarded-Proto` 设为外部请求的协议，见 [Nginx 配置](deploy/nginx.conf.example)。私密、隐藏或不存在的文档返回 HTTP 404 和 `X-Robots-Tag: noindex`，页面不含文档数据，已登录的管理员仍可通过编辑模式打开私密或隐藏的文档。
 

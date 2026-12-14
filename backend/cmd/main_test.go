@@ -161,6 +161,16 @@ func TestWiki(t *testing.T) {
 	}
 	request("POST", "documents", `{"bookId":1,"title":"文档","content":"初稿","position":0}`, cookie, 201)
 	checkHTML(1, "<p>初稿</p>")
+	// 旧文档手动保存时可以补齐 HTML，保留原版本和更新时间。
+	if err := tx.Exec("UPDATE wiki_documents SET html = NULL, updated_at = '2000-01-01' WHERE id = 1").Error; err != nil {
+		t.Fatal(err)
+	}
+	request("PUT", "documents/1", `{"title":"文档","content":"初稿","version":1}`, cookie, 200)
+	checkHTML(1, "<p>初稿</p>")
+	var unchanged bool
+	if err := tx.Raw("SELECT version = 1 AND updated_at = '2000-01-01' FROM wiki_documents WHERE id = 1").Scan(&unchanged).Error; err != nil || !unchanged {
+		t.Fatalf("仅刷新 HTML 时不应产生新修订：%v", err)
+	}
 	request("GET", "books/private", "", nil, 404)
 	request("GET", "documents/1", "", nil, 404)
 	request("GET", "/doc/1", "", cookie, 404)
@@ -168,6 +178,7 @@ func TestWiki(t *testing.T) {
 	checkChapters("documents/recent", cookie)
 	edit := `{"title":"文档","content":"**修订**\n\n` + strings.Repeat("文", 600) + `\n![](https://example.org/first.png)","position":0,"version":1}`
 	request("PUT", "documents/1", edit, cookie, 200)
+	request("PUT", "documents/1", edit, cookie, 409)
 	request("PUT", "documents/1", strings.Replace(edit, "修订", "过期版本", 1), cookie, 409)
 	checkHTML(1, "<strong>修订</strong>")
 

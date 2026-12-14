@@ -1,5 +1,10 @@
 import { defineConfig, loadEnv, type ProxyOptions } from 'vite'
 import react from '@vitejs/plugin-react'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import ReaderSkeleton from './src/components/ReaderSkeleton.tsx'
+
+const skeleton = renderToStaticMarkup(createElement(ReaderSkeleton))
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '..', ['HTTP_PORT', 'UI_PORT', 'ARTALK_SERVER'])
@@ -21,7 +26,13 @@ export default defineConfig(({ mode }) => {
     }
   }
   return {
-    plugins: [react()],
+    plugins: [react(), {
+      name: 'reader-skeleton',
+      // 入口模块下载期间也显示同一套骨架，React 挂载时直接接替。
+      transformIndexHtml(html) {
+        return html.replace('<!--reader-skeleton-->', skeleton)
+      },
+    }],
     server: {
       host: 'localhost',
       port: Number(env.UI_PORT || 5174),

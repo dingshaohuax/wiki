@@ -10,7 +10,7 @@ import DocumentDialog, { type DocumentAction } from '../components/DocumentDialo
 import Comments from '../components/Comments'
 import DocumentSidebar from '../components/DocumentSidebar'
 import { documentTree, findChapter, flatten, type Move } from './documentTree'
-import { syncDocumentPage, takeInitialDocument } from './documentPage'
+import { finishReaderBoot, syncDocumentPage, takeInitialDocument, waitForPreviews } from './documentPage'
 import ReaderTools, { type Mode } from '../components/ReaderTools'
 import type { SourceEditorHandle } from '../components/source'
 import useDocument, { untitled } from './useDocument'
@@ -33,9 +33,14 @@ function withTitle(manual: Manual, { id, title, updatedAt, version }: Article) {
   return { ...manual, documents }
 }
 
-export default function Reader({ path, appearance, session }: {
-  path: string; appearance: EditorTheme; session: Session
-}) {
+type ReaderProps = { path: string; appearance: EditorTheme }
+
+// 编辑器模块和会话并行加载，确认读写权限后再请求目录。
+export default function Reader({ session, ...props }: ReaderProps & { session?: Session }) {
+  return session ? <BookReader {...props} session={session} /> : <ReaderSkeleton />
+}
+
+function BookReader({ path, appearance, session }: ReaderProps & { session: Session }) {
   const { admin, artalkServer } = session
   const location = useLocation()
   const navigate = useNavigate()
@@ -57,6 +62,7 @@ export default function Reader({ path, appearance, session }: {
   const importInput = useRef<HTMLInputElement>(null)
   const importParent = useRef<number | null>(null)
   const [outline, setOutline] = useState<EditorOutlineItem[]>()
+  const [previewBody, setPreviewBody] = useState<HTMLElement>()
   const [anchor, setAnchor] = useState<string | null>(null)
   const [panel, setPanel] = useState('')
   const [loading, setLoading] = useState<{ id?: number; slow?: boolean }>()
@@ -116,6 +122,7 @@ export default function Reader({ path, appearance, session }: {
 
   function show(doc?: Article, waitForEditor = false) {
     open(doc)
+    setPreviewBody(undefined)
     setRevision(n => n + 1)
     setSourceLoaded(source)
     sourceChanged.current = false
@@ -192,6 +199,7 @@ export default function Reader({ path, appearance, session }: {
     const next = prepared.current
     prepared.current = null
     if (next && next.id === id) {
+      if (document.getElementById('initial-article')) syncDocumentPage()
       show(next, loading?.slow)
       return
     }
@@ -215,7 +223,11 @@ export default function Reader({ path, appearance, session }: {
       show(doc, true)
       setError(error)
     }).catch(e => {
-      if (active) setError(docKey && e.status === 404 ? unavailable : e.message)
+      if (!active) return
+      // 网络故障时仍可阅读已返回的公开正文。权限或可见性变化时不能保留旧快照。
+      if ((!e.status || e.status >= 500) && document.getElementById('initial-article')) finishReaderBoot()
+      else syncDocumentPage()
+      setError(docKey && e.status === 404 ? unavailable : e.message)
     })
     return () => { active = false }
   })
@@ -244,8 +256,12 @@ export default function Reader({ path, appearance, session }: {
     if (page) document.title = [article && name, page.book.title, '知屿 Wiki'].filter(Boolean).join(' · ')
   }, [name, article?.id, page?.book.title])
 
+  useLayoutEffect(() => {
+    if (previewBody) return waitForPreviews(previewBody, () => setPreviewBody(undefined))
+  }, [previewBody])
   const publicPath = !editing && page?.book.visible && current?.visible ? href(current) : undefined
-  const ready = !!error || (!!page && (!article || !!outline))
+  const waitingForEditor = !outline || !!previewBody
+  const ready = !!page && (!!error || !article || !waitingForEditor)
   useLayoutEffect(() => {
     if (ready) syncDocumentPage(publicPath, name)
   }, [ready, publicPath, outline, name])
@@ -314,7 +330,7 @@ export default function Reader({ path, appearance, session }: {
 
   const { book } = page
   const activeHeading = outline?.find(h => h.id === anchor)?.title
-  const showSkeleton = loading?.slow || (!error && documents.length > 0 && (!article || !outline))
+  const showSkeleton = loading?.slow || (!error && documents.length > 0 && (!article || waitingForEditor))
   // 读写切换会复用正文，评论和点赞以刚加载的只读目录为准。
   const commentsServer = !editing && !showSkeleton && book.visible && current?.visible ? artalkServer : undefined
 
@@ -510,7 +526,7 @@ export default function Reader({ path, appearance, session }: {
   }
 
   return <main className="reader-shell" data-panel={panel} data-source={source || undefined}>
-    <ReaderTools admin={admin} mode={mode} article={article} disabled={locked || moving} status={toolbarStatus}
+    <ReaderTools admin={admin} mode={mode} article={article} disabled={locked || moving || showSkeleton} status={toolbarStatus}
       outlineOpen={panel === 'outline'} onToggleOutline={toggleOutline}
       error={failure?.message ?? (operation?.state === 'error' ? operation.message : undefined)}
       feedback={operation?.state === 'feedback' || operation?.state === 'saving' ? operation.message : ''}
@@ -600,7 +616,9 @@ export default function Reader({ path, appearance, session }: {
             <Editor key={visualKey} theme={appearance} defaultValue={article.content} editable={mode === 'write'} scrollMode="page"
               onUpload={admin && mode === 'write' ? (file, signal) => uploadFile(article.id, file, signal) : undefined}
               onCreate={({ editor }) => {
+                if (editor.isDestroyed || !editor.view.dom.isConnected) return
                 instance.current = editor
+                if (document.getElementById('initial-article')) setPreviewBody(editor.view.dom)
                 editor.view.dom.setAttribute('aria-label', '文档正文')
                 original.current = { raw: article.content, rendered: editor.getMarkdown() }
               }}
@@ -621,7 +639,7 @@ export default function Reader({ path, appearance, session }: {
           article={article} voteButton={voteButton} canManage={session.commentAdmin} />}
       </>}
     </article>
-    {(article || showSkeleton) && !source && <ReaderOutline items={article ? outline : undefined}
+    {(article || showSkeleton) && !source && <ReaderOutline items={article && !previewBody ? outline : undefined}
       activeId={anchor} mobileOpen={panel === 'outline'} jump={loading || showSkeleton ? undefined : jump} />}
     {dialog === 'reload' ? <EditorDialog form className="chapter-dialog" title="重新加载服务器版本"
       confirmLabel="重新加载" onConfirm={reload} onDismiss={() => setDialog(undefined)}>

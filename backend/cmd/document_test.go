@@ -81,7 +81,8 @@ func TestDocumentSEO(t *testing.T) {
 		for _, want := range []string{
 			"<title>Vue &amp; Go · 手册 · 知屿 Wiki</title>", `name="description" content="公开正文"`,
 			`rel="canonical" href="https://wiki.example.com/book/vue/` + slug + `"`,
-			`id="root"`, `type="module"`, "<article", "<h1>Vue &amp; Go</h1>", `<p id="cached"><strong>公开正文</strong></p>`,
+			`<html data-initial-article`, `id="root"`, `type="module"`, "<article", `<h1 class="reader-title">Vue &amp; Go</h1>`,
+			`<div class="initial-body"><p id="cached"><strong>公开正文</strong></p>`,
 		} {
 			if !strings.Contains(body, want) {
 				t.Errorf("GET %s 缺少 %s", path, want)
@@ -106,6 +107,16 @@ func TestDocumentSEO(t *testing.T) {
 	if !strings.Contains(numbered, "<pre>![](/logo.svg)\n\n图片后的第一段</pre>") {
 		t.Errorf("旧文档缺少 HTML 时应输出原始 Markdown：%s", numbered)
 	}
+	// 未取得前端模板时，直接显示静态正文，不进入阅读器的启动流程。
+	static := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/book/vue/1", nil)
+	req.SetPathValue("path", "vue")
+	req.SetPathValue("id", "1")
+	documentHandler(tx, nil)(static, req)
+	if body := static.Body.String(); static.Code != http.StatusOK || strings.Contains(body, "data-initial-article") ||
+		strings.Contains(body, "initial-document") || !strings.Contains(body, "<strong>公开正文</strong>") {
+		t.Errorf("独立阅读页异常：%s", body)
+	}
 	var untouched bool
 	if err := tx.Raw("SELECT html IS NULL AND version = 1 FROM wiki_documents WHERE id = 5").Scan(&untouched).Error; err != nil || !untouched {
 		t.Fatalf("访问文档不应回写数据库：%v", err)
@@ -122,7 +133,8 @@ func TestDocumentSEO(t *testing.T) {
 		body := res.Body.String()
 		if res.Code != http.StatusNotFound || !strings.Contains(res.Header().Get("X-Robots-Tag"), "noindex") ||
 			!strings.Contains(body, `id="root"`) || !strings.Contains(body, `type="module"`) ||
-			strings.Contains(body, "<article") || strings.Contains(body, "内部") || strings.Contains(body, "公开正文") {
+			strings.Contains(body, "<html data-initial-article") || strings.Contains(body, "<article") ||
+			strings.Contains(body, "内部") || strings.Contains(body, "公开正文") {
 			t.Errorf("GET %s 应返回禁止索引且不含文档内容的 404 前端页面，实际 %d：%s", path, res.Code, body)
 		}
 	}

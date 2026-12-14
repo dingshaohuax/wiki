@@ -1,9 +1,19 @@
 import type { Article, DocumentSummary } from '../api/wiki'
 
+function discardInitialArticle() {
+  document.getElementById('initial-article')?.remove()
+  document.documentElement.removeAttribute('data-initial-article')
+  finishReaderBoot()
+}
+
+export function finishReaderBoot() {
+  document.documentElement.removeAttribute('data-reader-booting')
+}
+
 // 目录已按当前权限过滤。仅在文档和版本都匹配时复用首屏正文。
 export function takeInitialDocument(chapter: DocumentSummary) {
   const data = document.getElementById('initial-document')
-  if (!data) return
+  if (!data) return discardInitialArticle()
   data.remove()
   try {
     const doc = JSON.parse(data.textContent ?? '') as Article
@@ -11,7 +21,41 @@ export function takeInitialDocument(chapter: DocumentSummary) {
       return { ...chapter, content: doc.content }
     }
   } catch { /* 快照不可用时通过正文接口加载 */ }
-  document.getElementById('initial-article')?.remove()
+  discardInitialArticle()
+}
+
+// 编辑器创建时 Mermaid 等异步预览可能还没排版。只在首屏等待，避免阻塞后续切章。
+export function waitForPreviews(body: HTMLElement, reveal: () => void) {
+  const pending = () => body.querySelector('[aria-busy="true"]')
+  if (!pending()) return reveal()
+  const observer = new MutationObserver(() => {
+    if (!pending()) reveal()
+  })
+  observer.observe(body, { subtree: true, childList: true, attributeFilter: ['aria-busy'] })
+  const timeout = window.setTimeout(reveal, 3000)
+  return () => {
+    observer.disconnect()
+    window.clearTimeout(timeout)
+  }
+}
+
+function revealReader(initial: HTMLElement) {
+  if (!window.scrollY || location.hash || document.documentElement.hasAttribute('data-reader-booting')) {
+    return discardInitialArticle()
+  }
+  // 超时后用户可能已经读到某一节。以正文标题为参照，排除文档名。
+  const selector = 'h1, h2, h3, h4, h5, h6'
+  const body = initial.querySelector('.initial-body')
+  if (!body) return discardInitialArticle()
+  const headings = body.querySelectorAll(selector)
+  const readingTop = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0
+  let index = headings.length - 1
+  while (index >= 0 && headings[index].getBoundingClientRect().top > readingTop) index--
+  const top = headings[index]?.getBoundingClientRect().top
+  discardInitialArticle()
+  if (top === undefined) return
+  const heading = document.querySelector('.reader-body .md-editor-content')?.querySelectorAll(selector)[index]
+  if (heading) window.scrollBy({ top: heading.getBoundingClientRect().top - top, behavior: 'instant' })
 }
 
 function readerDescription(title: string) {
@@ -26,7 +70,7 @@ function readerDescription(title: string) {
 // 首屏沿用服务端摘要。切章时从已渲染的正文取纯文本，离开公开阅读页时清理标签。
 export function syncDocumentPage(path?: string, title = '') {
   const initial = document.getElementById('initial-article')
-  initial?.remove()
+  if (initial) revealReader(initial)
   const head = document.head
   const link = head.querySelector<HTMLLinkElement>('link[rel="canonical"]')
   const meta = head.querySelector<HTMLMetaElement>('meta[name="description"]')

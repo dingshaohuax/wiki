@@ -293,10 +293,14 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) {
 			return nil, err
 		}
 		doc := Document{Content: d.Content}
+		// 手动保存可单独刷新 HTML，只有标题或 Markdown 变化才算修订。
 		result := db.WithContext(ctx).Raw(`UPDATE wiki_documents
-			SET title = ?, content = ?, html = ?, version = version + 1, updated_at = ?
+			SET title = new_title, content = new_content, html = ?,
+				version = CASE WHEN (title, content) = (new_title, new_content) THEN version ELSE version + 1 END,
+				updated_at = CASE WHEN (title, content) = (new_title, new_content) THEN updated_at ELSE ? END
+			FROM (VALUES (?, ?)) AS draft(new_title, new_content)
 			WHERE id = ? AND version = ?`+returningSummary,
-			title, d.Content, documentHTML(d.Content), time.Now(), in.ID, d.Version).Scan(&doc.DocumentSummary)
+			documentHTML(d.Content), time.Now(), title, d.Content, in.ID, d.Version).Scan(&doc.DocumentSummary)
 		if result.Error == nil && result.RowsAffected == 0 {
 			return nil, huma.Error409Conflict("文档已在别处修改或删除，请保留当前内容并刷新")
 		}

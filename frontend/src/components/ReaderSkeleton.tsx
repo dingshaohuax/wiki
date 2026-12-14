@@ -1,5 +1,5 @@
 import { LuChevronDown, LuMenu } from 'react-icons/lu'
-import ReaderOutline, { OutlineProgress } from './ReaderOutline'
+import ReaderOutline, { OutlineProgress } from './ReaderOutline.tsx'
 
 export function DocumentSkeleton() {
   return <div className="reader-document-skeleton" role="status" aria-label="正在加载文档">
@@ -23,9 +23,9 @@ export default function ReaderSkeleton() {
         <span style={{ width: '61%' }} />
       </div>
     </aside>
-    <article className="reader-paper" data-md-editor-layout="readonly">
+    <div className="reader-paper" data-md-editor-layout="readonly">
       <DocumentSkeleton />
-    </article>
+    </div>
     <ReaderOutline />
   </main>
 }

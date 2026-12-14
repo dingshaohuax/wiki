@@ -1,18 +1,24 @@
-import { lazy, Suspense, useEffect, useRef, useState, type MouseEvent } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createBrowserRouter, Link, Navigate, ScrollRestoration, useLocation, useParams, useSearchParams } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { LuArrowLeft, LuLogOut, LuSearch, LuX } from 'react-icons/lu'
 import { request, type Session } from './api/wiki'
 import Library from './pages/Library'
-import { syncDocumentPage } from './pages/documentPage'
+import { finishReaderBoot, syncDocumentPage } from './pages/documentPage'
 import AuthDialog from './components/AuthDialog'
 import ReaderSkeleton from './components/ReaderSkeleton'
 import ReaderTheme, { readTheme } from './components/ReaderTheme'
-import './style.css'
-import './pages/reader.css'
 
 const Reader = lazy(() => import('./pages/Reader'))
+
+function LoadError({ message = '阅读器加载失败' }: { message?: string }) {
+  useLayoutEffect(() => {
+    // 启动已失败，无需再等待超时才显示公开正文。
+    finishReaderBoot()
+  }, [])
+  return <div className="notice" role="alert">{message} <button className="btn" onClick={() => location.reload()}>重新加载</button></div>
+}
 
 function Home() {
   const { search, hash } = useLocation()
@@ -58,14 +64,14 @@ function App({ page }: { page: 'recent' | 'books' | 'book' | 'guestbook' }) {
     setParams(next, { replace: true, preventScrollReset: true, flushSync: true })
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (document.getElementById('initial-article')) {
-      if (book && !error) return
+      if (book) return
       syncDocumentPage()
     }
     const title = { recent: '最近发布', books: '全部手册', book: '手册', guestbook: '留言板' }
     document.title = title[page] + ' · 知屿 Wiki'
-  }, [page, error])
+  }, [page])
 
   useEffect(() => {
     request<Session>('/api/session').then(setSession).catch(e => setError(e.message))
@@ -102,11 +108,9 @@ function App({ page }: { page: 'recent' | 'books' | 'book' | 'guestbook' }) {
         {session?.admin && <button className="btn" title="退出登录" aria-label="退出登录" onClick={() => setAuthOpen(true)}><LuLogOut /><span>退出</span></button>}
       </div>
     </header>
-    {error && <div className="notice" role="alert">{error} <button className="btn" onClick={() => location.reload()}>重新加载</button></div>}
+    {error && <LoadError message={error} />}
     {book && path && !error && <Suspense fallback={<ReaderSkeleton />}>
-      {session
-        ? <Reader key={path} appearance={theme.appearance} path={path} session={session} />
-        : <ReaderSkeleton />}
+      <Reader key={path} appearance={theme.appearance} path={path} session={session} />
     </Suspense>}
     {!book && session && <Library session={session} search={search} page={page} dark={theme.appearance === 'dark'} />}
     {authOpen && session && <AuthDialog admin={session.admin} close={() => setAuthOpen(false)} />}
@@ -118,8 +122,11 @@ const router = createBrowserRouter([
   { path: '/recent', element: <App page="recent" /> },
   { path: '/books', element: <App page="books" /> },
   { path: '/category/:categoryId', element: <App page="books" /> },
-  { path: '/book/:path/:docKey?', element: <App page="book" /> },
+  { path: '/book/:path/:docKey?', element: <App page="book" />, errorElement: <LoadError /> },
   { path: '/guestbook', element: <App page="guestbook" /> },
-])
+], {
+  // 慢启动时用户可能已经在阅读静态正文，保留首次挂载时的滚动位置。
+  hydrationData: document.getElementById('initial-article') ? {} : undefined,
+})
 
 createRoot(document.getElementById('root')!).render(<RouterProvider router={router} />)

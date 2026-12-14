@@ -64,13 +64,12 @@ export default function useDocument(onSaved: (article: Article) => void) {
   }
 
   async function flush(manual = false) {
+    // 手动保存也为旧文档生成 HTML。正在进行的保存已经包含完整正文。
+    const refreshHTML = manual && !pending.current
     if (pending.current && !await pending.current) return false
-    if (!changed(draft.current, confirmed.current)) {
-      if (manual && draft.current) setStatus({ state: 'saved', savedAt: Date.now() })
-      return true
-    }
+    if (!draft.current || (!refreshHTML && !changed(draft.current, confirmed.current))) return true
     if (failure?.needsRefresh) return false
-    if (!pending.current) pending.current = write(draft.current!, manual)
+    if (!pending.current) pending.current = write(draft.current, manual)
     return pending.current
   }
 
