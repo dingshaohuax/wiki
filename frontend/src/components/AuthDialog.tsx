@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { request } from '../api/wiki'
 import Dialog from './Dialog'
 
+const codeHint = '若邮箱匹配，请查收验证码，5 分钟内有效。'
+
 export default function AuthDialog({ admin, close }: { admin: boolean; close: () => void }) {
   const emailInput = useRef<HTMLInputElement>(null)
   const [email, setEmail] = useState('')
@@ -56,7 +58,9 @@ export default function AuthDialog({ admin, close }: { admin: boolean; close: ()
         {wait ? `${wait}s 后重发` : '获取验证码'}
       </button>
     </div>
-    {wait > 0 && <small role="status">若邮箱匹配，请查收验证码，5 分钟内有效。</small>}
-    {error && <p role="alert">{error}</p>}
+    <small className="auth-message">
+      <span aria-hidden="true">{codeHint}</span>
+      <span role={error ? 'alert' : 'status'}>{error || (wait > 0 && codeHint)}</span>
+    </small>
   </Dialog>
 }

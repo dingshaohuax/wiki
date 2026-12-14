@@ -227,6 +227,11 @@ dialog.modal::backdrop { background: #15293155; backdrop-filter: blur(3px) }
 .modal input:focus, .modal textarea:focus { outline: 2px solid var(--accent) }
 .code-field, .cover-field { display: flex; gap: 10px; align-items: flex-end }
 .code-field label, .cover-field > :first-child { flex: 1; min-width: 0 }
+.code-field .btn { min-width: 7.5em; font-variant-numeric: tabular-nums }
+.auth-message { display: grid; word-break: keep-all; overflow-wrap: anywhere; text-wrap: balance }
+.auth-message > span { grid-area: 1 / 1 }
+/* 按提示实际换行后的高度占位，避免发送前后弹窗跳动。 */
+.auth-message [aria-hidden] { visibility: hidden }
 .category-select button {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   transition: border-color .15s, box-shadow .15s;
