@@ -162,7 +162,6 @@ html[data-vizel-theme="dark"] .hero :is(p, .stats, .stats svg) { color: #c5dcdb 
   position: relative; box-shadow: 0 2px 4px #15333c05;
   transition: box-shadow .2s, transform .2s;
 }
-.book:is(:hover, :active, :focus-within) { border-color: transparent }
 .book:hover { box-shadow: 0 7px 20px #19444510; transform: translateY(-2px) }
 .open-book { height: 100%; display: flex; flex-direction: column }
 .open-book:focus-visible { outline: none }
