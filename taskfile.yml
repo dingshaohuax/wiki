@@ -28,7 +28,7 @@ tasks:
     deps: [install]
     cmds:
       - pnpm --dir frontend build
-      - go -C backend build -trimpath -tags production -o ../dist/wiki{{exeExt}} ./cmd
+      - go -C backend build -trimpath -tags production -ldflags="-s -w" -o ../dist/wiki{{exeExt}} ./cmd
 
   start:
     desc: 运行已打包的 Wiki

@@ -4,11 +4,11 @@
 
 ## 构建
 
-在项目根目录执行。按服务器架构选择 `amd64` 或 `arm64`。
+本地和 GitHub Actions 共用 [`task build`](../taskfile.yml)。手动准备 Linux 部署包时，在项目根目录执行以下命令，按服务器架构选择 `amd64` 或 `arm64`。
 
 ```sh
-task build
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go -C backend build -trimpath -tags production -ldflags="-s -w" -o ../deploy/wiki ./cmd
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 task build
+cp dist/wiki deploy/wiki
 ```
 
 将 `deploy` 目录中的二进制文件、Dockerfile、.dockerignore、Compose 文件和 SQL 文件放到服务器的独立目录。当前服务器使用 `/opt/zhiyu`。保留服务器已有的配置、备份和数据文件。
@@ -36,6 +36,12 @@ docker compose exec zhiyu-artalk artalk admin
    如需让 Wiki 管理员直接编辑和删除评论，将上一步的昵称、邮箱和密码分别填入 `.env.wiki` 的 `ARTALK_ADMIN_NAME`、`ARTALK_ADMIN_EMAIL`、`ARTALK_ADMIN_PASSWORD`。确认 Wiki 容器可通过 HTTPS 访问 `ARTALK_SERVER`。这些凭证仅供后端使用，切勿放入前端配置或提交到仓库。首次启动执行 `docker compose up -d --build zhiyu-wiki`。
 
 5. 参考 [Nginx 配置](nginx.conf.example) 替换域名和证书，保留原站点需要的共享配置。测试配置通过后再重载。验证首页、`/guestbook`、已公开的 `/doc/{id}` 跳转和评论后台登录。管理员首次登录使用上一步设置的邮箱和密码。
+
+## GitHub Actions 自动部署
+
+[Build & Deploy Wiki](../.github/workflows/deploy.yml) 在推送到 `main` 时自动运行，也可在 Actions 页面选择 `main` 手动触发。仓库的 Actions Variables 使用 `SERVER_IP` 和 `SERVER_PORT`（默认 22），Actions Secrets 使用 `SERVER_SSH_KEY`。工作流沿用 `root` 账号和已记录的 SSH 主机公钥。更换服务器或主机密钥时需核对并更新工作流中的公钥。
+
+工作流将前端嵌入 Linux amd64 程序，只上传 `dist/wiki`。[更新脚本](update-wiki.sh) 在 `/opt/zhiyu` 校验文件并单独重建 `zhiyu-wiki`，保留现有配置和 Artalk。重建失败或本机 Nginx 持续无法正常返回首页和 `/api/library` 时，脚本会尝试恢复 `backup/wiki.previous` 并将本次发布标记为失败。数据库迁移和配置变更需单独处理。
 
 ## 日常维护
 
