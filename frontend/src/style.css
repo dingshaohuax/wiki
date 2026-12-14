@@ -160,11 +160,13 @@ html[data-vizel-theme="dark"] .hero :is(p, .stats, .stats svg) { color: #c5dcdb 
 .book {
   border: 1px solid var(--line); overflow: hidden; border-radius: 14px;
   position: relative; box-shadow: 0 2px 4px #15333c05;
-  transition: border-color .2s, box-shadow .2s, transform .2s;
+  transition: box-shadow .2s, transform .2s;
 }
-.book:hover { border-color: var(--accent); box-shadow: 0 7px 20px #19444510; transform: translateY(-2px) }
+.book:is(:hover, :active, :focus-within) { border-color: transparent }
+.book:hover { box-shadow: 0 7px 20px #19444510; transform: translateY(-2px) }
 .open-book { height: 100%; display: flex; flex-direction: column }
-.open-book:focus-visible { outline-offset: -3px; border-radius: inherit }
+.open-book:focus-visible { outline: none }
+.open-book:focus-visible .book-title { text-decoration: underline; text-underline-offset: 3px }
 .cover { position: relative; aspect-ratio: 2/1; overflow: hidden; background: #e6efee url(/covers/sea.svg) 86% center/cover no-repeat }
 .cover img { width: 100%; height: 100%; object-fit: cover }
 .edit-book, .private { position: absolute; inset: 10px 10px auto auto; background: var(--playground-surface); color: var(--ink); box-shadow: 0 2px 9px #173b481c }
