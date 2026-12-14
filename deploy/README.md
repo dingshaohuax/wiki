@@ -13,6 +13,14 @@ cp dist/wiki deploy/wiki
 
 将 `deploy` 目录中的二进制文件、Dockerfile、.dockerignore、Compose 文件和 SQL 文件放到服务器的独立目录。当前服务器使用 `/opt/zhiyu`。保留服务器已有的配置、备份和数据文件。
 
+## 已有站点升级文档 SEO
+
+启用 `WIKI_AUTO_MIGRATE=false` 时，发布新版本前由表所有者执行下面的 SQL。已有记录的 `html` 保持空值，文档页会展示转义后的 Markdown，后续编辑保存时自动生成 HTML。
+
+```sql
+ALTER TABLE public.wiki_documents ADD COLUMN IF NOT EXISTS html text;
+```
+
 ## 首次部署
 
 1. 备份 Wiki 数据库。空库或需升级时，先用表所有者执行 [schema.sql](../backend/internal/library/schema.sql)。生产容器设置了 `WIKI_AUTO_MIGRATE=false`，运行账号只读写业务数据。

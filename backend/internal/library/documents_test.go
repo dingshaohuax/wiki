@@ -5,6 +5,17 @@ import (
 	"testing"
 )
 
+func TestDocumentHTML(t *testing.T) {
+	got := documentHTML("~~删除~~ **加粗**\n\n<script>alert(1)</script>\n\n[链接](javascript:alert(1))")
+	if !strings.Contains(got, "<del>删除</del> <strong>加粗</strong>") ||
+		strings.Contains(got, "<script>") || strings.Contains(got, `href="javascript:`) {
+		t.Errorf("未安全渲染 GFM 正文：%s", got)
+	}
+	if got := documentHTML(""); got != "" {
+		t.Errorf("清空内容后应清空 HTML，实际为 %q", got)
+	}
+}
+
 func TestDocumentExcerpt(t *testing.T) {
 	for input, want := range map[string]string{
 		"# 入门\r\n\r\n用 [Go](https://go.dev) 写 **第一个** `程序`。\n下一行\n\n第二段": "用 Go 写 第一个 程序。 下一行",

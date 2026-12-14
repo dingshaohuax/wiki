@@ -7,10 +7,13 @@ import (
 	"math"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/extension"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
 	"golang.org/x/text/unicode/norm"
@@ -61,6 +64,53 @@ const visibleDocument = `wiki_documents.visible AND EXISTS (
 func listDocuments(db *gorm.DB, bookID int64, docs *[]DocumentSummary) error {
 	return db.Model(&Document{}).Where("book_id = ?", bookID).
 		Order("parent_id NULLS FIRST, position, id").Find(docs).Error
+}
+
+type DocumentPage struct {
+	Document
+	HTML      string `json:"-"`
+	BookTitle string
+}
+
+// 首屏直接使用生成的 HTML，保持 Goldmark 默认的安全模式，禁用原生 HTML 和危险链接。
+var documentMarkdown = goldmark.New(goldmark.WithExtensions(extension.GFM))
+
+func documentHTML(content string) string {
+	var out strings.Builder
+	if err := documentMarkdown.Convert([]byte(content), &out); err != nil {
+		// 保存 Markdown 时也要清除旧 HTML，阅读页会回退到转义后的原文。
+		return ""
+	}
+	return out.String()
+}
+
+// 直达链接与阅读器一样，允许使用当前 Slug 或原始数字 ID。
+func PublicDocumentPage(db *gorm.DB, path, key string) (DocumentPage, error) {
+	var page DocumentPage
+	q := PublicDocuments(db).Select("wiki_documents.*, b.title AS book_title").Where("b.path = ?", path)
+	key = normalizeSlug(key)
+	if id, err := strconv.ParseInt(key, 10, 64); err == nil && id > 0 && strconv.FormatInt(id, 10) == key {
+		q = q.Where("wiki_documents.id = ?", id)
+	} else {
+		q = q.Where("wiki_documents.slug = ?", key)
+	}
+	err := q.Take(&page).Error
+	return page, err
+}
+
+func (page DocumentPage) Description() string {
+	// 与最近发布一样，只在正文前 16384 个字符中取摘要。
+	text := page.Content
+	remaining := 16384
+	for i := range text {
+		if remaining == 0 {
+			text = text[:i]
+			break
+		}
+		remaining--
+	}
+	excerpt, _ := documentPreview(text)
+	return cmp.Or(excerpt, page.Title)
 }
 
 // shortcut: 列表只读前 16384 字，若需全文首图可在保存时提取并存储。
@@ -137,6 +187,16 @@ func appendDocuments(db *gorm.DB, bookID int64, parentID *int64, entries []Impor
 		return nil, huma.Error413RequestEntityTooLarge("一次最多导入 20 MiB 文档")
 	}
 
+	// 在锁定手册前完成渲染，随后将 Markdown 和 HTML 一起写入。
+	type storedDocument struct {
+		Document
+		HTML string
+	}
+	docs := make([]storedDocument, len(entries))
+	for i, entry := range entries {
+		docs[i].Content = entry.Content
+		docs[i].HTML = documentHTML(entry.Content)
+	}
 	result := make([]DocumentSummary, len(entries))
 	err := db.Transaction(func(tx *gorm.DB) error {
 		if _, err := lockBook(tx, bookID, 0); err != nil {
@@ -157,7 +217,6 @@ func appendDocuments(db *gorm.DB, bookID int64, parentID *int64, entries []Impor
 		if err := tx.Raw("SELECT nextval(pg_get_serial_sequence('wiki_documents', 'id')) FROM generate_series(1, ?)", len(entries)).Scan(&ids).Error; err != nil {
 			return err
 		}
-		docs := make([]Document, len(entries))
 		positions := make(map[int]int32)
 		for i, entry := range entries {
 			s := DocumentSummary{ID: ids[i], BookID: bookID, Title: entry.Title, Visible: true, Version: 1}
@@ -168,7 +227,7 @@ func appendDocuments(db *gorm.DB, bookID int64, parentID *int64, entries []Impor
 				last++
 				s.ParentID, s.Position = parentID, int32(min(last, math.MaxInt32))
 			}
-			docs[i] = Document{s, entry.Content}
+			docs[i].DocumentSummary = s
 		}
 		if err := tx.Create(&docs).Error; err != nil {
 			return err
@@ -250,10 +309,14 @@ var slugPattern = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(-[\p{L}\p{
 
 const returningSummary = ` RETURNING id, book_id, parent_id, slug, visible, title, position, version, updated_at`
 
+func normalizeSlug(value string) string {
+	clean := norm.NFC.String(strings.TrimSpace(value))
+	return norm.NFC.String(cases.Lower(language.Und).String(clean))
+}
+
 func setSlug(db *gorm.DB, id int64, value string) (DocumentSummary, error) {
 	var doc DocumentSummary
-	clean := norm.NFC.String(strings.TrimSpace(value))
-	slug := norm.NFC.String(cases.Lower(language.Und).String(clean))
+	slug := normalizeSlug(value)
 	if slug != "" && (utf8.RuneCountInString(slug) > 80 || !slugPattern.MatchString(slug) || strings.Trim(slug, "0123456789") == "") {
 		return doc, huma.Error422UnprocessableEntity("路径最多 80 字，可用文字、数字和短横线，不能为纯数字")
 	}

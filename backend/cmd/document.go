@@ -1,0 +1,81 @@
+package main
+
+import (
+	"errors"
+	"html/template"
+	"log"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"github.com/dingshaohuax/wiki/backend/internal/library"
+	"gorm.io/gorm"
+)
+
+const documentHead = `<title>{{.Title}} · {{.BookTitle}} · 知屿 Wiki</title>
+    <meta name="description" content="{{.Description}}">
+    <link rel="canonical" href="{{.Canonical}}">`
+
+const documentBody = `<main id="initial-article" class="reader-shell">
+      <article class="reader-paper">
+        <h1>{{.Title}}</h1>
+        {{if .Body}}{{.Body}}{{else}}<pre>{{.Content}}</pre>{{end}}
+      </article>
+      <script id="initial-document" type="application/json">{{.Document}}</script>
+    </main>`
+
+func documentHandler(db *gorm.DB, index []byte) http.HandlerFunc {
+	// 保留 Vite 生成的资源地址和开发环境的热更新脚本。
+	before, rest, _ := strings.Cut(string(index), "<title>")
+	_, after, ok := strings.Cut(rest, "</title>")
+	if !ok || !strings.Contains(after, "</body>") {
+		// Vite 未启动或模板暂不可用时，直接返回无需脚本的阅读页。
+		before = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">`
+		after = `</head><body></body></html>`
+		index = []byte(before + "<title>知屿 Wiki</title>" + after)
+	}
+	layout := before + documentHead + strings.Replace(after, "</body>", documentBody+"</body>", 1)
+	tmpl := template.Must(template.New("document").Parse(layout))
+
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		path := r.PathValue("path")
+		page, err := library.PublicDocumentPage(db.WithContext(r.Context()), path, r.PathValue("id"))
+		if err != nil {
+			// 管理员仍能通过带会话的 API 打开私密稿件，HTML 始终只含公开数据。
+			w.Header().Set("X-Robots-Tag", "noindex")
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				w.WriteHeader(http.StatusNotFound)
+			} else {
+				log.Printf("查询公开文档失败: %v", err)
+				w.WriteHeader(http.StatusInternalServerError)
+			}
+			w.Write(index)
+			return
+		}
+		key := strconv.FormatInt(page.ID, 10)
+		if page.Slug != nil {
+			key = *page.Slug
+		}
+		canonical := url.URL{Scheme: "http", Host: r.Host, Path: "/book/" + path + "/" + key}
+		if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+			canonical.Scheme = "https"
+		}
+
+		// html 仅在后端保存 Markdown 时生成，空值由模板转义并展示原文。
+		var body template.HTML
+		if strings.TrimSpace(page.HTML) != "" {
+			body = template.HTML(page.HTML)
+		}
+		err = tmpl.Execute(w, struct {
+			library.DocumentPage
+			Canonical string
+			Body      template.HTML
+		}{page, canonical.String(), body})
+		if err != nil {
+			log.Printf("渲染文档页失败: %v", err)
+		}
+	}
+}

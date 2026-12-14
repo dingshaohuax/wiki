@@ -40,7 +40,7 @@ func run() error {
 	}
 
 	server := &http.Server{
-		Addr:              cmp.Or(os.Getenv("HTTP_HOST"), "127.0.0.1") + ":" + cmp.Or(os.Getenv("HTTP_PORT"), "18081"),
+		Addr:              cmp.Or(os.Getenv("HTTP_HOST"), "localhost") + ":" + cmp.Or(os.Getenv("HTTP_PORT"), "18081"),
 		Handler:           newHandler(db, admin),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
@@ -57,6 +57,6 @@ func newHandler(db *gorm.DB, admin *auth.Auth) http.Handler {
 	api := humago.New(mux, config)
 	admin.Register(api)
 	library.Register(api, db, admin.Comments)
-	registerWeb(mux)
+	registerWeb(mux, db)
 	return http.NewCrossOriginProtection().Handler(admin.Middleware(mux))
 }

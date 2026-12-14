@@ -1,0 +1,129 @@
+package main
+
+import (
+	"crypto/rand"
+	"encoding/json"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/dingshaohuax/wiki/backend/internal/library"
+	"github.com/dingshaohuax/wiki/backend/internal/platform/database"
+)
+
+func TestDocumentSEO(t *testing.T) {
+	dsn := os.Getenv("TEST_PGSQL_PARAMS")
+	if dsn == "" {
+		t.Skip("未配置 TEST_PGSQL_PARAMS")
+	}
+	t.Setenv("PGSQL_PARAMS", dsn)
+	db, closeDB, err := database.OpenPostgres()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeDB()
+	tx := db.Begin()
+	defer tx.Rollback()
+	schema := "wiki_test_" + rand.Text()
+	if err := tx.Exec("CREATE SCHEMA " + schema + "; SET LOCAL search_path TO " + schema).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := library.Init(tx); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Exec(`
+		INSERT INTO wiki_categories(name) VALUES ('开发');
+		INSERT INTO wiki_books(category_id, title, path, visible) VALUES
+			(1, '手册', 'vue', true), (1, '内部手册', 'private', false), (1, '其他', 'other', true);
+		INSERT INTO wiki_documents(book_id, parent_id, slug, title, content, visible) VALUES
+			(1, NULL, '入门', 'Vue & Go', E'**公开正文**\n\n<script>alert(1)</script>\n\n[链接](javascript:alert(1))', true),
+			(1, NULL, 'hidden', '内部章节', '内部正文', false),
+			(1, 2, NULL, '内部子章节', '内部正文', true),
+			(2, NULL, NULL, '内部草稿', '内部正文', true),
+			(1, NULL, NULL, '新文档', E'![](/logo.svg)\n\n图片后的第一段', true);
+		UPDATE wiki_documents SET html = '<p id="cached"><strong>公开正文</strong></p>' WHERE id = 1`).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	// 开发模式从 Vite 读取模板，生产模式使用打包的 index.html。
+	vite := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/index.html" || r.Header.Get("Cookie") != "" {
+			t.Errorf("不正确的模板请求 %s", r.URL)
+		}
+		w.Write([]byte(`<html><head><title>Wiki</title><script type="module" src="/@vite/client"></script></head>
+			<body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>`))
+	}))
+	defer vite.Close()
+	t.Setenv("UI_PORT", strconv.Itoa(vite.Listener.Addr().(*net.TCPAddr).Port))
+	mux := http.NewServeMux()
+	registerWeb(mux, tx)
+	get := func(path string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Host = "wiki.example.com"
+		req.AddCookie(&http.Cookie{Name: "test", Value: "private"})
+		req.Header.Set("X-Forwarded-Proto", "https")
+		res := httptest.NewRecorder()
+		mux.ServeHTTP(res, req)
+		return res
+	}
+	slug := url.PathEscape("入门")
+	for _, path := range []string{"/book/vue/1?atk_comment=3", "/book/vue/" + slug} {
+		res := get(path)
+		body := res.Body.String()
+		if res.Code != http.StatusOK || res.Header().Get("Cache-Control") != "no-store" || strings.Count(body, "<title>") != 1 {
+			t.Fatalf("GET %s 返回 %d，页面标题异常：%s", path, res.Code, body)
+		}
+		for _, want := range []string{
+			"<title>Vue &amp; Go · 手册 · 知屿 Wiki</title>", `name="description" content="公开正文"`,
+			`rel="canonical" href="https://wiki.example.com/book/vue/` + slug + `"`,
+			`id="root"`, `type="module"`, "<article", "<h1>Vue &amp; Go</h1>", `<p id="cached"><strong>公开正文</strong></p>`,
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("GET %s 缺少 %s", path, want)
+			}
+		}
+		if strings.Contains(body, "<script>alert") || strings.Contains(body, `href="javascript:`) {
+			t.Errorf("GET %s 输出了不安全的 Markdown 内容", path)
+		}
+		_, script, _ := strings.Cut(body, `<script id="initial-document" type="application/json">`)
+		data, _, _ := strings.Cut(script, "</script>")
+		var doc library.Document
+		if err := json.Unmarshal([]byte(data), &doc); err != nil || doc.ID != 1 || doc.Version != 1 ||
+			!strings.Contains(doc.Content, "<script>alert(1)</script>") {
+			t.Errorf("GET %s 首屏数据未能还原原始文档：%s", path, data)
+		}
+	}
+	numbered := get("/book/vue/5?from=recent").Body.String()
+	if !strings.Contains(numbered, `rel="canonical" href="https://wiki.example.com/book/vue/5"`) ||
+		!strings.Contains(numbered, `name="description" content="图片后的第一段"`) {
+		t.Errorf("未设置 Slug 时应使用数字链接并跳过开头的图片：%s", numbered)
+	}
+	if !strings.Contains(numbered, "<pre>![](/logo.svg)\n\n图片后的第一段</pre>") {
+		t.Errorf("旧文档缺少 HTML 时应输出原始 Markdown：%s", numbered)
+	}
+	var untouched bool
+	if err := tx.Raw("SELECT html IS NULL AND version = 1 FROM wiki_documents WHERE id = 5").Scan(&untouched).Error; err != nil || !untouched {
+		t.Fatalf("访问文档不应回写数据库：%v", err)
+	}
+	if err := tx.Exec("UPDATE wiki_documents SET html = '' WHERE id = 1").Error; err != nil {
+		t.Fatal(err)
+	}
+	fallback := get("/book/vue/1").Body.String()
+	if !strings.Contains(fallback, "<pre>**公开正文**\n\n&lt;script&gt;alert(1)&lt;/script&gt;") || strings.Contains(fallback, "<script>alert") {
+		t.Errorf("HTML 为空字符串时应安全转义 Markdown：%s", fallback)
+	}
+	for _, path := range []string{"/book/vue/hidden", "/book/vue/3", "/book/private/4", "/book/other/1", "/book/vue/missing", "/book/vue/01"} {
+		res := get(path)
+		body := res.Body.String()
+		if res.Code != http.StatusNotFound || !strings.Contains(res.Header().Get("X-Robots-Tag"), "noindex") ||
+			!strings.Contains(body, `id="root"`) || !strings.Contains(body, `type="module"`) ||
+			strings.Contains(body, "<article") || strings.Contains(body, "内部") || strings.Contains(body, "公开正文") {
+			t.Errorf("GET %s 应返回禁止索引且不含文档内容的 404 前端页面，实际 %d：%s", path, res.Code, body)
+		}
+	}
+}

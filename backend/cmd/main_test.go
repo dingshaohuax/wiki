@@ -152,7 +152,15 @@ func TestWiki(t *testing.T) {
 	created := request("POST", "books", `{"categoryId":1,"path":"private","title":"手册","cover":"","coverImage":"`+pngData+`","description":"","position":0,"visible":false}`, cookie, 201)
 	cover := checkUpload(created, cookie)
 	request("GET", cover, "", nil, 404)
+	checkHTML := func(id int64, want string) {
+		t.Helper()
+		var html string
+		if err := tx.Raw("SELECT html FROM wiki_documents WHERE id = ?", id).Scan(&html).Error; err != nil || !strings.Contains(html, want) {
+			t.Fatalf("文档 %d 未保存对应的 HTML，得到 %q，错误 %v", id, html, err)
+		}
+	}
 	request("POST", "documents", `{"bookId":1,"title":"文档","content":"初稿","position":0}`, cookie, 201)
+	checkHTML(1, "<p>初稿</p>")
 	request("GET", "books/private", "", nil, 404)
 	request("GET", "documents/1", "", nil, 404)
 	request("GET", "/doc/1", "", cookie, 404)
@@ -160,7 +168,8 @@ func TestWiki(t *testing.T) {
 	checkChapters("documents/recent", cookie)
 	edit := `{"title":"文档","content":"**修订**\n\n` + strings.Repeat("文", 600) + `\n![](https://example.org/first.png)","position":0,"version":1}`
 	request("PUT", "documents/1", edit, cookie, 200)
-	request("PUT", "documents/1", edit, cookie, 409)
+	request("PUT", "documents/1", strings.Replace(edit, "修订", "过期版本", 1), cookie, 409)
+	checkHTML(1, "<strong>修订</strong>")
 
 	publish := func(url string) *httptest.ResponseRecorder {
 		return request("PUT", "books/1", `{"categoryId":1,"path":"public","title":"手册","cover":"`+url+`","description":"","position":0,"visible":true}`, cookie, 200)
@@ -190,6 +199,7 @@ func TestWiki(t *testing.T) {
 		{"parentIndex":0,"title":"子文档","content":""},
 		{"parentIndex":1,"title":"孙文档","content":"私密正文"}
 	]}`, cookie, 201)
+	checkHTML(4, "<p>私密正文</p>")
 	checkChapters("documents/recent", nil, 4, 3, 2, 1)
 	if err := tx.Exec("UPDATE wiki_documents SET created_at = now() - interval '1 day' WHERE id > 1").Error; err != nil {
 		t.Fatal(err)

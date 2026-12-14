@@ -5,6 +5,7 @@ import { RouterProvider } from 'react-router/dom'
 import { LuArrowLeft, LuLogOut, LuSearch, LuX } from 'react-icons/lu'
 import { request, type Session } from './api/wiki'
 import Library from './pages/Library'
+import { syncDocumentPage } from './pages/documentPage'
 import AuthDialog from './components/AuthDialog'
 import ReaderSkeleton from './components/ReaderSkeleton'
 import ReaderTheme, { readTheme } from './components/ReaderTheme'
@@ -58,9 +59,13 @@ function App({ page }: { page: 'recent' | 'books' | 'book' | 'guestbook' }) {
   }
 
   useEffect(() => {
+    if (document.getElementById('initial-article')) {
+      if (book && !error) return
+      syncDocumentPage()
+    }
     const title = { recent: '最近发布', books: '全部手册', book: '手册', guestbook: '留言板' }
     document.title = title[page] + ' · 知屿 Wiki'
-  }, [page])
+  }, [page, error])
 
   useEffect(() => {
     request<Session>('/api/session').then(setSession).catch(e => setError(e.message))

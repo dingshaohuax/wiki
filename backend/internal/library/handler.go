@@ -15,7 +15,6 @@ import (
 	"github.com/dingshaohuax/wiki/backend/internal/artalk"
 	"github.com/dingshaohuax/wiki/backend/internal/auth"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 type body[T any] struct{ Body T }
@@ -231,7 +230,7 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) {
 
 	huma.Get(api, "/api/documents/{id}", func(ctx context.Context, in *readDocument) (*body[Document], error) {
 		var out body[Document]
-		err := documents(ctx, in.ReadOnly).Where("book_id IN (?)", books(ctx).Select("id")).First(&out.Body, in.ID).Error
+		err := documents(ctx, in.ReadOnly).Omit("html").Where("book_id IN (?)", books(ctx).Select("id")).First(&out.Body, in.ID).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, huma.Error404NotFound("这篇文档暂不可见")
 		}
@@ -293,10 +292,11 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) {
 		if err := validateDocument(title, d.Content); err != nil {
 			return nil, err
 		}
-		var doc Document
-		result := db.WithContext(ctx).Model(&doc).Clauses(clause.Returning{}).
-			Where("id = ? AND version = ?", in.ID, d.Version).
-			Updates(map[string]any{"title": title, "content": d.Content, "version": gorm.Expr("version + 1")})
+		doc := Document{Content: d.Content}
+		result := db.WithContext(ctx).Raw(`UPDATE wiki_documents
+			SET title = ?, content = ?, html = ?, version = version + 1, updated_at = ?
+			WHERE id = ? AND version = ?`+returningSummary,
+			title, d.Content, documentHTML(d.Content), time.Now(), in.ID, d.Version).Scan(&doc.DocumentSummary)
 		if result.Error == nil && result.RowsAffected == 0 {
 			return nil, huma.Error409Conflict("文档已在别处修改或删除，请保留当前内容并刷新")
 		}

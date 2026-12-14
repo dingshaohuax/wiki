@@ -170,6 +170,27 @@
   align-items: start;
   min-height: calc(100dvh - var(--reader-header));
 }
+/* 直达文档时保留服务端正文，编辑器就绪后再显示交互界面。 */
+#root:has(~ #initial-article) .reader-shell {
+  position: absolute;
+  inset-inline: 0;
+  visibility: hidden;
+}
+#initial-article .reader-paper { line-height: 1.75; overflow-wrap: anywhere; }
+#initial-article h1 { font-size: clamp(1.75rem, 2.5vw, 2.25rem); line-height: 1.25; margin-block: .75rem 1.5rem; }
+#initial-article :is(h2, p) { margin-block: 1em; }
+#initial-article a { color: var(--accent); text-decoration: underline; }
+#initial-article img { max-width: 100%; height: auto; }
+#initial-article pre, #initial-article table { display: block; overflow: auto; }
+#initial-article pre { padding: 1rem; background: color-mix(in srgb, currentColor 5%, transparent); }
+#initial-article article > pre:not(:has(code)) { white-space: pre-wrap; }
+#initial-article :is(td, th) { padding: .25rem .5rem; border: 1px solid var(--line); }
+@media (width >= 60rem) {
+  #initial-article .reader-paper { grid-column: 2; padding-inline: 2rem; }
+}
+@media (width < 60rem) {
+  #initial-article .reader-paper { grid-row: 2; margin-inline: 0; }
+}
 .reader-feedback {
   display: grid;
   gap: 18px;

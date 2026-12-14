@@ -6,13 +6,19 @@ import (
 	"embed"
 	"io/fs"
 	"net/http"
+
+	"gorm.io/gorm"
 )
 
 //go:embed all:dist
 var assets embed.FS
 
-func registerWeb(mux *http.ServeMux) {
+func registerWeb(mux *http.ServeMux, db *gorm.DB) {
 	files, err := fs.Sub(assets, "dist")
+	if err != nil {
+		panic(err)
+	}
+	shell, err := fs.ReadFile(files, "index.html")
 	if err != nil {
 		panic(err)
 	}
@@ -23,7 +29,7 @@ func registerWeb(mux *http.ServeMux) {
 	mux.HandleFunc("GET /books", index)
 	mux.HandleFunc("GET /category/{id}", index)
 	mux.HandleFunc("GET /book/{path}", index)
-	mux.HandleFunc("GET /book/{path}/{id}", index)
+	mux.HandleFunc("GET /book/{path}/{id}", documentHandler(db, shell))
 	mux.HandleFunc("GET /guestbook", index)
 	mux.Handle("GET /", http.FileServerFS(files))
 }

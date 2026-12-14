@@ -45,6 +45,7 @@ ALTER TABLE wiki_documents
     ADD COLUMN IF NOT EXISTS parent_id bigint CHECK (parent_id <> id),
     ADD COLUMN IF NOT EXISTS slug varchar(80),
     ADD COLUMN IF NOT EXISTS visible boolean NOT NULL DEFAULT true,
+    ADD COLUMN IF NOT EXISTS html text,
     ADD COLUMN IF NOT EXISTS created_at timestamptz;
 
 -- 先加列再设默认值，避免把升级时间写成旧文档的创建时间。

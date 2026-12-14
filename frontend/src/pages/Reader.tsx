@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useBlocker, useLocation, useNavigate, useParams } from 'react-router'
 import Editor, { EditorDialog, scrollToAnchor, type EditorOutlineItem, type EditorTheme } from '@dingshaohuax/md-editor'
 import {
@@ -10,6 +10,7 @@ import DocumentDialog, { type DocumentAction } from '../components/DocumentDialo
 import Comments from '../components/Comments'
 import DocumentSidebar from '../components/DocumentSidebar'
 import { documentTree, findChapter, flatten, type Move } from './documentTree'
+import { syncDocumentPage, takeInitialDocument } from './documentPage'
 import ReaderTools, { type Mode } from '../components/ReaderTools'
 import type { SourceEditorHandle } from '../components/source'
 import useDocument, { untitled } from './useDocument'
@@ -121,14 +122,15 @@ export default function Reader({ path, appearance, session }: {
     setOutline(waitForEditor ? undefined : [])
     setAnchor(null)
     setError('')
-    window.scrollTo(0, 0)
+    if (!document.getElementById('initial-article')) window.scrollTo(0, 0)
   }
 
   async function loadManual(editing: boolean, key?: string, existing?: Article) {
     const manual = await request<Manual>(`/api/books/${encodeURIComponent(path)}${editing ? '' : '?readonly=true'}`)
     const chapter = findChapter(flatten(documentTree(manual.documents)), key)
     // 切换读写时，目录仍包含当前文档就保留编辑器和撤销记录。
-    const doc = chapter && (chapter.id === existing?.id ? existing : await getArticle(chapter.id, editing))
+    const cached = chapter && (chapter.id === existing?.id ? existing : takeInitialDocument(chapter))
+    const doc = chapter && (cached ?? await getArticle(chapter.id, editing))
     return { manual, doc, error: key && !doc ? unavailable : '' }
   }
 
@@ -241,6 +243,13 @@ export default function Reader({ path, appearance, session }: {
   useEffect(() => {
     if (page) document.title = [article && name, page.book.title, '知屿 Wiki'].filter(Boolean).join(' · ')
   }, [name, article?.id, page?.book.title])
+
+  const publicPath = !editing && page?.book.visible && current?.visible ? href(current) : undefined
+  const ready = !!error || (!!page && (!article || !!outline))
+  useLayoutEffect(() => {
+    if (ready) syncDocumentPage(publicPath, name)
+  }, [ready, publicPath, outline, name])
+  useLayoutEffect(() => () => syncDocumentPage(), [])
 
   function finishInput(action: () => void) {
     if (!composing.current) return action()

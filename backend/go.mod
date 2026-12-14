@@ -5,6 +5,7 @@ go 1.26.0
 require (
 	github.com/danielgtaylor/huma/v2 v2.38.0
 	github.com/redis/go-redis/v9 v9.21.0
+	github.com/yuin/goldmark v1.8.7
 	golang.org/x/text v0.36.0
 	gorm.io/driver/postgres v1.6.0
 	gorm.io/gorm v1.31.2

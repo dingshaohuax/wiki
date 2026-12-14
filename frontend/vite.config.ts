@@ -2,9 +2,14 @@ import { defineConfig, loadEnv, type ProxyOptions } from 'vite'
 import react from '@vitejs/plugin-react'
 
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, '..', ['HTTP_PORT', 'ARTALK_SERVER'])
-  const backend = `http://127.0.0.1:${env.HTTP_PORT || '18081'}`
-  const proxy: Record<string, string | ProxyOptions> = { '/api': backend, '/doc/': backend }
+  const env = loadEnv(mode, '..', ['HTTP_PORT', 'UI_PORT', 'ARTALK_SERVER'])
+  const backend = `http://localhost:${env.HTTP_PORT || '18081'}`
+  const proxy: Record<string, string | ProxyOptions> = {
+    '/api': backend,
+    '/doc/': backend,
+    // 只代理文档页，保留浏览器的 Host。Go 从 /index.html 取得热更新脚本。
+    '^/book/[^/?]+/[^/?]+(?:\\?|$)': { target: backend, changeOrigin: false },
+  }
   if (env.ARTALK_SERVER) {
     proxy['/artalk/'] = {
       target: new URL(env.ARTALK_SERVER).origin,
@@ -18,8 +23,9 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react()],
     server: {
-      host: '127.0.0.1',
-      port: 5174,
+      host: 'localhost',
+      port: Number(env.UI_PORT || 5174),
+      strictPort: true,
       proxy,
     },
     build: { outDir: '../backend/cmd/dist', emptyOutDir: true },

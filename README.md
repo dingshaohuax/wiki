@@ -43,7 +43,7 @@ EMAIL_FROM="知屿 Wiki <sender@example.com>"
 task dev
 ```
 
-浏览器打开 [知识库](http://127.0.0.1:5174/)。Vite 转发 `/api` 和 `/doc/` 到 Go 的 `HTTP_PORT`，默认 18081。若端口被占用，可在项目根目录执行 `HTTP_PORT=18082 task dev`。也可以分别运行 `task api`、`task ui`。接口文档位于 Go 服务的 `/api/docs`。
+浏览器打开 [知识库](http://localhost:5174/)。Vite 将 `/api`、`/doc/` 和文档详情页转发到 Go 服务，默认地址为 `http://localhost:18081`。Go 从 Vite 的 `/index.html` 读取带热更新脚本的模板。前端端口被占用时，Vite 会提示错误，可用 `UI_PORT=5175 task dev` 同时指定两端使用的前端端口。后端端口可用 `HTTP_PORT=18082 task dev` 调整。也可以分别运行 `task api`、`task ui`。接口文档位于 Go 服务的 `/api/docs`。
 
 新库默认为空。想体验示例时，启动一次 Go 完成建表后，可用 `psql -X -v ON_ERROR_STOP=1 -d wiki -f demo.sql` 向本地空库导入 5 个分类、8 本手册和 17 篇文档。远程库请在正确的连接下执行 [demo.sql](demo.sql)。脚本拒绝覆盖已有内容。
 
@@ -68,6 +68,14 @@ task dev
 停笔一秒自动保存，连续输入时每 15 秒保存一次。也可以按 ⌘/Ctrl + S 立即保存。切换章节、返回只读或通过站内导航离开阅读器时会先保存，失败时留在当前页并保留输入。遇到多窗口编辑冲突，请先导出当前 Markdown 并保留标题，再重新加载服务器版本。
 
 已有、新建和导入的文档默认可见。只有手册公开，且本文和所有上级都可见，访客才能读到已保存的内容。后端按此规则返回访客的文档数、目录和正文。管理员切换到只读时，目录和正文请求带上 `?readonly=true`，同样排除隐藏的文档。
+
+## 文档 SEO
+
+在开发和打包环境直接访问 `/book/{手册路径}/{文档 ID 或 Slug}`，查看网页源代码即可看到公开文档的标题、摘要、规范链接和正文。关闭 JavaScript 也能阅读。阅读器加载后会核对目录中的文档 ID 和版本，一致时直接复用正文。
+
+新建、导入或修改文档时，后端将 Markdown 和生成的 HTML 一起写入 `wiki_documents.content` 和 `wiki_documents.html`。原生 HTML 和危险链接不会作为可执行内容写入页面。旧文档的 `html` 默认是 `NULL`，为空时用 `<pre>` 显示转义后的 Markdown 原文。访问页面不会回写数据库，下一次实际修改并保存时才会生成 HTML。
+
+规范链接优先使用 Slug，没有 Slug 时使用数字 ID，不包含查询参数。反向代理应传递原始 `Host`，并将 `X-Forwarded-Proto` 设为外部请求的协议，见 [Nginx 配置](deploy/nginx.conf.example)。私密、隐藏或不存在的文档返回 HTTP 404 和 `X-Robots-Tag: noindex`，页面不含文档数据，已登录的管理员仍可通过编辑模式打开私密或隐藏的文档。
 
 ## 文档点赞、评论和留言板
 
