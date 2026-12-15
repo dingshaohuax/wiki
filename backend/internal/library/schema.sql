@@ -18,9 +18,6 @@ CREATE TABLE IF NOT EXISTS wiki_books (
 
 CREATE INDEX IF NOT EXISTS wiki_books_category_idx ON wiki_books(category_id);
 
-ALTER TABLE wiki_categories ADD COLUMN IF NOT EXISTS cover_image bytea;
-ALTER TABLE wiki_books ADD COLUMN IF NOT EXISTS cover_image bytea;
-
 -- 旧版内置插图已移到 File Hub，海景图留空即可使用。
 UPDATE wiki_categories
 SET cover = CASE WHEN cover = '/covers/sea.svg' THEN '' ELSE 'https://file-hub.dingshaohua.com/wiki' || cover END

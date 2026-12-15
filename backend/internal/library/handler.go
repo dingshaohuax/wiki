@@ -2,7 +2,6 @@ package library
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"log"
 	"net/http"
@@ -14,6 +13,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/dingshaohuax/wiki/backend/internal/artalk"
 	"github.com/dingshaohuax/wiki/backend/internal/auth"
+	"github.com/dingshaohuax/wiki/backend/internal/dogecloud"
 	"gorm.io/gorm"
 )
 
@@ -46,12 +46,6 @@ type CatalogBook struct {
 type Catalog struct {
 	Categories []Category    `json:"categories"`
 	Books      []CatalogBook `json:"books"`
-}
-
-type coverOutput struct {
-	ContentType string `header:"Content-Type"`
-	NoSniff     string `header:"X-Content-Type-Options"`
-	Body        []byte
 }
 
 type Handbook struct {
@@ -110,28 +104,9 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) {
 		return q
 	}
 
-	type coverKey struct {
-		Key string `path:"key"`
-	}
-	huma.Get(api, "/api/covers/{key}", func(ctx context.Context, in *coverKey) (*coverOutput, error) {
-		var out coverOutput
-		cover := "/api/covers/" + in.Key
-		result := db.WithContext(ctx).Raw(`
-			SELECT cover_image AS body FROM wiki_categories WHERE cover = ?
-			UNION ALL
-			SELECT cover_image FROM wiki_books WHERE cover = ? AND (visible OR ?)`,
-			cover, cover, auth.IsAdmin(ctx)).Scan(&out)
-		if err := affected(result); err != nil {
-			return nil, err
-		}
-		out.ContentType = http.DetectContentType(out.Body)
-		out.NoSniff = "nosniff"
-		return &out, nil
-	})
-
 	huma.Get(api, "/api/library", func(ctx context.Context, _ *struct{}) (*body[Catalog], error) {
 		var out body[Catalog]
-		if err := db.WithContext(ctx).Omit("CoverImage").Order("id").Find(&out.Body.Categories).Error; err != nil {
+		if err := db.WithContext(ctx).Order("id").Find(&out.Body.Categories).Error; err != nil {
 			return nil, httpError(err)
 		}
 		count := documents(ctx, false).Select("count(*)").Where("book_id = wiki_books.id")
@@ -142,7 +117,7 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) {
 
 	huma.Get(api, "/api/books/{path}", func(ctx context.Context, in *bookPath) (*body[Handbook], error) {
 		var out body[Handbook]
-		if err := books(ctx).Omit("CoverImage").Where("path = ?", in.Path).First(&out.Body.Book).Error; err != nil {
+		if err := books(ctx).Where("path = ?", in.Path).First(&out.Body.Book).Error; err != nil {
 			return nil, httpError(err)
 		}
 		err := listDocuments(documents(ctx, in.ReadOnly), out.Body.Book.ID, &out.Body.Documents)
@@ -248,14 +223,14 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) {
 	if comments != nil {
 		registerComments(admin, db, comments)
 	}
-	// 5 MiB 的封面经 Base64 编码后需要约 6.7 MiB。
-	allowCover := func(op *huma.Operation) { op.MaxBodyBytes = 7 << 20 }
+	registerAssets(api, admin, db, dogecloud.FromEnv())
+
 	huma.Post(admin, "/api/categories", func(ctx context.Context, in *body[CategoryDraft]) (*body[Category], error) {
 		return saveCategory(db.WithContext(ctx), 0, in.Body)
-	}, created, allowCover)
+	}, created)
 	huma.Put(admin, "/api/categories/{id}", func(ctx context.Context, in *update[CategoryDraft]) (*body[Category], error) {
 		return saveCategory(db.WithContext(ctx), in.ID, in.Body)
-	}, allowCover)
+	})
 	huma.Delete(admin, "/api/categories/{id}", func(ctx context.Context, in *itemID) (*struct{}, error) {
 		result := db.WithContext(ctx).Delete(&Category{}, in.ID)
 		// PostgreSQL 18 单独用 restrict_violation 表示 ON DELETE RESTRICT。
@@ -268,10 +243,10 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) {
 
 	huma.Post(admin, "/api/books", func(ctx context.Context, in *body[BookDraft]) (*body[Book], error) {
 		return saveBook(db.WithContext(ctx), 0, in.Body)
-	}, created, allowCover)
+	}, created)
 	huma.Put(admin, "/api/books/{id}", func(ctx context.Context, in *update[BookDraft]) (*body[Book], error) {
 		return saveBook(db.WithContext(ctx), in.ID, in.Body)
-	}, allowCover)
+	})
 	huma.Delete(admin, "/api/books/{id}", func(ctx context.Context, in *itemID) (*struct{}, error) {
 		return nil, affected(db.WithContext(ctx).Delete(&Book{}, in.ID))
 	})
@@ -340,8 +315,11 @@ func saveCategory(db *gorm.DB, id int64, d CategoryDraft) (*body[Category], erro
 	if d.Name == "" {
 		return nil, huma.Error422UnprocessableEntity("请输入分类名称")
 	}
+	if !validCover(d.Cover, categoryCover) {
+		return nil, huma.Error422UnprocessableEntity("封面地址无效")
+	}
 	item := Category{id, d}
-	return save(db, id, &item, &item.CoverFields)
+	return save(db, id, &item)
 }
 
 func saveBook(db *gorm.DB, id int64, d BookDraft) (*body[Book], error) {
@@ -349,33 +327,21 @@ func saveBook(db *gorm.DB, id int64, d BookDraft) (*body[Book], error) {
 	if d.Title == "" {
 		return nil, huma.Error422UnprocessableEntity("请输入手册标题")
 	}
-	item := Book{id, d}
-	return save(db, id, &item, &item.CoverFields)
-}
-
-func save[T Category | Book](db *gorm.DB, id int64, item *T, fields *CoverFields) (*body[T], error) {
-	omit := []string{"ID"}
-	switch {
-	case fields.CoverImage != nil:
-		if err := validateCoverImage(fields.CoverImage); err != nil {
-			return nil, err
-		}
-		fields.Cover = "/api/covers/" + rand.Text()
-	case id != 0 && strings.HasPrefix(fields.Cover, "/api/covers/"):
-		// 只可保留本条记录的当前图片，避免用旧地址覆盖已更换的封面。
-		db = db.Where("cover = ?", fields.Cover)
-		omit = append(omit, "CoverImage")
-	case !validCover(fields.Cover):
+	if !validCover(d.Cover, bookCover) {
 		return nil, huma.Error422UnprocessableEntity("封面地址无效")
 	}
+	item := Book{id, d}
+	return save(db, id, &item)
+}
+
+func save[T Category | Book](db *gorm.DB, id int64, item *T) (*body[T], error) {
 	var result *gorm.DB
 	if id == 0 {
 		result = db.Create(item)
 	} else {
 		// 设置为私有、清空封面或把排序改回零时，也要写入零值。
-		result = db.Select("*").Omit(omit...).Updates(item)
+		result = db.Select("*").Omit("ID").Updates(item)
 	}
-	fields.CoverImage = nil
 	return &body[T]{*item}, affected(result)
 }
 

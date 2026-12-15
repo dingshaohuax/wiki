@@ -1,11 +1,11 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { LuTrash2, LuUpload, LuX } from 'react-icons/lu'
 import { request, type Book, type Category, type Library } from '../api/wiki'
+import { coverTypes, uploadFile } from '../api/upload'
 import CategorySelect from './CategorySelect'
 import Dialog from './Dialog'
 
 export type Edit = { kind: 'category'; item?: Category } | { kind: 'book'; item?: Library['books'][number] }
-const coverTypes = ['image/jpeg', 'image/png', 'image/gif']
 
 export default function CatalogDialog({ edit, data, selected, close, done }: {
   edit: Edit; data: Library; selected?: number; close: () => void; done: (id: number) => void
@@ -18,33 +18,25 @@ export default function CatalogDialog({ edit, data, selected, close, done }: {
   const url = `/api/${category ? 'categories' : 'books'}${item ? '/' + item.id : ''}`
   const nameInput = useRef<HTMLInputElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
-  const [cover, setCover] = useState<string | { name: string; src: string }>(item?.cover ?? '')
+  const upload = useRef<AbortController | null>(null)
+  const [cover, setCover] = useState<string | { file: File; src: string }>(item?.cover ?? '')
   const local = typeof cover !== 'string'
-  const preview = local || (cover === item?.cover && cover.startsWith('/api/covers/'))
+  const preview = local || (cover === item?.cover && cover.startsWith('/api/assets/'))
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [confirmName, setConfirmName] = useState<string>()
   const deleting = confirmName !== undefined
   const blocked = category && data.books.some(b => b.categoryId === item?.id)
 
+  useEffect(() => () => upload.current?.abort(), [])
+  useEffect(() => {
+    if (local) return () => URL.revokeObjectURL(cover.src)
+  }, [cover, local])
+
   function chooseCover(file: File) {
-    if (!coverTypes.includes(file.type)) return setError('请选择 JPG、PNG 或 GIF 图片')
-    if (file.size > 5 * 1024 * 1024) return setError('封面图片不能超过 5 MiB')
+    if (!coverTypes.includes(file.type)) return setError('请选择 JPG、PNG、WebP 或 GIF 图片')
     setError('')
-    setBusy(true)
-    const reader = new FileReader()
-    const image = new Image()
-    reader.onerror = image.onerror = () => {
-      setError('读取封面失败，请选择有效的图片')
-      setBusy(false)
-    }
-    image.onload = () => {
-      if (image.naturalWidth * image.naturalHeight > 20_000_000) setError('封面图片不能超过 2000 万像素')
-      else setCover({ name: file.name, src: image.src })
-      setBusy(false)
-    }
-    reader.onload = () => { image.src = String(reader.result) }
-    reader.readAsDataURL(file)
+    setCover({ file, src: URL.createObjectURL(file) })
   }
 
   async function submit() {
@@ -58,10 +50,16 @@ export default function CatalogDialog({ edit, data, selected, close, done }: {
       } else {
         const fields = new FormData(nameInput.current!.form!)
         const text = (key: string) => String(fields.get(key) ?? '').trim()
-        const common = {
-          description: text('description'), cover: local ? '' : cover.trim(),
-          coverImage: local ? cover.src.split(',')[1] : undefined,
+        let coverUrl: string
+        if (local) {
+          const controller = new AbortController()
+          upload.current = controller
+          const target = category ? 'category-cover' : 'book-cover'
+          coverUrl = (await uploadFile(target, cover.file, controller.signal)).url
+        } else {
+          coverUrl = cover.trim()
         }
+        const common = { description: text('description'), cover: coverUrl }
         const body = category ? { ...common, name: text('name') } : {
           ...common, title: text('name'), categoryId: Number(text('category')), visible: fields.has('visible'),
           position: Number(text('position')), path: text('path'),
@@ -70,8 +68,9 @@ export default function CatalogDialog({ edit, data, selected, close, done }: {
         done('categoryId' in result ? (selected ? result.categoryId : 0) : result.id)
       }
     } catch (e) {
-      setError((e as Error).message)
+      if (!upload.current?.signal.aborted) setError((e as Error).message)
     } finally {
+      upload.current = null
       setBusy(false)
     }
   }
@@ -96,20 +95,22 @@ export default function CatalogDialog({ edit, data, selected, close, done }: {
       <div className="cover-field">
         {preview ? <div className="cover-selected">封面
           <div className="cover-preview">
-            <img src={local ? cover.src : cover} alt="封面预览" />
-            <span>{local ? cover.name : '已上传封面'}</span>
+            <img src={local ? cover.src : cover} alt="封面预览"
+              onError={() => { if (local) setError('读取封面失败，请选择有效的图片') }} />
+            <span>{local ? cover.file.name : '已上传封面'}</span>
             <button type="button" className="icon-btn" aria-label="移除封面" disabled={busy}
               onClick={() => { setCover(''); setError('') }}><LuX /></button>
           </div>
         </div> : <label>封面<input type="url" value={cover} maxLength={2048} disabled={busy}
-          onChange={e => { setCover(e.target.value); setError('') }} placeholder="图片网址" title="留空使用默认封面" /></label>}
+          onChange={e => { setCover(e.target.value); setError('') }} placeholder="图片网址"
+          title={category ? '留空使用默认封面' : '留空使用默认封面，外部图片网址不受手册权限保护'} /></label>}
         <input type="file" hidden ref={fileInput} accept={coverTypes.join(',')} onChange={e => {
           const file = e.currentTarget.files?.[0]
           e.currentTarget.value = ''
           if (file) chooseCover(file)
         }} />
         <button type="button" className="btn" disabled={busy} onClick={() => fileInput.current?.click()}
-          title="JPG、PNG 或 GIF，最大 5 MiB" aria-label={preview ? '更换封面' : '上传封面'}>
+          title="JPG、PNG、WebP 或 GIF，压缩后最大 5 MiB" aria-label={preview ? '更换封面' : '上传封面'}>
           <LuUpload />{preview ? '更换' : '上传'}
         </button>
       </div>

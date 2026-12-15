@@ -45,6 +45,39 @@ docker compose exec zhiyu-artalk artalk admin
 
 5. 参考 [Nginx 配置](nginx.conf.example) 替换域名和证书，保留原站点需要的共享配置。测试配置通过后再重载。验证首页、`/guestbook`、已公开的 `/doc/{id}` 跳转和评论后台登录。管理员首次登录使用上一步设置的邮箱和密码。
 
+## 配置多吉云上传和 URL 鉴权
+
+多吉云对整个加速域名校验签名，Wiki 根据当前文档或手册的权限决定是否签发链接。域名只配置一次，以后修改内容可见性无需操作多吉云。**全域开启后，域名下所有未签名链接都会失效，包括 Wiki 目录以外的文件。**
+
+### 多吉云控制台
+
+1. 进入[云存储控制台](https://console.dogecloud.com/oss) → 空间管理 → 目标空间 → 加速域名。确认[自定义加速域名](https://docs.dogecloud.com/oss/manual-config-domain)已绑定该空间，HTTPS 证书有效，CNAME 已生效。
+2. 在该域名的「操作」列点「修改配置」，也可以从融合 CDN 的「域名列表」点进同一个域名。在「访问控制」页找到「URL 鉴权」，点编辑并开启。按[多吉云 URL 鉴权文档](https://docs.dogecloud.com/cdn/manual-auth-key)设置独立的鉴权密钥并保存，覆盖整个域名，不给公开文档或文件扩展名设例外。请勿复用云存储 API 密钥。Wiki 自动生成 `auth_key` 参数，失效时间由后端设为签发后 60 秒。
+3. 在空间的「加速域名」页停用仍可访问的 `.oss.dogecdn.com` 测试域名。检查同一空间的其他域名和源站入口，确保不能匿名直读 `wiki/assets/` 下的文件。域名鉴权无法限制通过其他公开入口发起的访问。
+
+### Wiki 服务端
+
+本地在项目根目录 `.env`，线上在 `/opt/zhiyu/.env.wiki` 填写以下配置。两处使用同一域名时，鉴权密钥必须一致。GitHub Actions 不同步本地环境文件。
+
+```dotenv
+DOGECLOUD_ACCESS_KEY=多吉云API的AccessKey
+DOGECLOUD_SECRET_KEY=多吉云API的SecretKey
+DOGECLOUD_BUCKET=存储空间名
+DOGECLOUD_PUBLIC_URL=https://cdn.example.com
+DOGECLOUD_CDN_AUTH_KEY=该域名的URL鉴权密钥
+```
+
+API 密钥需能[按前缀列出文件](https://docs.dogecloud.com/oss/api-file-list)和[上传文件](https://docs.dogecloud.com/oss/api-upload-put)。Wiki 后端需要通过 HTTPS 访问 `api.dogecloud.com` 和加速域名，复用已有文件作为封面时会回读校验。读者从 CDN 直接下载。请保持服务器时钟同步，反向代理不要缓存 `/api/assets/` 的权限响应或跳转。[Nginx 示例](nginx.conf.example)中的 `client_max_body_size 10m` 已满足单文件 10 MB 的上限。
+
+更新配置后，本地重启 `task dev`。线上发布新版程序后，在部署目录执行 `docker compose up -d --no-deps --force-recreate zhiyu-wiki` 以重新加载环境文件。缺少任一项配置时上传和签发链接会停用。Wiki 无法通过本地配置判断控制台上的鉴权是否生效，上传敏感内容前请完成下面的验证。
+
+### 验证权限
+
+1. 先上传一张无敏感信息的图片到公开手册的可见文档并保存。用未登录的无痕窗口打开文档，在开发者工具的「网络」中勾选「停用缓存」。站内 `/api/assets/doc-…/…` 应返回 302，随后浏览器请求带 `?auth_key=…` 的 CDN 地址并显示图片。
+2. 立即从该 CDN 地址删去问号及后面的全部参数，再请求应被拒绝。等待超过 60 秒后，重新请求刚才完整的 CDN 地址也应被拒绝。重新访问公开的站内地址则会得到新的有效签名。
+3. 把手册改为私密并保存。访客再请求原站内地址应得到 404，管理员仍能预览。已签发的 CDN 地址在剩余有效期内仍可用。已下载或已缓存的副本无法收回。
+4. 把同一张图片改名后选为公开手册或分类的封面。检查云端只有一份对象，封面使用独立站内地址，原私密文档的地址仍对访客返回 404。
+
 ## GitHub Actions 自动部署
 
 [Build & Deploy Wiki](../.github/workflows/deploy.yml) 在推送到 `main` 时自动运行，也可在 Actions 页面选择 `main` 手动触发。仓库的 Actions Variables 使用 `SERVER_IP` 和 `SERVER_PORT`（默认 22），Actions Secrets 使用 `SERVER_SSH_KEY`。工作流沿用 `root` 账号和已记录的 SSH 主机公钥。更换服务器或主机密钥时需核对并更新工作流中的公钥。

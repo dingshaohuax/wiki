@@ -2,7 +2,6 @@ package main
 
 import (
 	"crypto/rand"
-	"encoding/base64"
 	"encoding/json"
 	"log"
 	"net/http"
@@ -51,21 +50,23 @@ func TestWiki(t *testing.T) {
 	}
 
 	t.Setenv("USER_EMAIL", "admin@example.com")
+	t.Setenv("DOGECLOUD_ACCESS_KEY", "")
 	t.Setenv("ARTALK_SERVER", "https://comments.example.com/")
 	t.Setenv("AUTH_LOG_CODE", "true")
 	t.Setenv("EMAIL_SMTP_HOST", "")
 	for _, key := range []string{"REDIS_ADDR", "REDIS_PASSWORD", "REDIS_DB"} {
 		t.Setenv(key, os.Getenv("TEST_"+key))
 	}
-	newServer := func() http.Handler {
+	newAdmin := func() *auth.Auth {
 		admin, err := auth.New()
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { admin.Close() })
-		return newHandler(tx, admin)
+		return admin
 	}
-	first := newServer()
+	admin := newAdmin()
+	first := newHandler(tx, admin)
 	handler := first
 	request := func(method, path, body string, cookie *http.Cookie, status int) *httptest.ResponseRecorder {
 		t.Helper()
@@ -74,6 +75,9 @@ func TestWiki(t *testing.T) {
 		}
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
+		if method == "POST" && strings.Contains(path, "?filename=") && strings.HasSuffix(path, ".png") {
+			req.Header.Set("Content-Type", "image/png")
+		}
 		if cookie != nil {
 			req.AddCookie(cookie)
 		}
@@ -108,6 +112,14 @@ func TestWiki(t *testing.T) {
 	}
 	const category = `{"name":"知识库","description":"","cover":""}`
 	request("POST", "categories", category, nil, 401)
+	const upload = "documents/1/assets?filename=demo.json"
+	const lookup = "documents/1/assets?hash=" + assetHash
+	request("POST", upload, "{}", nil, 401)
+	request("GET", lookup, "", nil, 401)
+	for _, route := range []string{"assets/book-cover", "assets/category-cover"} {
+		request("GET", route+"?hash="+assetHash, "", nil, 401)
+		request("POST", route+"?filename=image.png", "x", nil, 401)
+	}
 	codes := make(loginCodes, 1)
 	defer log.SetOutput(log.Writer())
 	log.SetOutput(codes)
@@ -127,31 +139,16 @@ func TestWiki(t *testing.T) {
 	}
 
 	if os.Getenv("REDIS_ADDR") != "" {
-		handler = newServer()
+		handler = newHandler(tx, newAdmin())
 	}
 	request("POST", "categories", category, cookie, 201)
 	request("PUT", "categories/1", `{"name":"知识库","description":"","cover":"/covers/vue.svg"}`, cookie, 422)
-	request("PUT", "categories/1", `{"name":"知识库","description":"","cover":"","coverImage":"PHN2Zz4="}`, cookie, 422)
-	const pngData = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
-	checkUpload := func(res *httptest.ResponseRecorder, session *http.Cookie) string {
-		t.Helper()
-		var item struct{ Cover string }
-		if err := json.Unmarshal(res.Body.Bytes(), &item); err != nil {
-			t.Fatal(err)
-		}
-		if !strings.HasPrefix(item.Cover, "/api/covers/") || strings.Contains(res.Body.String(), `"coverImage"`) {
-			t.Fatalf("封面响应有误：%s", res.Body)
-		}
-		path := strings.TrimPrefix(item.Cover, "/api/")
-		img := request("GET", path, "", session, 200)
-		if img.Header().Get("Content-Type") != "image/png" || base64.StdEncoding.EncodeToString(img.Body.Bytes()) != pngData {
-			t.Fatal("封面格式或内容与上传的图片不符")
-		}
-		return path
+	const cover = "https://example.com/vue.svg"
+	request("POST", "books", `{"categoryId":1,"path":"private","title":"手册","cover":"`+cover+`","description":"","position":0,"visible":false}`, cookie, 201)
+	for _, route := range []string{"assets/book-cover", "assets/category-cover"} {
+		request("GET", route+"?hash="+assetHash, "", cookie, 503)
+		request("POST", route+"?filename=image.png", "x", cookie, 503)
 	}
-	created := request("POST", "books", `{"categoryId":1,"path":"private","title":"手册","cover":"","coverImage":"`+pngData+`","description":"","position":0,"visible":false}`, cookie, 201)
-	cover := checkUpload(created, cookie)
-	request("GET", cover, "", nil, 404)
 	checkHTML := func(id int64, want string) {
 		t.Helper()
 		var html string
@@ -160,6 +157,10 @@ func TestWiki(t *testing.T) {
 		}
 	}
 	request("POST", "documents", `{"bookId":1,"title":"文档","content":"初稿","position":0}`, cookie, 201)
+	request("POST", upload, "", cookie, 400)
+	request("POST", upload, strings.Repeat("x", 10_000_001), cookie, 413)
+	request("POST", upload, "{}", cookie, 503)
+	request("GET", lookup, "", cookie, 503)
 	checkHTML(1, "<p>初稿</p>")
 	// 旧文档手动保存时可以补齐 HTML，保留原版本和更新时间。
 	if err := tx.Exec("UPDATE wiki_documents SET html = NULL, updated_at = '2000-01-01' WHERE id = 1").Error; err != nil {
@@ -182,13 +183,14 @@ func TestWiki(t *testing.T) {
 	request("PUT", "documents/1", strings.Replace(edit, "修订", "过期版本", 1), cookie, 409)
 	checkHTML(1, "<strong>修订</strong>")
 
-	publish := func(url string) *httptest.ResponseRecorder {
-		return request("PUT", "books/1", `{"categoryId":1,"path":"public","title":"手册","cover":"`+url+`","description":"","position":0,"visible":true}`, cookie, 200)
+	publish := func(cover string) {
+		res := request("PUT", "books/1", `{"categoryId":1,"path":"public","title":"手册","cover":"`+cover+`","description":"","position":0,"visible":true}`, cookie, 200)
+		var book library.Book
+		if json.Unmarshal(res.Body.Bytes(), &book) != nil || book.Cover != cover {
+			t.Fatalf("手册封面未保存：%s", res.Body)
+		}
 	}
-	if checkUpload(publish("/api/"+cover), nil) != cover {
-		t.Fatal("只修改手册信息时封面地址不应改变")
-	}
-	publish("https://example.com/vue.svg")
+	publish(cover)
 	publish("")
 	checkLink := func(path, want string) {
 		t.Helper()
@@ -201,10 +203,7 @@ func TestWiki(t *testing.T) {
 	request("PUT", "documents/1/slug", `{"slug":"概览"}`, cookie, 200)
 	checkLink("/doc/1?atk_comment=23&atk_notify_key=demo&other=ignored",
 		"/book/public/"+url.PathEscape("概览")+"?atk_comment=23&atk_notify_key=demo")
-	request("GET", cover, "", nil, 404)
-	request("GET", cover, "", cookie, 404)
-	updated := request("PUT", "categories/1", `{"name":"知识库","description":"","cover":"","coverImage":"`+pngData+`"}`, cookie, 200)
-	checkUpload(updated, nil)
+	request("PUT", "categories/1", `{"name":"知识库","description":"","cover":"`+cover+`"}`, cookie, 200)
 	request("POST", "documents/import", `{"bookId":1,"documents":[
 		{"parentIndex":null,"title":"父文档","content":""},
 		{"parentIndex":0,"title":"子文档","content":""},
@@ -241,8 +240,8 @@ func TestWiki(t *testing.T) {
 	if err := json.Unmarshal(request("GET", "library", "", nil, 200).Body.Bytes(), &catalog); err != nil {
 		t.Fatal(err)
 	}
-	if len(catalog.Categories) != 1 || len(catalog.Categories[0].CoverImage) != 0 {
-		t.Fatal("分类列表应仅返回封面地址")
+	if len(catalog.Categories) != 1 || catalog.Categories[0].Cover != cover {
+		t.Fatal("分类列表未返回保存的封面地址")
 	}
 	if len(catalog.Books) != 1 || catalog.Books[0].DocumentCount != 1 {
 		t.Fatalf("访客手册文档计数有误：%+v", catalog.Books)
@@ -294,6 +293,19 @@ func TestWiki(t *testing.T) {
 	checkChapters("documents/recent?q=go&cursor="+url.QueryEscape(cursor), nil, 12, 11, 10, 9, 8, 7, 6, 5)
 	request("GET", "documents/recent?cursor=invalid", "", nil, 422)
 
+	func() {
+		t.Setenv("DOGECLOUD_ACCESS_KEY", "access")
+		t.Setenv("DOGECLOUD_SECRET_KEY", "secret")
+		t.Setenv("DOGECLOUD_BUCKET", "wiki")
+		t.Setenv("DOGECLOUD_PUBLIC_URL", "https://cdn.example.com")
+		t.Setenv("DOGECLOUD_CDN_AUTH_KEY", "DogeCloudCDNTestDogeCloudCDNTest")
+		store := assetStore{}
+		oldHandler, oldTransport := handler, http.DefaultTransport
+		defer func() { handler, http.DefaultTransport = oldHandler, oldTransport }()
+		http.DefaultTransport = store
+		handler = newHandler(tx, admin)
+		checkAssetScopes(t, store, cookie, request)
+	}()
 	request("DELETE", "categories/1", "", cookie, 409)
 	request("POST", "auth/logout", "", cookie, 204)
 	handler = first

@@ -5,7 +5,8 @@ import {
   LuArrowLeft, LuArrowRight, LuBookOpen, LuChevronDown, LuClock3,
   LuEyeOff, LuFilePlus2, LuMenu, LuThumbsUp,
 } from 'react-icons/lu'
-import { request, uploadFile, type Article, type Book, type DocumentNode, type DocumentPlacement, type DocumentSummary, type Session } from '../api/wiki'
+import { request, type Article, type Book, type DocumentNode, type DocumentPlacement, type DocumentSummary, type Session } from '../api/wiki'
+import { uploadFile } from '../api/upload'
 import DocumentDialog, { type DocumentAction } from '../components/DocumentDialog'
 import Comments from '../components/Comments'
 import DocumentSidebar from '../components/DocumentSidebar'

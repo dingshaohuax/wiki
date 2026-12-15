@@ -133,7 +133,7 @@ func documentPreview(markdown string) (string, string) {
 			continue
 		}
 		local := strings.HasPrefix(src, "/") && !strings.HasPrefix(src, "//") && !strings.ContainsAny(src, "\\\r\n\t")
-		if local || validCover(src) {
+		if local || validExternalURL(src) {
 			image = src
 			break
 		}

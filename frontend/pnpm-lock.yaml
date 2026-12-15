@@ -4,6 +4,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  '@dingshaohuax/md-editor@0.0.7': 90428dc7f99e36966bbf6f49b1ded8433535f8f89ce0de52f316342d07301aeb
+
 importers:
 
   .:
@@ -31,13 +34,16 @@ importers:
         version: 6.44.3
       '@dingshaohuax/md-editor':
         specifier: 0.0.7
-        version: 0.0.7(d45b19322145d532e6af3c27d0204923)
+        version: 0.0.7(patch_hash=90428dc7f99e36966bbf6f49b1ded8433535f8f89ce0de52f316342d07301aeb)(d45b19322145d532e6af3c27d0204923)
       '@dnd-kit/dom':
         specifier: 0.5.3
         version: 0.5.3
       '@dnd-kit/react':
         specifier: 0.5.3
         version: 0.5.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@jsquash/webp':
+        specifier: 1.5.0
+        version: 1.5.0
       '@lezer/highlight':
         specifier: ^1.2.5
         version: 1.2.5
@@ -210,6 +216,9 @@ packages:
 
   '@iconify/utils@3.1.8':
     resolution: {integrity: sha512-+O6OVI44LJv3GEgH9SLfRiT0lII6WQtIaoUDj3/likUG8+Dc9DR6Q9UXs3d63wi7bYi+ogAlqZ/L2EhDeebHTA==}
+
+  '@jsquash/webp@1.5.0':
+    resolution: {integrity: sha512-KggLoj2MnRSfIqTeKe1EmbljTX2vuV7mh79k89PCL1pyqiDULcPM1L47twxXt0hkb68F70bXiL31MxsuoZtKFw==}
 
   '@lezer/common@1.5.7':
     resolution: {integrity: sha512-3+3PN+M/3xSjrlQz8/wBPOl+JYGJ+G37ZszHfnhphFwj41qPUPxsz4WEic3ZyVpL23rX1qefaGqz0lA7jGUqwg==}
@@ -1676,6 +1685,9 @@ packages:
   w3c-keyname@2.2.8:
     resolution: {integrity: sha512-dpojBhNsCNN7T82Tm7k26A6G9ML3NkhDsnw9n/eoxSRlVBB4CEtIQ/KTCLI2Fwf3ataSXRhYFkQi3SlnFwPvPQ==}
 
+  wasm-feature-detect@1.10.1:
+    resolution: {integrity: sha512-+wz9+WpMKgQ7H1tm41nJbFwAvwX4DqY0jNY8Blw5Qe6hHg1yhCJ+AqU0R4lgX7p3pyo8irYIl1+mMNoBwSj2Zg==}
+
   y-protocols@1.0.7:
     resolution: {integrity: sha512-YSVsLoXxO67J6eE/nV4AtFtT3QEotZf5sK5BHxFBXso7VDUT3Tx07IfA6hsu5Q5OmBdMkQVmFZ9QOA7fikWvnw==}
     engines: {node: '>=16.0.0', npm: '>=8.0.0'}
@@ -1811,7 +1823,7 @@ snapshots:
       style-mod: 4.1.5
       w3c-keyname: 2.2.8
 
-  '@dingshaohuax/md-editor@0.0.7(d45b19322145d532e6af3c27d0204923)':
+  '@dingshaohuax/md-editor@0.0.7(patch_hash=90428dc7f99e36966bbf6f49b1ded8433535f8f89ce0de52f316342d07301aeb)(d45b19322145d532e6af3c27d0204923)':
     dependencies:
       '@base-ui/react': 1.9.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@floating-ui/dom': 1.8.0
@@ -1961,6 +1973,10 @@ snapshots:
       '@antfu/install-pkg': 2.1.0
       '@iconify/types': 2.0.0
       import-meta-resolve: 4.2.0
+
+  '@jsquash/webp@1.5.0':
+    dependencies:
+      wasm-feature-detect: 1.10.1
 
   '@lezer/common@1.5.7': {}
 
@@ -3367,6 +3383,8 @@ snapshots:
       napi-windows-process-start-time: 0.1.0
 
   w3c-keyname@2.2.8: {}
+
+  wasm-feature-detect@1.10.1: {}
 
   y-protocols@1.0.7(yjs@13.6.33):
     dependencies:

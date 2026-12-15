@@ -20,6 +20,11 @@ ARTALK_SERVER=
 ARTALK_ADMIN_NAME=
 ARTALK_ADMIN_EMAIL=
 ARTALK_ADMIN_PASSWORD=
+DOGECLOUD_ACCESS_KEY=
+DOGECLOUD_SECRET_KEY=
+DOGECLOUD_BUCKET=
+DOGECLOUD_PUBLIC_URL=
+DOGECLOUD_CDN_AUTH_KEY=
 PGSQL_PARAMS="host=127.0.0.1 port=5432 user=wiki password=replace_me dbname=wiki sslmode=disable"
 REDIS_ADDR=127.0.0.1:6379
 REDIS_PASSWORD=
@@ -36,6 +41,8 @@ EMAIL_FROM="知屿 Wiki <sender@example.com>"
 - `PGSQL_PARAMS` 也接受 PostgreSQL 连接 URL。上例适用于本机数据库，远程连接请按服务商要求配置 TLS。启动时运行[建表脚本](backend/internal/library/schema.sql)，数据库账号需要对应的建表权限。
 - `USER_EMAIL` 是唯一的管理员和收件人。`EMAIL_USER` 与 `EMAIL_PASS` 只供 SMTP 认证，发件地址 `EMAIL_FROM` 默认取 `EMAIL_USER`。支持 587 STARTTLS 和 465 TLS。留空 `USER_EMAIL` 或未配置发信方式时，站点仅供阅读。
 - 设置 `REDIS_ADDR` 后，登录会话在 Redis 中保留 7 天，重启 Wiki 仍然有效，退出登录会立即撤销当前会话。启用登录时会在启动时检查 Redis 连接。留空 `REDIS_ADDR` 可使用内存会话，重启后需重新登录。
+- 正文、附件和封面共用多吉云。请先[配置多吉云上传和 URL 鉴权](deploy/README.md#配置多吉云上传和-url-鉴权)。`DOGECLOUD_ACCESS_KEY` 和 `DOGECLOUD_SECRET_KEY` 填多吉云 API 密钥，`DOGECLOUD_BUCKET` 填存储空间名称。
+- `DOGECLOUD_PUBLIC_URL` 填启用了全域 URL 鉴权的自定义 HTTPS 加速域名，如 `https://cdn.example.com`。末尾可带 `/`，不能包含其他路径、查询参数、片段或认证信息。`DOGECLOUD_CDN_AUTH_KEY` 填该域名的 URL 鉴权密钥。密钥只放在服务端。缺少任一项时，Wiki 停止上传和签发资源链接。
 - 验证码在发码进程中保留 5 分钟，60 秒内只发一次，最多尝试 5 次。发码后若重启服务，请重新获取验证码。仅本地调试时可以用 `AUTH_LOG_CODE=true` 把验证码输出到后端终端，开启后不会发邮件。线上请关闭此项并在 HTTPS 下设 `COOKIE_SECURE=true`。
 - Task 自动加载根目录 `.env`，进程已有的环境变量优先。更改配置后需重启服务。
 
@@ -54,7 +61,7 @@ task dev
 点击任意页面顶栏的调色板，即可切换经典蓝、活力橙、可爱粉、微信绿和日间／夜间模式。主题在同一浏览器的各个标签页间同步，刷新后保留。手册目录旁的小圆环显示当前文档的阅读进度。
 
 1. 登录后在「全部手册」的导航横线下方新建分类和手册。选中分类可修改简介、封面和名称，只有空分类可以删除。
-2. 新建手册时填写路径，例如 `vue-guide` 会生成 `/book/vue-guide`。支持小写字母、数字和短横线。新手册默认私密，开启「公开手册」并保存后访客才能阅读。手册和分类的封面留空时统一显示默认海景图，也可以填写图片网址或上传 JPG、PNG、GIF 图片（最大 5 MiB、2000 万像素）。点击「保存」后上传的原图随手册或分类写入 PostgreSQL，私密手册上传的封面仅管理员可读。示例插图使用 File Hub 公开链接。
+2. 新建手册时填写路径，例如 `vue-guide` 会生成 `/book/vue-guide`。支持小写字母、数字和短横线。新手册默认私密，开启「公开手册」并保存后访客才能阅读。手册和分类的封面留空时统一显示默认海景图，也可以填写图片网址或上传 JPG、PNG、静态 WebP、GIF 图片（处理后最大 5 MiB、2000 万像素）。选图时只在本地预览，点击「保存」后上传到多吉云，数据库仅保存站内地址。示例插图使用 File Hub 公开链接。
 3. 进入手册，点击顶栏的铅笔进入编辑模式。用目录旁的加号新建顶层文档，点击标题即可改名，按回车进入正文。[md-editor](https://github.com/dingshaohuax/md-editor) 提供可视化编辑，点「源码」切换到 Markdown 并查找替换，点眼睛回到只读。手机上用「菜单」打开目录，用顶栏的「…」保存、切换源码、导入文档或导出当前篇的 Markdown。
 4. 拖动目录条目到另一篇的上、下边缘可排序，拖到中间可变成子文档。移动父文档时会带上整棵子树。也可聚焦条目，用上下方向键排序，左右方向键调整层级。
 5. 在编辑模式点击章节旁的「⋮」→「隐藏文档」，本文和全部下级文档都会从只读目录中消失。用旧链接打开会提示「这篇文档暂不可见」。选择「取消隐藏」可恢复显示，单独隐藏过的下级文档仍会隐藏。移动文档后按新的上级判断可见性。
@@ -63,7 +70,19 @@ task dev
 
 在可视化编辑器里，打开段落旁的六点菜单，选择「插入 → 附件」。可以粘贴链接，也可以点「上传」选择本地文件。通过这个入口插入的图片、音频和视频同样显示为附件卡片。点铅笔可以改显示名，读者可以直接下载。
 
-仅管理员在可视化编辑时能看到上传入口，单文件最大 50 MiB。浏览器使用 md-editor Playground 的公开上传标识，直接向 `https://editor.dingshaohua.com/api/documents/assets` 上传文件。文件存入 File Hub，Wiki 只保存 Markdown 中的公开链接。**拿到链接的人都能访问附件**，隐藏或删除文档也不会撤销链接。请勿上传私密文件。
+上传本地图片时，浏览器会先把静态 JPG、PNG 转成 WebP，正文和附件还支持转换 BMP、AVIF。照片按 82% 质量编码，PNG 和 BMP 按 90% 编码，文字截图还会尝试最高质量编码并选取较小的结果。大图等比缩小，小图保持尺寸，保留透明背景。GIF、动图、SVG 和已有的 WebP 保留原文件。已上传的图片和直接粘贴的链接不受影响。
+
+仅管理员可上传文件。正文图片和附件处理后单文件最大 10 MB（10,000,000 字节）。在 HTTPS 或 localhost 下，浏览器先计算原文件的 SHA-256，取前 16 字节编码成 22 位 Base64URL 指纹。后端[按指纹前缀查询多吉云](https://docs.dogecloud.com/oss/api-file-list)，找到后复用存储对象，跳过转码和再次上传。复用为封面时，后端会读取已存文件并检查图片格式和尺寸。浏览器没有 Web Crypto 时，后端按实际收到的文件内容查重。
+
+首次上传时，后端在写入前再次查重，再通过[多吉云简单上传接口](https://docs.dogecloud.com/oss/api-upload-put)保存新文件。上传 `download.jpeg` 后的路径类似 `wiki/assets/ungWv48Bz-pBQUDeXa4iIw_20261215-173025_download.webp`。指纹后是首次上传的北京时间和文件名，转码后的图片改用 `.webp` 扩展名。再次插入的附件卡片使用本次选择的文件名。CDN 地址仍包含首次上传时的文件名，请避免在文件名中写入隐私信息。
+
+正文中的站内地址保留云端文件名，例如 `/api/assets/doc-21/ungWv48Bz-pBQUDeXa4iIw_20261215-173025_download.webp`。其中 `doc-21` 用于检查文档权限，云端仍统一存放在 `wiki/assets/` 下。空格、中文和特殊字符按 URL 规则转义。封面地址另带独立的引用标识，便于同一张图在多本手册中分别控制访问权限。
+
+Wiki 在每次请求时检查访问权限，通过后返回 302，浏览器直接从多吉云 CDN 获取文件。分类封面公开，手册封面跟随手册可见性。访客访问正文资源时，手册、文档及其全部上级文档都要公开，正文中还要保留该引用。管理员可以预览未保存的上传。
+
+手册转私密、文档隐藏或移除引用后，Wiki 会停止为访客签发对应链接。已发出的 CDN 地址在 **60 秒** 有效期内仍可被持有者使用，已下载的内容无法撤回。同一文件再次上传到其他文档或封面时会得到独立的站内地址，公开引用仍可访问。手填外链由外部网站控制。旧的直链不迁移。
+
+导出的 Markdown 保留原文的站内相对地址，离站使用时需要补上 Wiki 域名。直接复制 Markdown 到另一篇文档会沿用原文档的权限。要让资源跟随新文档的权限，请在新文档里重新选择同一文件，查重命中后会复用云端文件。
 
 停笔一秒自动保存，连续输入时每 15 秒保存一次。也可以按 ⌘/Ctrl + S 立即保存。切换章节、返回只读或通过站内导航离开阅读器时会先保存，失败时留在当前页并保留输入。遇到多窗口编辑冲突，请先导出当前 Markdown 并保留标题，再重新加载服务器版本。
 
@@ -105,7 +124,7 @@ task start
 
 `task build` 先检查 TypeScript 并构建前端，再把资源嵌入 `dist/wiki`。运行时需要可执行文件、环境变量、PostgreSQL 和已配置的 Redis。用 `task start` 可加载本地配置，直接运行二进制时请由部署环境注入变量。Go 默认监听本机，容器内可用 `HTTP_HOST=0.0.0.0`。远程访问时由反向代理提供 HTTPS，转发原始 Host 和全部请求路径。
 
-要跑真实接口检查，向当前进程提供独立的 `TEST_PGSQL_PARAMS` 后运行 `go -C backend test -race ./...`。检查会创建临时 schema 并回滚事务，未配置时跳过。另设 `TEST_REDIS_ADDR`、`TEST_REDIS_PASSWORD`、`TEST_REDIS_DB` 可验证跨实例登录和退出。
+运行 `pnpm --dir frontend test` 验证附件查重、转码和取消。要跑真实接口检查，向当前进程提供独立的 `TEST_PGSQL_PARAMS` 后运行 `go -C backend test -race ./...`。检查会创建临时 schema 并回滚事务，未配置时跳过。多吉云请求使用模拟响应，不写入真实存储。另设 `TEST_REDIS_ADDR`、`TEST_REDIS_PASSWORD`、`TEST_REDIS_DB` 可验证跨实例登录和退出。
 
 <details>
 <summary>项目初始需求</summary>

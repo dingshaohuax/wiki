@@ -1,0 +1,376 @@
+package dogecloud
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/md5"
+	"crypto/sha1"
+	"encoding/base64"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"mime"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+type transport func(*http.Request) (*http.Response, error)
+
+func (send transport) RoundTrip(req *http.Request) (*http.Response, error) { return send(req) }
+
+func reply(body string) (*http.Response, error) {
+	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+}
+
+func testClient(t *testing.T) *Client {
+	t.Helper()
+	t.Setenv("DOGECLOUD_ACCESS_KEY", "access")
+	t.Setenv("DOGECLOUD_SECRET_KEY", "secret")
+	t.Setenv("DOGECLOUD_BUCKET", "wiki")
+	t.Setenv("DOGECLOUD_CDN_AUTH_KEY", "test-auth-key")
+	t.Setenv("DOGECLOUD_PUBLIC_URL", "https://cdn.example.com/")
+	client := FromEnv()
+	if client == nil {
+		t.Fatal("未启用上传")
+	}
+	return client
+}
+
+func TestRejectUnsignedCDN(t *testing.T) {
+	testClient(t)
+	for _, invalid := range []string{
+		"https://name:password@cdn.example.com/", "https://oss.dogecdn.com",
+		"https://bucket.oss.dogecdn.com", "https://sub.bucket.OSS.DOGECDN.COM.:443/",
+	} {
+		t.Setenv("DOGECLOUD_PUBLIC_URL", invalid)
+		if FromEnv() != nil {
+			t.Fatalf("不应接受地址 %s", invalid)
+		}
+	}
+	t.Setenv("DOGECLOUD_PUBLIC_URL", "https://cdn.example.com/")
+	t.Setenv("DOGECLOUD_CDN_AUTH_KEY", " ")
+	if FromEnv() != nil {
+		t.Fatal("缺少 CDN 密钥时不应提供公开链接")
+	}
+}
+
+const (
+	hash = "CxvD6kcUTEk7olCdAWjWhA" // SHA-256("\x00test\xff") 的前 16 字节
+	file = "\x00test\xff"
+	miss = `{"code":200,"data":{"files":[]}}`
+)
+
+func TestObjectKey(t *testing.T) {
+	now := time.Date(2026, 12, 15, 16, 5, 6, 0, time.UTC)
+	for _, filename := range []string{"download.jpeg", "源码.tar.gz", "README"} {
+		if key := objectKey(hash, now, filename); key != "wiki/assets/"+hash+"_20261216-000506_"+filename {
+			t.Errorf("文件路径未保留指纹、北京时间与原名：%q", key)
+		}
+	}
+}
+
+func TestUpload(t *testing.T) {
+	client := testClient(t)
+	const name = "示例 + #1 (100%).PNG"
+	const prefix = "wiki/assets/" + hash + "_"
+	var key string
+	client.http.Transport = transport(func(req *http.Request) (*http.Response, error) {
+		query := req.URL.Query()
+		mac := hmac.New(sha1.New, []byte("secret"))
+		io.WriteString(mac, req.URL.RequestURI()+"\n")
+		if req.Header.Get("Authorization") != "TOKEN access:"+hex.EncodeToString(mac.Sum(nil)) ||
+			req.URL.Scheme != "https" || req.URL.Host != "api.dogecloud.com" || query.Get("bucket") != "wiki" {
+			t.Fatalf("签名或地址有误 %s %s", req.Method, req.URL)
+		}
+		if req.Method == "GET" {
+			if req.URL.Path != "/oss/file/list.json" || query.Get("prefix") != prefix || query.Get("limit") != "1" {
+				t.Fatalf("未按指纹查询单个对象 %s", req.URL)
+			}
+			if key != "" {
+				return reply(fmt.Sprintf(`{"code":200,"data":{"files":[{"key":%q,"fsize":6,"mimeType":"image/png","status":0}]}}`, key))
+			}
+			return reply(miss)
+		}
+		if key != "" {
+			t.Fatal("重复上传")
+		}
+		key = query.Get("key")
+		if req.Method != "PUT" || req.URL.Path != "/oss/upload/put.json" ||
+			!strings.HasPrefix(key, prefix) || !strings.HasSuffix(key, "_"+name) {
+			t.Fatalf("上传地址有误 %s %s", req.Method, req.URL)
+		}
+		disposition, params, err := mime.ParseMediaType(req.Header.Get("Content-Disposition"))
+		data, readErr := io.ReadAll(req.Body)
+		if err != nil || disposition != "inline" || params["filename"] != name || req.Header.Get("Content-Type") != "image/png" ||
+			readErr != nil || string(data) != file || req.ContentLength != int64(len(file)) {
+			t.Fatal("上传文件或元数据有误")
+		}
+		return reply(fmt.Sprintf(`{"code":200,"data":{"bucket":"wiki","key":%q}}`, key))
+	})
+	first, err := client.Upload(t.Context(), name, "image/png", "", []byte(file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Reused || !ValidObjectName(first.Name) || first.Name != strings.TrimPrefix(key, directory) {
+		t.Fatalf("应保留完整的存储文件名 %q", first.Name)
+	}
+	start := time.Now().Unix()
+	link, err := client.SignedURL(first.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := url.Parse(link)
+	if err != nil || u.Scheme != "https" || u.Host != "cdn.example.com" || u.Path != "/"+key ||
+		u.Fragment != "" || !strings.HasSuffix(u.EscapedPath(), "_%E7%A4%BA%E4%BE%8B%20%2B%20%231%20%28100%25%29.PNG") {
+		t.Fatalf("附件地址有误 %q, %v", link, err)
+	}
+	checkSigned(t, u, start)
+	if next, err := client.SignedURL(first.Name); err != nil || next == link {
+		t.Fatal("同一文件再次签名应更换随机串")
+	}
+	again, err := client.Upload(t.Context(), "renamed.png", "image/png", "", []byte(file))
+	first.Reused = true
+	if err != nil || again != first {
+		t.Fatalf("改名后未复用原文件：%+v, %v", again, err)
+	}
+}
+
+func TestFindWithoutMimeType(t *testing.T) {
+	client := testClient(t)
+	for _, test := range []struct{ name, want string }{
+		{"download.webp", "image/webp"},
+		{"README", "application/octet-stream"},
+	} {
+		key := "wiki/assets/" + hash + "_20261215-191805_" + test.name
+		client.http.Transport = transport(func(req *http.Request) (*http.Response, error) {
+			if req.Method != "GET" || req.URL.Path != "/oss/file/list.json" {
+				t.Fatalf("不应额外请求文件或上传：%s %s", req.Method, req.URL.Path)
+			}
+			return reply(fmt.Sprintf(`{"code":200,"data":{"files":[{"key":%q,"fsize":5466,"class":0,"type":"file"}]}}`, key))
+		})
+		got, err := client.Find(t.Context(), hash)
+		want := Asset{Name: strings.TrimPrefix(key, directory), Size: 5466, ContentType: test.want, Reused: true}
+		if err != nil || got != want {
+			t.Errorf("列表未提供 mimeType 时应复用 %s，得到 %+v, %v", test.name, got, err)
+		}
+	}
+}
+
+func TestInvalidHash(t *testing.T) {
+	client := testClient(t)
+	client.http.Transport = transport(func(*http.Request) (*http.Response, error) {
+		t.Fatal("不应发送请求")
+		return nil, nil
+	})
+	for _, invalid := range []string{"", "a", "../" + hash[:19], hash[:21] + "B", hash + "=="} {
+		if _, err := client.Find(t.Context(), invalid); err == nil {
+			t.Fatalf("接受了无效指纹 %q", invalid)
+		}
+	}
+	if _, err := client.Upload(t.Context(), "a.webp", "image/webp", hash, []byte("fake")); err == nil {
+		t.Fatal("非 WebP 不能自行指定指纹")
+	}
+}
+
+func TestStorageErrors(t *testing.T) {
+	client := testClient(t)
+	for _, body := range []string{
+		`{"code":403,"msg":"secret"}`, "invalid", `{"code":200,"data":{}}`,
+		`{"code":200,"data":{"files":[{"key":"other","fsize":6,"mimeType":"image/png","status":0}]}}`,
+		`{"code":200,"data":{"files":[{"key":"wiki/assets/` + hash + `_20261216-000506_x","fsize":6,"mimeType":"image/png","status":1}]}}`,
+	} {
+		client.http.Transport = transport(func(req *http.Request) (*http.Response, error) {
+			if req.Method != "GET" {
+				t.Fatal("查询失败不得继续上传")
+			}
+			return reply(body)
+		})
+		got, err := client.Upload(t.Context(), "demo.txt", "text/plain", "", []byte(file))
+		if err == nil || got.Name != "" || strings.Contains(err.Error(), "secret") {
+			t.Fatalf("未妥善处理查询错误 %+v, %v", got, err)
+		}
+	}
+	for _, body := range []string{`{"code":403,"msg":"secret"}`, `{"code":200,"data":{"bucket":"wiki","key":"other"}}`, "invalid"} {
+		client.http.Transport = transport(func(req *http.Request) (*http.Response, error) {
+			if req.Method == "GET" {
+				return reply(miss)
+			}
+			return reply(body)
+		})
+		got, err := client.Upload(t.Context(), "demo.txt", "text/plain", "", []byte(file))
+		if err == nil || got.Name != "" || strings.Contains(err.Error(), "secret") {
+			t.Fatalf("未妥善处理上传错误 %+v, %v", got, err)
+		}
+	}
+}
+
+func TestConcurrentWebP(t *testing.T) {
+	client := testClient(t)
+	webp, err := base64.StdEncoding.DecodeString("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA")
+	if err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		var puts int
+		client.http.Transport = transport(func(req *http.Request) (*http.Response, error) {
+			if req.Method == "GET" {
+				return reply(miss)
+			}
+			puts++
+			time.Sleep(time.Second)
+			key := req.URL.Query().Get("key")
+			if !strings.HasPrefix(key, "wiki/assets/"+hash+"_") {
+				t.Errorf("未使用原图指纹：%s", key)
+			}
+			return reply(fmt.Sprintf(`{"code":200,"data":{"bucket":"wiki","key":%q}}`, key))
+		})
+		results := make(chan Asset, 2)
+		for _, name := range []string{"a.webp", "b.webp"} {
+			go func() {
+				got, err := client.Upload(t.Context(), name, "image/webp", hash, webp)
+				if err != nil {
+					t.Error(err)
+				}
+				results <- got
+			}()
+		}
+		a, b := <-results, <-results
+		if puts != 1 || a.Name == "" || !a.Reused || a != b {
+			t.Fatalf("并发未合并：%d PUT, %+v, %+v", puts, a, b)
+		}
+	})
+}
+
+func TestCancelFirstUpload(t *testing.T) {
+	client := testClient(t)
+	synctest.Test(t, func(t *testing.T) {
+		first, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		started := make(chan struct{})
+		client.http.Transport = transport(func(req *http.Request) (*http.Response, error) {
+			if req.Method == "GET" {
+				return reply(miss)
+			}
+			key := req.URL.Query().Get("key")
+			if strings.HasSuffix(key, "_first.txt") {
+				close(started)
+				<-req.Context().Done()
+				return nil, req.Context().Err()
+			}
+			return reply(fmt.Sprintf(`{"code":200,"data":{"bucket":"wiki","key":%q}}`, key))
+		})
+		go func() {
+			if _, err := client.Upload(first, "first.txt", "text/plain", "", []byte(file)); err == nil {
+				t.Error("首个请求应被取消")
+			}
+		}()
+		<-started
+		go func() {
+			got, err := client.Upload(t.Context(), "second.txt", "text/plain", "", []byte(file))
+			if err != nil || !ValidObjectName(got.Name) || !strings.HasSuffix(got.Name, "_second.txt") {
+				t.Errorf("等待者未独立完成上传：%+v, %v", got, err)
+			}
+		}()
+		synctest.Wait()
+		cancel()
+		synctest.Wait()
+	})
+}
+
+// https://docs.dogecloud.com/cdn/manual-auth-key.md
+func TestCDNSignature(t *testing.T) {
+	got := cdnSignature("/test/a.jpg", 1582638821, "HRtzwh43en96cih4ZBk67ePCU4esNPGx", "DogeCloudCDNTestDogeCloudCDNTest")
+	if got != "1582638821-HRtzwh43en96cih4ZBk67ePCU4esNPGx-0-4a98a6d76ca0acc83469b68612551aa3" {
+		t.Fatalf("签名与多吉云样例不一致：%q", got)
+	}
+}
+
+func checkSigned(t *testing.T, u *url.URL, start int64) {
+	t.Helper()
+	auth := u.Query().Get("auth_key")
+	fields := strings.Split(auth, "-")
+	if u.RawQuery != "auth_key="+auth || len(fields) != 4 || fields[2] != "0" ||
+		!regexp.MustCompile(`^[a-zA-Z0-9]{1,100}$`).MatchString(fields[1]) {
+		t.Fatalf("鉴权字段格式有误 %q", auth)
+	}
+	expires, err := strconv.ParseInt(fields[0], 10, 64)
+	if err != nil || expires < start+60 || expires > time.Now().Unix()+60 {
+		t.Fatalf("签名过期时间有误 %d", expires)
+	}
+	raw := u.EscapedPath() + "-" + strings.Join(fields[:3], "-") + "-test-auth-key"
+	if fmt.Sprintf("%x", md5.Sum([]byte(raw))) != fields[3] {
+		t.Fatal("应使用实际发出的编码路径签名")
+	}
+}
+
+func TestValidObjectName(t *testing.T) {
+	client := testClient(t)
+	client.http.Transport = transport(func(req *http.Request) (*http.Response, error) {
+		t.Fatal("无效文件名不得发出请求")
+		return nil, nil
+	})
+	const prefix = "VcZND81vnV98goCThX4_3w_20261216-000506_"
+	good := prefix + "示例+ #1_(100%).webp"
+	if !ValidObjectName(good) {
+		t.Fatal("指纹或文件名可包含下划线及 URL 特殊字符")
+	}
+	for _, bad := range []string{
+		"", "bad+", good + "\n", "wiki/assets/" + prefix + "x",
+		prefix, prefix + ".", prefix + "..", prefix + "../x", prefix + "\\x",
+		prefix + "a\rb", prefix + "\x00", prefix + "\xff", prefix + strings.Repeat("a", 256),
+		hash + "_20269999-000506_a", strings.Repeat("A", 21) + "B_20261216-000506_x",
+	} {
+		if link, err := client.SignedURL(bad); ValidObjectName(bad) || err == nil || link != "" {
+			t.Fatalf("接受了无效文件名: %q", bad)
+		}
+		if data, err := client.ReadCover(t.Context(), bad); err == nil || len(data) != 0 {
+			t.Fatal("不应读取无效文件名")
+		}
+	}
+}
+
+func TestReadSignedCover(t *testing.T) {
+	client := testClient(t)
+	const name = "封面 #1 +（%？）.webp"
+	key := objectKey(hash, time.Now(), name)
+	storedName := strings.TrimPrefix(key, directory)
+	start := time.Now().Unix()
+	client.http.Transport = transport(func(req *http.Request) (*http.Response, error) {
+		if req.Method != http.MethodGet || req.URL.Host != "cdn.example.com" || req.URL.Path != "/"+key ||
+			req.Header.Get("Cookie") != "" || req.Header.Get("Authorization") != "" {
+			t.Fatalf("封面读取请求有误 %s %s", req.Method, req.URL)
+		}
+		checkSigned(t, req.URL, start)
+		return reply(file)
+	})
+	got, err := client.ReadCover(t.Context(), storedName)
+	if err != nil || string(got) != file {
+		t.Fatalf("封面读取失败 %v %v", got, err)
+	}
+	for _, status := range []int{302, 403, 404, 500, 200} {
+		var count int
+		client.http.Transport = transport(func(req *http.Request) (*http.Response, error) {
+			count++
+			if count != 1 || req.URL.Host != "cdn.example.com" || req.URL.Query().Get("auth_key") == "" {
+				t.Fatal("不应跟随跳转或回退到公开地址")
+			}
+			body := "secret"
+			if status == 200 {
+				body = strings.Repeat("x", (5<<20)+1)
+			}
+			return &http.Response{
+				StatusCode: status, Header: http.Header{"Location": {"https://other.example.com/secret"}},
+				Body: io.NopCloser(strings.NewReader(body)), ContentLength: -1,
+			}, nil
+		})
+		if data, err := client.ReadCover(t.Context(), storedName); err == nil || data != nil || strings.Contains(err.Error(), "secret") {
+			t.Fatalf("异常响应未被拒绝：%d %v", status, err)
+		}
+	}
+}

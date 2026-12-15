@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/dingshaohuax/wiki/backend/internal/dogecloud"
+	_ "golang.org/x/image/webp"
 	"gorm.io/gorm"
 )
 
@@ -22,15 +24,10 @@ func Init(db *gorm.DB) error {
 	return db.Exec(schema).Error
 }
 
-type CoverFields struct {
-	Cover      string `json:"cover" maxLength:"2048"`
-	CoverImage []byte `json:"coverImage,omitempty"`
-}
-
 type CategoryDraft struct {
 	Name        string `json:"name" maxLength:"80"`
 	Description string `json:"description" maxLength:"500"`
-	CoverFields
+	Cover       string `json:"cover" maxLength:"2048"`
 }
 
 type Category struct {
@@ -44,10 +41,10 @@ type BookDraft struct {
 	CategoryID  int64  `json:"categoryId" minimum:"1"`
 	Title       string `json:"title" maxLength:"120"`
 	Description string `json:"description" maxLength:"500"`
-	CoverFields
-	Path     string `json:"path" maxLength:"80" pattern:"^[a-z0-9]+(-[a-z0-9]+)*$"`
-	Visible  bool   `json:"visible"`
-	Position int32  `json:"position"`
+	Cover       string `json:"cover" maxLength:"2048"`
+	Path        string `json:"path" maxLength:"80" pattern:"^[a-z0-9]+(-[a-z0-9]+)*$"`
+	Visible     bool   `json:"visible"`
+	Position    int32  `json:"position"`
 }
 
 type Book struct {
@@ -83,12 +80,12 @@ type Document struct {
 func (Document) TableName() string { return "wiki_documents" }
 
 func validateCoverImage(data []byte) error {
-	if len(data) > 5<<20 {
+	if len(data) > dogecloud.MaxCoverSize {
 		return huma.Error413RequestEntityTooLarge("封面图片不能超过 5 MiB")
 	}
 	config, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
-		return huma.Error422UnprocessableEntity("请选择有效的 JPG、PNG 或 GIF 图片")
+		return huma.Error422UnprocessableEntity("请选择有效的 JPG、PNG、GIF 或静态 WebP 图片")
 	}
 	if int64(config.Width)*int64(config.Height) > 20_000_000 {
 		return huma.Error422UnprocessableEntity("封面图片不能超过 2000 万像素")
@@ -99,7 +96,7 @@ func validateCoverImage(data []byte) error {
 	return nil
 }
 
-func validCover(cover string) bool {
+func validExternalURL(cover string) bool {
 	if cover == "" {
 		return true
 	}

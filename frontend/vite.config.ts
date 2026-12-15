@@ -33,6 +33,8 @@ export default defineConfig(({ mode }) => {
         return html.replace('<!--reader-skeleton-->', skeleton)
       },
     }],
+    // 保留按需加载的 WebP 编码器与 WASM 文件之间的相对路径。
+    optimizeDeps: { exclude: ['@jsquash/webp'] },
     server: {
       host: 'localhost',
       port: Number(env.UI_PORT || 5174),

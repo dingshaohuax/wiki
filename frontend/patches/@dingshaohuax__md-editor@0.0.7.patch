@@ -1,0 +1,28 @@
+diff --git a/dist/index.d.ts b/dist/index.d.ts
+index 03171762640c7398262dbf9a6066fe71d127125b..4eb68062029830497b5cc0562271272b1cbd8999 100644
+--- a/dist/index.d.ts
++++ b/dist/index.d.ts
+@@ -11,7 +11,7 @@ type EditorOutlineItem = {
+   title: string;
+   level: number;
+ };
+-type FileUploadHandler = (file: File, signal: AbortSignal) => Promise<string>;
++type FileUploadHandler = (file: File, signal: AbortSignal) => Promise<string | { url: string; file: Pick<File, 'name' | 'size' | 'type'> }>;
+ type EditorScrollMode = "editor" | "page";
+ /** Returns the scroll target for a mounted editor. */
+ export declare function getEditorScrollTarget(editor: Editor$1): HTMLElement | Window | null;
+diff --git a/dist/index.js b/dist/index.js
+index fb3e5dd9fcbf6554fa564f45da9880cd36dbd850..906be9788625f062340a31f10526b1b27ff2638a 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -3822,7 +3822,9 @@ function useFileUpload(editor, editable, onUpload) {
+ 					const error = getMediaFileError(fileKind, file);
+ 					if (error) throw new Error(error);
+ 				}
+-				const src = (fileKind === "image" ? readImageUrl : readMediaUrl)(await onUpload(file, signal), baseUrl);
++				const uploaded = await onUpload(file, signal);
++				if (typeof uploaded !== "string") file = uploaded.file;
++				const src = (fileKind === "image" ? readImageUrl : readMediaUrl)(typeof uploaded === "string" ? uploaded : uploaded.url, baseUrl);
+ 				if (!src) throw new Error(`上传服务未返回有效的${label}地址。`);
+ 				return {
+ 					src,
