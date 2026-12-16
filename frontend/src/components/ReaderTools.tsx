@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  LuCheck, LuCodeXml, LuDownload, LuEllipsis, LuEye, LuImages, LuImagePlus, LuLink2, LuList, LuPencil, LuSave, LuUpload,
+  LuCheck, LuCodeXml, LuEllipsis, LuEye, LuImages, LuImagePlus, LuLink2, LuList, LuPencil, LuSave, LuUpload,
 } from 'react-icons/lu'
 import type { Article } from '../api/wiki'
 import type { SaveState } from '../pages/useDocument'
+import DownloadButton, { type ExportOptions } from './DownloadButton'
 import SaveStatus from './SaveStatus'
 import './article-link.css'
 
@@ -15,7 +16,7 @@ type OutlineProps = {
   onToggleOutline: () => void
 }
 
-type Props = OutlineProps & {
+type Props = OutlineProps & ExportOptions & {
   admin: boolean
   mode: Mode
   article?: Article
@@ -81,28 +82,14 @@ function ArticleLink({ id, disabled }: { id: number; disabled?: boolean }) {
   </>
 }
 
-function download(article: Article) {
-  const link = document.createElement('a')
-  link.href = URL.createObjectURL(new Blob([article.content], { type: 'text/markdown;charset=utf-8' }))
-  link.download = (article.title.trim() || '未命名文档') + '.md'
-  link.click()
-  setTimeout(() => URL.revokeObjectURL(link.href), 1000)
-}
-
-function DownloadButton({ article, collapsed }: { article?: Article; collapsed?: boolean }) {
-  return <button aria-label="导出" title="导出 Markdown" disabled={!article} onClick={() => article && download(article)}>
-    <LuDownload />{collapsed && '导出'}
-  </button>
-}
-
-export function StandaloneTools({ article, ...outline }: OutlineProps & { article: Article }) {
+export function StandaloneTools({ article, restricted, ...outline }: OutlineProps & { article: Article; restricted: boolean }) {
   return <Toolbar showOutline {...outline}>
     <ArticleLink key={`link-${article.id}`} id={article.id} />
-    <DownloadButton article={article} />
+    <DownloadButton article={article} restricted={restricted} />
   </Toolbar>
 }
 
-export default function ReaderTools({ admin, mode, article, canShare = true, disabled, status, error, onMode, onSave, onImport,
+export default function ReaderTools({ admin, mode, article, book, chapters, restricted, canShare = true, disabled, status, error, onMode, onSave, onImport,
   referenceImages, onReferenceImages, onConvertImages, outlineOpen, onToggleOutline, feedback }: Props) {
   const [compact, setCompact] = useState(false)
   useEffect(() => {
@@ -118,6 +105,8 @@ export default function ReaderTools({ admin, mode, article, canShare = true, dis
   const change = editing ? '只读' : '编辑'
   const switcher = source ? '可视化' : '源码'
   const collapsed = compact && editing
+  const download = <DownloadButton article={article} book={book} chapters={chapters} restricted={restricted}
+    disabled={disabled} collapsed={collapsed} />
   const saveDisabled = status?.state === 'saving' || (status?.state === 'error' && status.needsRefresh)
   const imageActions = <div className="reader-image-actions">
     <span>跨文档粘贴图片</span>
@@ -154,7 +143,7 @@ export default function ReaderTools({ admin, mode, article, canShare = true, dis
       <SaveStatus key={article?.id} status={status} error={error} feedback={feedback} />}
     {!collapsed && editActions}
     {article && canShare && <ArticleLink key={`link-${article.id}`} id={article.id} disabled={disabled} />}
-    {!collapsed && <DownloadButton article={article} />}
+    {!collapsed && download}
     {admin && <button aria-label={change} title={change} disabled={disabled} onClick={() => onMode(editing ? 'read' : 'write')}>
       {editing ? <LuEye /> : <LuPencil />}
     </button>}
@@ -162,7 +151,7 @@ export default function ReaderTools({ admin, mode, article, canShare = true, dis
       <button aria-label="更多操作" title="更多操作" popoverTarget="reader-more"><LuEllipsis /></button>
       <div id="reader-more" className="reader-menu" role="group" aria-label="更多操作" popover="auto"
         onClickCapture={e => { if ((e.target as Element).closest('button:enabled')) e.currentTarget.hidePopover() }}>
-        {editActions}<DownloadButton article={article} collapsed />{imageActions}
+        {editActions}{download}{imageActions}
       </div>
     </>}
   </Toolbar>

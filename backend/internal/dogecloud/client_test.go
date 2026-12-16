@@ -387,6 +387,35 @@ func TestValidObjectName(t *testing.T) {
 	}
 }
 
+func TestReadAssetLimit(t *testing.T) {
+	client := testClient(t)
+	const name = hash + "_20261216-000506_demo.bin"
+	data := strings.Repeat("x", MaxSize+1)
+	start := time.Now().Unix()
+	for _, test := range []struct {
+		length int64
+		bytes  int
+		ok     bool
+	}{
+		{MaxSize, MaxSize, true},
+		{MaxSize + 1, 1, false},
+		{-1, MaxSize + 1, false},
+		{-1, 0, false},
+	} {
+		client.http.Transport = transport(func(req *http.Request) (*http.Response, error) {
+			checkSigned(t, req.URL, start)
+			return &http.Response{
+				StatusCode: http.StatusOK, ContentLength: test.length,
+				Body: io.NopCloser(strings.NewReader(data[:test.bytes])),
+			}, nil
+		})
+		got, err := client.ReadAsset(t.Context(), name)
+		if (err == nil) != test.ok || (test.ok && len(got) != test.bytes) || (!test.ok && got != nil) {
+			t.Fatalf("附件大小限制异常：%+v，得到 %d 字节，错误 %v", test, len(got), err)
+		}
+	}
+}
+
 func TestReadSignedCover(t *testing.T) {
 	client := testClient(t)
 	const name = "封面 #1 +（%？）.webp"
@@ -424,5 +453,29 @@ func TestReadSignedCover(t *testing.T) {
 		if data, err := client.ReadCover(t.Context(), storedName); err == nil || data != nil || strings.Contains(err.Error(), "secret") {
 			t.Fatalf("异常响应未被拒绝：%d %v", status, err)
 		}
+	}
+}
+
+func TestFindExported(t *testing.T) {
+	client := testClient(t)
+	const name = hash + "_20261216-000506_image.webp"
+	webp := []byte("exported webp bytes")
+	client.http.Transport = transport(func(req *http.Request) (*http.Response, error) {
+		if req.Method != "GET" {
+			t.Fatalf("预查不能写入云端")
+		}
+		if req.URL.Host == "cdn.example.com" && req.URL.Path == "/wiki/assets/"+name {
+			return reply(string(webp))
+		}
+		if req.URL.Query().Get("prefix") == directory+hash+"_" {
+			return reply(fmt.Sprintf(`{"code":200,"data":{"files":[{"key":%q,"fsize":%d,"mimeType":"image/webp"}]}}`, directory+name, len(webp)))
+		}
+		return reply(miss)
+	})
+	if got, err := client.FindExported(t.Context(), fingerprint(webp), hash); err != nil || !got.Reused || got.Name != name {
+		t.Fatalf("重导 WebP 应复用原对象，得到 %+v, %v", got, err)
+	}
+	if got, err := client.FindExported(t.Context(), fingerprint([]byte("edited")), hash); err != nil || got.Name != "" {
+		t.Fatalf("内容已变更时不能信任 ZIP 中的原图指纹，得到 %+v, %v", got, err)
 	}
 }

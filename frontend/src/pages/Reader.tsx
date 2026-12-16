@@ -72,6 +72,7 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
   const [referenceImages, setReferenceImages] = useState(false)
   const [dialogError, setDialogError] = useState('')
   const [operation, setOperation] = useState<Operation>()
+  const [missingLinks, setMissingLinks] = useState<string[]>([])
   const [moves, setMoves] = useState<Move[]>([])
   const queue = useRef<Move[]>([])
   const importInput = useRef<HTMLInputElement>(null)
@@ -426,13 +427,18 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
       let first: Article
       if (file) {
         const { readDocuments } = await import('../components/importDocuments')
-        const imported = await readDocuments(file)
-        const result = await request<{ documents: DocumentSummary[] }>('/api/documents/import', 'POST', {
-          bookId: book.id, parentId, documents: imported,
+        const imported = await readDocuments(file, message => setOperation({ state: 'saving', message }))
+        setOperation({ state: 'saving', message: '正在保存文档…' })
+        const result = await request<{ documents: DocumentSummary[]; firstContent?: string }>('/api/documents/import', 'POST', {
+          bookId: book.id, parentId, documents: imported.documents, resolveLinks: imported.resolveLinks || undefined,
         })
         setPage(prev => prev && { book, documents: [...prev.documents, ...result.documents] })
-        first = { ...result.documents[0], content: imported[0].content }
-        setOperation({ state: 'feedback', message: `已导入 ${result.documents.length} 篇文档` })
+        first = { ...result.documents[0], content: result.firstContent ?? imported.documents[0].content }
+        const assets = imported.assetCount ? `、${imported.assetCount} 个附件` : ''
+        setMissingLinks(imported.missing)
+        const hidden = result.documents.filter(doc => !doc.visible).length
+        const notice = hidden ? `，其中 ${hidden} 篇受限文档已隐藏` : ''
+        setOperation({ state: 'feedback', message: `已导入 ${result.documents.length} 篇文档${assets}${notice}` })
       } else {
         first = await request<Article>('/api/documents', 'POST', { title: untitled, content: '', bookId: book.id, parentId })
         setPage(prev => prev && { book, documents: [...prev.documents, first] })
@@ -621,7 +627,8 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
   </main>
 
   return <main className="reader-shell" data-panel={panel} data-source={source || undefined}>
-    <ReaderTools admin={admin} mode={mode} article={article}
+    <ReaderTools admin={admin} mode={mode} article={article} book={book} chapters={editing ? documents : undefined}
+      restricted={permissionOf(book) !== 'public' || pathToChapter.some(d => permissionOf(d) !== 'public')}
       canShare={book.visible && pathToChapter.every(d => d.visible)} disabled={locked || moving || showSkeleton} status={toolbarStatus}
       referenceImages={referenceImages} onReferenceImages={value => { setReferenceImages(value); focusEditor() }}
       onConvertImages={() => finishInput(convertImages)}
@@ -729,6 +736,11 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
     {(article || showSkeleton) && !source && <ReaderOutline items={article && !previewBody ? outline : undefined}
       activeId={anchor} mobileOpen={panel === 'outline'} jump={loading || showSkeleton ? undefined : jump} />}
     {imageConfirmation && <ImageCopyDialog {...imageConfirmation} />}
+    {missingLinks.length > 0 && <EditorDialog form className="chapter-dialog" title="已导入，部分文件缺失"
+      confirmLabel="知道了" onConfirm={() => setMissingLinks([])} onDismiss={() => setMissingLinks([])}>
+      <p>ZIP 中找不到以下 {missingLinks.length} 个引用的文件，已保留原链接。</p>
+      <ul className="import-missing">{missingLinks.map(link => <li key={link}>{link}</li>)}</ul>
+    </EditorDialog>}
     {dialog === 'reload' ? <EditorDialog form className="chapter-dialog" title="重新加载服务器版本"
       confirmLabel="重新加载" onConfirm={reload} onDismiss={() => setDialog(undefined)}>
       <p>重新加载将丢弃本地未保存的修改。确定继续吗？</p>

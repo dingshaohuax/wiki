@@ -1,11 +1,15 @@
 import { convertibleImageType, prepareImage, webpName } from './uploadImage.ts'
 
 export const coverTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
-type Target = number | 'book-cover' | 'category-cover'
+type Target = number | 'import' | 'book-cover' | 'category-cover'
 type Asset = { url: string; size: number; contentType: string }
 
+function isCover(target: Target) {
+  return target === 'book-cover' || target === 'category-cover'
+}
+
 function checkSize(target: Target, size: number) {
-  if (typeof target === 'number') {
+  if (!isCover(target)) {
     if (size > 10_000_000) throw new Error('上传文件不能超过 10 MB。')
   } else if (size > 5 * 1024 * 1024) throw new Error('封面图片不能超过 5 MiB')
 }
@@ -54,15 +58,16 @@ async function lookupAsset(url: string, signal: AbortSignal): Promise<Asset | nu
   return data
 }
 
-async function resolveAsset(target: Target, source: File, hash: string, signal: AbortSignal): Promise<Asset> {
-  const path = typeof target === 'number' ? `/api/documents/${target}/assets` : `/api/assets/${target}`
-  const existing = hash && await lookupAsset(`${path}?hash=${hash}`, signal)
+async function resolveAsset(target: Target, source: File, hash: string, signal: AbortSignal, originalHash?: string): Promise<Asset> {
+  const path = isCover(target) ? `/api/assets/${target}` : `/api/documents/${target}/assets`
+  const hint = target === 'import' && originalHash && originalHash !== hash ? '&originalHash=' + encodeURIComponent(originalHash) : ''
+  const existing = hash && await lookupAsset(`${path}?hash=${hash}${hint}`, signal)
   if (existing) return existing
   const file = await prepareImage(source, signal)
   signal.throwIfAborted()
   checkSize(target, file.size)
   // 转码时已限制为最多 800 万像素，保留原图的封面仍需单独检查。
-  if (typeof target !== 'number' && file === source) await checkCoverPixels(file)
+  if (isCover(target) && file === source) await checkCoverPixels(file)
   signal.throwIfAborted()
   const params = new URLSearchParams({ filename: file.name })
   if (hash && file !== source) params.set('sourceHash', hash)
@@ -104,8 +109,8 @@ function sharedAsset(target: number, file: File, hash: string, signal: AbortSign
 
 // 只接受当前用途的单段资源名。仅为校验解码文件名，保存时保留服务端的原始转义。
 function validAssetURL(target: Target, url: string) {
-  const cover = typeof target !== 'number'
-  const prefix = `/api/assets/${cover ? target : 'doc-' + target}/`
+  const cover = isCover(target)
+  const prefix = `/api/assets/${typeof target === 'number' ? 'doc-' + target : target}/`
   if (typeof url !== 'string' || !url.startsWith(prefix)) return false
   const match = /^(?:([\w-]+)\.)?[\w-]{22}_\d{8}-\d{6}_([\w.~%-]+)$/.exec(url.slice(prefix.length))
   if (!match || Boolean(match[1]) !== cover) return false
@@ -117,10 +122,10 @@ function validAssetURL(target: Target, url: string) {
   }
 }
 
-export async function uploadFile(target: Target, file: File, signal: AbortSignal) {
+export async function uploadFile(target: Target, file: File, signal: AbortSignal, originalHash?: string) {
   signal.throwIfAborted()
   if (!file.size) throw new Error('请选择非空文件。')
-  if (typeof target !== 'number' && !coverTypes.includes(file.type)) {
+  if (isCover(target) && !coverTypes.includes(file.type)) {
     throw new Error('请选择 JPG、PNG、WebP 或 GIF 图片')
   }
   const convertible = convertibleImageType(file)
@@ -129,7 +134,7 @@ export async function uploadFile(target: Target, file: File, signal: AbortSignal
   signal.throwIfAborted()
   const { url, size, contentType: type } = await (hash && typeof target === 'number'
     ? sharedAsset(target, file, hash, signal)
-    : resolveAsset(target, file, hash, signal))
+    : resolveAsset(target, file, hash, signal, originalHash))
   signal.throwIfAborted()
   checkSize(target, size)
   if (!validAssetURL(target, url)) throw new Error('文件服务未返回有效的站内地址，请重试。')

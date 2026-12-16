@@ -92,8 +92,9 @@ type copyResult struct {
 
 func registerAssets(api, admin huma.API, db *gorm.DB, storage *dogecloud.Client) {
 	type lookupAsset struct {
-		Target string `path:"target"`
-		Hash   string `query:"hash" required:"true" maxLength:"22"`
+		Target       string `path:"target"`
+		Hash         string `query:"hash" required:"true" maxLength:"22"`
+		OriginalHash string `query:"originalHash" maxLength:"22"`
 	}
 	type uploadAsset struct {
 		Target      string `path:"target"`
@@ -146,6 +147,10 @@ func registerAssets(api, admin huma.API, db *gorm.DB, storage *dogecloud.Client)
 				}
 				return target, nil
 			}
+			// ZIP 导入先上传、后统一创建文档。import 地址不能读取，写入时才绑定各篇的 ID。
+			if target == "import" {
+				return target, nil
+			}
 			id, err := strconv.ParseInt(target, 10, 64)
 			if err != nil || id < 1 {
 				return "", huma.Error422UnprocessableEntity("文档编号无效")
@@ -158,7 +163,12 @@ func registerAssets(api, admin huma.API, db *gorm.DB, storage *dogecloud.Client)
 			if err != nil {
 				return nil, err
 			}
-			asset, err := storage.Find(ctx, in.Hash)
+			var asset dogecloud.Asset
+			if scope == "import" && in.OriginalHash != "" {
+				asset, err = storage.FindExported(ctx, in.Hash, in.OriginalHash)
+			} else {
+				asset, err = storage.Find(ctx, in.Hash)
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -199,21 +209,28 @@ func registerAssets(api, admin huma.API, db *gorm.DB, storage *dogecloud.Client)
 		Scope string `path:"scope"`
 		Ref   string `path:"ref"`
 	}
+	authorizedName := func(ctx context.Context, in *readAsset) (string, error) {
+		name, valid := objectName(in.Scope, in.Ref)
+		if !valid {
+			return "", huma.Error404NotFound("资源不存在")
+		}
+		if err := authorizeAsset(db.WithContext(ctx), in.Scope, in.Ref, auth.IsAdmin(ctx)); err != nil {
+			return "", err
+		}
+		if storage == nil {
+			return "", assetUnavailable()
+		}
+		return name, nil
+	}
 	type redirect struct {
 		Location       string `header:"Location"`
 		CacheControl   string `header:"Cache-Control"`
 		ReferrerPolicy string `header:"Referrer-Policy"`
 	}
 	huma.Get(api, assetPrefix+"{scope}/{ref}", func(ctx context.Context, in *readAsset) (*redirect, error) {
-		name, valid := objectName(in.Scope, in.Ref)
-		if !valid {
-			return nil, huma.Error404NotFound("资源不存在")
-		}
-		if err := authorizeAsset(db.WithContext(ctx), in.Scope, in.Ref, auth.IsAdmin(ctx)); err != nil {
+		name, err := authorizedName(ctx, in)
+		if err != nil {
 			return nil, err
-		}
-		if storage == nil {
-			return nil, assetUnavailable()
 		}
 		location, err := storage.SignedURL(name)
 		if err != nil {
@@ -221,6 +238,29 @@ func registerAssets(api, admin huma.API, db *gorm.DB, storage *dogecloud.Client)
 		}
 		return &redirect{Location: location, CacheControl: "private, no-store", ReferrerPolicy: "no-referrer"}, nil
 	}, func(op *huma.Operation) { op.DefaultStatus = http.StatusFound })
+
+	// 浏览器打包 ZIP 时需要同源的原始字节。禁止浏览器以内联页面执行附件。
+	type download struct {
+		ContentType        string `header:"Content-Type"`
+		ContentDisposition string `header:"Content-Disposition"`
+		ContentTypeOptions string `header:"X-Content-Type-Options"`
+		CacheControl       string `header:"Cache-Control"`
+		Body               []byte `contentType:"application/octet-stream"`
+	}
+	huma.Get(api, assetPrefix+"{scope}/{ref}/download", func(ctx context.Context, in *readAsset) (*download, error) {
+		name, err := authorizedName(ctx, in)
+		if err != nil {
+			return nil, err
+		}
+		data, err := storage.ReadAsset(ctx, name)
+		if err != nil {
+			return nil, err
+		}
+		return &download{
+			ContentType: "application/octet-stream", ContentDisposition: "attachment",
+			ContentTypeOptions: "nosniff", CacheControl: "private, no-store", Body: data,
+		}, nil
+	})
 }
 
 func assetDocumentID(scope string) (int64, bool) {

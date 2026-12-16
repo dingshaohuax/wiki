@@ -74,6 +74,13 @@ func checkAssetScopes(t *testing.T, store assetStore, cookie *http.Cookie,
 			store[strings.TrimPrefix(u.Path, "/")] != data || !strings.Contains(headers.Get("Cache-Control"), "no-store") {
 			t.Fatalf("附件未跳转到签名地址：%v", headers)
 		}
+		res := request("GET", link+"/download", "", session, 200)
+		headers = res.Header()
+		if res.Body.String() != data || headers.Get("Content-Type") != "application/octet-stream" ||
+			headers.Get("Content-Disposition") != "attachment" || headers.Get("X-Content-Type-Options") != "nosniff" ||
+			!strings.Contains(headers.Get("Cache-Control"), "no-store") || headers.Get("Location") != "" {
+			t.Fatalf("导出附件应返回原始文件并禁用内联预览和缓存：%v", headers)
+		}
 	}
 	type copiedImage struct {
 		Source               string `json:"source"`
@@ -135,6 +142,7 @@ func checkAssetScopes(t *testing.T, store assetStore, cookie *http.Cookie,
 	}
 	redirect(first, cookie, "{}")
 	request("GET", first, "", nil, 404)
+	request("GET", first+"/download", "", nil, 404)
 	request("PUT", "documents/1", `{"title":"文档","content":"[配置](`+first+` \"attachment\")","version":2}`, cookie, 200)
 	redirect(first, nil, "{}")
 	request("GET", strings.TrimSuffix(first, ".json"), "", nil, 404)
@@ -214,6 +222,7 @@ func checkAssetScopes(t *testing.T, store assetStore, cookie *http.Cookie,
 	checkVisibility(doc, "ancestorHidden", "")
 	checkCopies(3, []string{doc, deleted}, copiedImage{doc, third, false, ""}, copiedImage{deleted, third, true, "deleted"})
 	request("GET", doc, "", nil, 404)
+	request("GET", doc+"/download", "", nil, 404)
 	redirect(doc, cookie, image)
 	redirect(other, nil, image)
 	request("PUT", "documents/2/visibility", `{"visible":true}`, cookie, 200)
@@ -243,6 +252,7 @@ func checkAssetScopes(t *testing.T, store assetStore, cookie *http.Cookie,
 	redirect(doc, nil, image)
 	request("PUT", "documents/4", `{"title":"孙文档","content":"","version":2}`, cookie, 200)
 	request("GET", doc, "", nil, 404)
+	request("GET", doc+"/download", "", nil, 404)
 	// 上级仍引用子文档的旧地址。隐藏上级与子文档正文找不到原地址可以同时成立。
 	request("PUT", "documents/2", `{"title":"父文档","content":"![](`+doc+`)","version":2}`, cookie, 200)
 	request("PUT", "documents/2/visibility", `{"visible":false}`, cookie, 200)

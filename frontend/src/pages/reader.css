@@ -262,7 +262,7 @@ html:not([data-reader-booting]) #root:has(~ #initial-article) .reader-shell {
 .reader-chapter .reader-menu button:not(.danger) { color: inherit; }
 .reader-chapter .reader-menu button { min-height: 0; padding: .375rem .75rem; gap: 8px; border-radius: 4px; white-space: nowrap; }
 .reader-chapter .reader-menu svg { font-size: 15px; }
-.reader-shell .chapter-dialog {
+.reader-shell .chapter-dialog, .chapter-dialog.export-dialog {
   --vizel-primary: var(--accent);
   width: min(26rem, calc(100% - 2rem));
   max-height: calc(100dvh - 2rem);
@@ -283,6 +283,20 @@ html:not([data-reader-booting]) #root:has(~ #initial-article) .reader-shell {
 .chapter-dialog .chapter-hint { color: var(--muted); }
 .chapter-dialog p + p { margin-top: 4px; }
 .chapter-dialog [role=alert] { color: var(--playground-danger-text); }
+.import-missing {
+  max-height: 45dvh; overflow: auto; padding-left: 1.25rem;
+  font-size: 14px; color: var(--muted); line-height: 1.65;
+}
+.export-dialog[open] { display: grid; gap: 4px; }
+.export-dialog .md-editor-dialog-header { margin-bottom: 4px; justify-content: space-between; }
+.export-dialog p { padding: 10px; }
+.export-option {
+  display: flex; gap: 12px; align-items: center; padding: 12px 10px;
+  text-align: left; font-size: 15px; font-weight: 500; line-height: 1.5; border-radius: 8px;
+}
+.export-option svg { flex: none; font-size: 20px; color: var(--accent); }
+.export-option small { display: block; color: var(--muted); font-weight: 400; font-size: 13px; }
+.export-option:hover, .export-option:focus-visible { background: var(--playground-hover, #edf4ff); }
 .chapter-preview {
   display: flex; align-items: baseline; gap: 8px; padding: 6px 10px;
   background: var(--playground-hover, #f4f7f7); color: var(--muted); font-size: 13px; border-radius: 6px;

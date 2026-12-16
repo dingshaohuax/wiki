@@ -26,12 +26,14 @@ type DocumentList struct {
 }
 
 type ImportDocuments struct {
-	BookID    int64         `json:"bookId" minimum:"1"`
-	ParentID  *int64        `json:"parentId,omitempty" nullable:"true" minimum:"1"`
-	Documents []ImportEntry `json:"documents" nullable:"false" minItems:"1" maxItems:"1000"`
+	ResolveLinks bool          `json:"resolveLinks,omitempty"`
+	BookID       int64         `json:"bookId" minimum:"1"`
+	ParentID     *int64        `json:"parentId,omitempty" nullable:"true" minimum:"1"`
+	Documents    []ImportEntry `json:"documents" nullable:"false" minItems:"1" maxItems:"1000"`
 }
 
 type ImportEntry struct {
+	Hidden      bool   `json:"hidden,omitempty"`
 	ParentIndex *int   `json:"parentIndex" minimum:"0"`
 	Title       string `json:"title" maxLength:"180"`
 	Content     string `json:"content" maxLength:"2000000"`
@@ -184,16 +186,38 @@ func validateDocument(title, content string) error {
 	return nil
 }
 
-func appendDocuments(db *gorm.DB, bookID int64, parentID *int64, entries []ImportEntry) ([]DocumentSummary, error) {
+// 原文不允许空字符。ZIP 导入用两个空字符包围批内序号，普通文本和代码示例不会被误替换。
+var importID = regexp.MustCompile("\x00[0-9]{1,3}\x00")
+
+func appendDocuments(db *gorm.DB, batch ImportDocuments) ([]DocumentSummary, error) {
+	bookID, parentID, entries := batch.BookID, batch.ParentID, batch.Documents
+	// 序列不保证连续。锁手册前预取整批 ID，先解析附件归属和章节互链，再渲染 HTML。
+	var ids []int64
+	if err := db.Raw("SELECT nextval(pg_get_serial_sequence('wiki_documents', 'id')) FROM generate_series(1, ?)", len(entries)).Scan(&ids).Error; err != nil {
+		return nil, err
+	}
 	total := 0
 	for i, entry := range entries {
 		if entry.ParentIndex != nil && (*entry.ParentIndex < 0 || *entry.ParentIndex >= i) {
 			return nil, huma.Error422UnprocessableEntity("父文档必须排在子文档之前")
 		}
-		entries[i].Title = strings.TrimSpace(entry.Title)
-		if err := validateDocument(entries[i].Title, entry.Content); err != nil {
+		entry.Title = strings.TrimSpace(entry.Title)
+		if batch.ResolveLinks && strings.ContainsRune(entry.Content, 0) {
+			entry.Content = importID.ReplaceAllStringFunc(entry.Content, func(marker string) string {
+				idx, _ := strconv.Atoi(marker[1 : len(marker)-1])
+				if idx >= len(ids) {
+					return marker // 保留无效标记，交给 validateDocument 拒绝整批写入。
+				}
+				return strconv.FormatInt(ids[idx], 10)
+			})
+			if utf8.RuneCountInString(entry.Content) > 2_000_000 {
+				return nil, huma.Error413RequestEntityTooLarge("文档正文不能超过 200 万字")
+			}
+		}
+		if err := validateDocument(entry.Title, entry.Content); err != nil {
 			return nil, err
 		}
+		entries[i] = entry
 		total += len(entry.Title) + len(entry.Content)
 	}
 	if total > 20<<20 {
@@ -225,14 +249,9 @@ func appendDocuments(db *gorm.DB, bookID int64, parentID *int64, entries []Impor
 			return err
 		}
 
-		// 先预取整批 ID，再一次性写入带父子引用的文档。不能假设序列连续。
-		var ids []int64
-		if err := tx.Raw("SELECT nextval(pg_get_serial_sequence('wiki_documents', 'id')) FROM generate_series(1, ?)", len(entries)).Scan(&ids).Error; err != nil {
-			return err
-		}
 		positions := make(map[int]int32)
 		for i, entry := range entries {
-			s := DocumentSummary{ID: ids[i], BookID: bookID, Title: entry.Title, Access: Access{Visible: true}, Version: 1}
+			s := DocumentSummary{ID: ids[i], BookID: bookID, Title: entry.Title, Access: Access{Visible: !entry.Hidden}, Version: 1}
 			if p := entry.ParentIndex; p != nil {
 				positions[*p]++
 				s.ParentID, s.Position = &ids[*p], positions[*p]

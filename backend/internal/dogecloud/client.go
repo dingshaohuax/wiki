@@ -243,6 +243,28 @@ func (c *Client) Find(ctx context.Context, hash string) (Asset, error) {
 	return found, nil
 }
 
+func fingerprint(data []byte) string {
+	sum := sha256.Sum256(data)
+	return base64.RawURLEncoding.EncodeToString(sum[:16])
+}
+
+// FindExported 核对转码前后两个指纹。ZIP 中的原图指纹只能用于定位候选对象。
+func (c *Client) FindExported(ctx context.Context, hash, originalHash string) (Asset, error) {
+	found, err := c.Find(ctx, hash)
+	if err != nil || found.Name != "" || originalHash == hash || !validHash(originalHash) {
+		return found, err
+	}
+	candidate, err := c.Find(ctx, originalHash)
+	if err != nil || candidate.Name == "" || candidate.ContentType != "image/webp" {
+		return Asset{}, err
+	}
+	data, err := c.ReadAsset(ctx, candidate.Name)
+	if err != nil || fingerprint(data) != hash {
+		return Asset{}, err
+	}
+	return candidate, nil
+}
+
 func (c *Client) Upload(ctx context.Context, filename, contentType, sourceHash string, data []byte) (Asset, error) {
 	if !validFilename(filename) || len(data) == 0 {
 		return Asset{}, huma.Error422UnprocessableEntity("文件名或内容无效")
@@ -256,8 +278,7 @@ func (c *Client) Upload(ctx context.Context, filename, contentType, sourceHash s
 	}
 	// 仅浏览器转码的 WebP 需要管理员客户端提供原图指纹，其余文件按实际上传内容计算。
 	if sourceHash == "" {
-		sum := sha256.Sum256(data)
-		sourceHash = base64.RawURLEncoding.EncodeToString(sum[:16])
+		sourceHash = fingerprint(data)
 	} else if mediaType != "image/webp" || http.DetectContentType(data) != "image/webp" {
 		return Asset{}, huma.Error422UnprocessableEntity("只有转码后的 WebP 图片可以指定原图指纹")
 	}
@@ -332,8 +353,18 @@ func (c *Client) SignedURL(name string) (string, error) {
 	return u.String(), nil
 }
 
-// ReadCover 仅用于校验复用的封面，通过临时 URL 获取文件，不转发浏览器 Cookie。
+// ReadCover 用于校验复用的封面。
 func (c *Client) ReadCover(ctx context.Context, name string) ([]byte, error) {
+	return c.read(ctx, name, MaxCoverSize, "封面图片不能超过 5 MiB")
+}
+
+// ReadAsset 仅在 Wiki 已核对阅读权限后用于导出附件。
+func (c *Client) ReadAsset(ctx context.Context, name string) ([]byte, error) {
+	return c.read(ctx, name, MaxSize, "附件不能超过 10 MB")
+}
+
+// 只从已签名的 CDN 地址读取，不转发浏览器 Cookie。无 Content-Length 时同样限制读取量。
+func (c *Client) read(ctx context.Context, name string, limit int64, sizeError string) ([]byte, error) {
 	link, err := c.SignedURL(name)
 	if err != nil {
 		return nil, err
@@ -353,15 +384,15 @@ func (c *Client) ReadCover(ctx context.Context, name string) ([]byte, error) {
 	if res.StatusCode != http.StatusOK {
 		return nil, huma.Error502BadGateway("附件读取失败")
 	}
-	if res.ContentLength > MaxCoverSize {
-		return nil, huma.Error413RequestEntityTooLarge("封面图片不能超过 5 MiB")
+	if res.ContentLength > limit {
+		return nil, huma.Error413RequestEntityTooLarge(sizeError)
 	}
-	data, err := io.ReadAll(io.LimitReader(res.Body, MaxCoverSize+1))
+	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
 	if err != nil || len(data) == 0 {
 		return nil, huma.Error502BadGateway("附件数据无效")
 	}
-	if len(data) > MaxCoverSize {
-		return nil, huma.Error413RequestEntityTooLarge("封面图片不能超过 5 MiB")
+	if int64(len(data)) > limit {
+		return nil, huma.Error413RequestEntityTooLarge(sizeError)
 	}
 	return data, nil
 }

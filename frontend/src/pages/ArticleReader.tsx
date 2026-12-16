@@ -83,7 +83,7 @@ export default function ArticleReader({ id, appearance, session }: Props) {
   if (!article) return <ReaderSkeleton standalone />
 
   return <main className="reader-shell reader-standalone" data-panel={panel}>
-    <StandaloneTools article={article} outlineOpen={panel === 'outline'} onToggleOutline={toggleOutline} />
+    <StandaloneTools article={article} restricted={!view.public} outlineOpen={panel === 'outline'} onToggleOutline={toggleOutline} />
     <nav className="reader-mobile" aria-label="移动端导航">
       <MobileOutline open={panel === 'outline'} onToggle={toggleOutline} heading={outline?.find(h => h.id === anchor)?.title} />
     </nav>

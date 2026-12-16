@@ -302,7 +302,9 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) {
 	allowDocument := func(op *huma.Operation) { op.MaxBodyBytes = 8 << 20 }
 	huma.Post(admin, "/api/documents", func(ctx context.Context, in *body[NewDocument]) (*body[Document], error) {
 		d := in.Body
-		docs, err := appendDocuments(db.WithContext(ctx), d.BookID, d.ParentID, []ImportEntry{{Title: d.Title, Content: d.Content}})
+		docs, err := appendDocuments(db.WithContext(ctx), ImportDocuments{
+			BookID: d.BookID, ParentID: d.ParentID, Documents: []ImportEntry{{Title: d.Title, Content: d.Content}},
+		})
 		if err != nil {
 			return nil, httpError(err)
 		}
@@ -329,10 +331,19 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) {
 		}
 		return &body[Document]{doc}, httpError(result.Error)
 	}, allowDocument)
-	huma.Post(admin, "/api/documents/import", func(ctx context.Context, in *body[ImportDocuments]) (*body[DocumentList], error) {
+	type importResult struct {
+		Documents    []DocumentSummary `json:"documents"`
+		FirstContent string            `json:"firstContent,omitempty"`
+	}
+	huma.Post(admin, "/api/documents/import", func(ctx context.Context, in *body[ImportDocuments]) (*body[importResult], error) {
 		d := in.Body
-		docs, err := appendDocuments(db.WithContext(ctx), d.BookID, d.ParentID, d.Documents)
-		return &body[DocumentList]{DocumentList{docs}}, httpError(err)
+		first := d.Documents[0].Content
+		docs, err := appendDocuments(db.WithContext(ctx), d)
+		out := importResult{Documents: docs}
+		if first != d.Documents[0].Content {
+			out.FirstContent = d.Documents[0].Content
+		}
+		return &body[importResult]{out}, httpError(err)
 	}, created, func(op *huma.Operation) { op.MaxBodyBytes = 32 << 20 })
 	huma.Put(admin, "/api/documents/{id}/move", func(ctx context.Context, in *update[MoveDocument]) (*body[DocumentList], error) {
 		docs, err := moveDocument(db.WithContext(ctx), in.ID, in.Body)

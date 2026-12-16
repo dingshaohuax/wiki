@@ -306,6 +306,7 @@ func TestWiki(t *testing.T) {
 		http.DefaultTransport = store
 		handler = newHandler(tx, admin)
 		checkAssetScopes(t, store, cookie, request)
+		checkImportAssets(t, cookie, request, checkHTML)
 	}()
 	request("DELETE", "categories/1", "", cookie, 409)
 	request("POST", "auth/logout", "", cookie, 204)
