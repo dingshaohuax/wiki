@@ -1,6 +1,7 @@
 version: '3'
 
-dotenv: ['.env']
+vars:
+  GO_BUILD: go -C backend build -trimpath -tags production -ldflags="-s -w" -o
 
 tasks:
   install:
@@ -14,23 +15,50 @@ tasks:
 
   api:
     dir: backend
+    dotenv: ['../.env']
     cmds:
       - go run ./cmd
 
   ui:
     deps: [install]
     dir: frontend
+    dotenv: ['../.env']
     cmds:
       - pnpm dev
 
-  build:
-    desc: 打包为单个可执行文件
+  web:
+    internal: true
     deps: [install]
     cmds:
       - pnpm --dir frontend build
-      - go -C backend build -trimpath -tags production -ldflags="-s -w" -o ../dist/wiki{{exeExt}} ./cmd
+
+  build:
+    desc: 打包本机可执行文件
+    deps: [web]
+    cmds:
+      - '{{.GO_BUILD}} ../dist/wiki{{exeExt}} ./cmd'
+
+  linux:
+    desc: 打包 Linux 服务器程序 dist/wiki（默认 amd64）
+    deps: [web]
+    env:
+      CGO_ENABLED: '0'
+      GOOS: linux
+      GOARCH: '{{.GOARCH | default "amd64"}}'
+    cmds:
+      - '{{.GO_BUILD}} ../dist/wiki ./cmd'
+
+  package:
+    desc: 生成 Wiki 安装包 dist/wiki-linux-amd64.tar.gz
+    deps: [linux]
+    cmds:
+      - >-
+        {{if eq OS "windows"}}tar.exe{{else}}/usr/bin/tar{{end}} -czf dist/wiki-linux-{{.GOARCH | default "amd64"}}.tar.gz
+        dist/wiki .env.example deploy/README.md deploy/install-wiki.sh deploy/native/wiki.service
+        backend/internal/library/schema.sql deploy/wiki-role.sql
 
   start:
     desc: 运行已打包的 Wiki
+    dotenv: ['.env']
     cmds:
       - ./dist/wiki{{exeExt}}

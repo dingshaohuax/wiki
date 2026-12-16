@@ -1,4 +1,39 @@
-# 单机部署 Wiki 和 Artalk
+# Wiki 单机部署
+
+Wiki 的程序和配置放在同一个目录。服务器只需要 Linux、systemd、curl 和可访问的 PostgreSQL。Redis、邮件、评论和多吉云按需启用。
+
+| 用途 | 本地开发 | 生产环境 |
+| --- | --- | --- |
+| 配置 | 仓库根目录 `.env` | `/opt/wiki/.env` |
+| 运行 | `task dev` | `/opt/wiki/wiki`，由 `wiki.service` 管理 |
+| 配置生效 | 重新运行 `task dev` | `sudo systemctl restart wiki` |
+
+## 安装 Wiki
+
+已有数据库和评论服务时只需本节。全新的空服务器可参考下方的[全新建站](#全新建站)。安装脚本只处理 Wiki，不执行 SQL，不修改反向代理或评论服务。
+
+1. 在仓库根目录执行 `task package`，将 `dist/wiki-linux-amd64.tar.gz` 上传到服务器的 `/root/`。ARM64 服务器改用 `task package GOARCH=arm64` 和对应架构的文件。包里只带 [.env.example](../.env.example)，不包含任何实际配置。
+2. 在服务器以 root 执行以下命令。首次运行会生成仅 root 可读写的 `/opt/wiki/.env`，等待填写配置。已有该文件时会直接沿用它。
+
+```bash
+mkdir -p /root/wiki-release && cd /root/wiki-release
+tar -xzf /root/wiki-linux-amd64.tar.gz
+bash deploy/install-wiki.sh
+```
+
+3. 在 `/opt/wiki/.env` 中填写 `PGSQL_PARAMS`，使用已有数据库的业务账号。模板默认 `WIKI_AUTO_MIGRATE=false`，已有站点无需重新建表。按需配置邮件、Redis、`ARTALK_SERVER` 和[多吉云](#配置多吉云上传和-url-鉴权)。配置值直接填写，systemd 不展开文件中的变量引用。
+4. 再次执行 `bash deploy/install-wiki.sh` 安装并启动服务，检查 `systemctl status wiki --no-pager`。每次启动都会请求 `/api/library`。失败时用 `journalctl -u wiki -n 50 --no-pager` 查看原因。
+5. 将 Wiki 域名的反向代理指向 `HTTP_HOST` 和 `HTTP_PORT` 对应的地址，保留已有评论域名。代理与 Wiki 在同一网络命名空间时可用 `127.0.0.1:18081`，否则请使用代理能访问的宿主机内网地址，限制为可信代理访问。若站点处于维护状态，开放时还要替换 Wiki 站点的 `return 503` 并检查、重载代理。确认首页和 `/api/library` 均返回 200。
+
+日常修改配置只需编辑 `/opt/wiki/.env` 后执行 `systemctl restart wiki`。更新程序见[自动发布](#自动发布)。数据库、评论和附件需分别备份。
+
+## 自动发布
+
+首次安装并确认 Wiki 对外可用后，再将部署改动合入 `main`。此后每次推送到 `main`，或在 Actions 页面手动运行 [Build & Deploy Wiki](../.github/workflows/deploy.yml)，都会编译并上传单个 `dist/wiki`。[更新脚本](update-wiki.sh) 校验 SHA-256、替换程序并重启 Wiki。若启动失败或经本机 Nginx 访问首页和 `/api/library` 失败，脚本会尝试恢复上一版程序并将本次发布标记为失败。配置和数据库独立维护。
+
+原服务器沿用 Actions Variables 的 `SERVER_IP`、`SERVER_PORT`（默认 22）和 Secret `SERVER_SSH_KEY`。若更换服务器，需核对工作流中的 SSH 主机公钥、root 登录方式、CPU 架构以及更新脚本中的站点域名。
+
+## 全新建站
 
 以一台全新的 **Ubuntu Server 24.04 LTS** 为例。Wiki 内嵌网页，Artalk 提供评论、留言和点赞。两者分别由 systemd 管理。Nginx 在本机终止 HTTPS，PostgreSQL 使用独立的数据库角色和 schema。应用端口不对公网开放。
 
@@ -11,28 +46,22 @@
 
 [准备发布包](#准备发布包) → [准备服务器](#准备服务器) → [安装 Artalk](#安装-artalk) → [初始化数据库](#初始化数据库) → [创建管理员和设置评论权限](#创建管理员和设置评论权限) → [启动服务](#启动服务) → [配置域名和-https](#配置域名和-https) → [上线验收](#上线验收)
 
-[多吉云上传](#配置多吉云上传和-url-鉴权) · [升级与备份](#升级与备份) · [常见问题](#常见问题) · [已有 Compose 环境](compose.md)
+[多吉云上传](#配置多吉云上传和-url-鉴权) · [升级与备份](#升级与备份) · [常见问题](#常见问题)
 
 > **新站使用空库。** 以下步骤不搬运 `public` 旧表。新文档从 ID 1 开始，沿用旧评论库可能把同编号文档的评论串到新站。也请隔离旧 Redis 会话和多吉云存储。定时清理默认开启，空站可能误删旧站附件。已有站点请先看[升级与备份](#升级与备份)。
 
 ## 准备发布包
 
-已有对应架构的发布包时，直接用 `scp dist/zhiyu-linux-amd64.tar.gz deploy@your-server:~/zhiyu.tar.gz` 上传（ARM 服务器改用 `arm64` 包），然后跳到[准备服务器](#准备服务器)。
-
-**构建机**需要 Go 1.26+、Node.js 22.12+、pnpm 12、[Task](https://taskfile.dev/)。在服务器上用 `uname -m` 查询架构，`x86_64` 对应 `amd64`，`aarch64` 对应 `arm64`。在构建机的仓库根目录执行，按需修改架构和 SSH 地址。
+构建机需要 Go 1.26+、Node.js 22.12+、pnpm 12、[Task](https://taskfile.dev/)。在项目根目录执行以下命令。这里同时新建评论服务，所以额外从仓库单独打包评论服务和反向代理所需的模板。已有评论服务时只用前面的 [Wiki 安装步骤](#安装-wiki)。
 
 ```bash
-ARCH=amd64
-CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" task build
-file dist/wiki
-COPYFILE_DISABLE=1 tar -czf "dist/zhiyu-linux-$ARCH.tar.gz" \
-  dist/wiki backend/internal/library/schema.sql deploy/wiki-role.sql \
-  deploy/artalk/init.sql deploy/artalk/visibility.sql deploy/README.md \
-  deploy/native/*.service deploy/native/*.example
-scp "dist/zhiyu-linux-$ARCH.tar.gz" deploy@your-server:~/zhiyu.tar.gz
+task package
+tar -czf dist/site-extras.tar.gz deploy/artalk/init.sql deploy/artalk/visibility.sql deploy/native/artalk.service deploy/native/artalk.env.example deploy/native/nginx.conf.example
+scp dist/wiki-linux-amd64.tar.gz deploy@your-server:~/wiki.tar.gz
+scp dist/site-extras.tar.gz deploy@your-server:~/
 ```
 
-确认 `file` 输出为 Linux ELF 且架构正确。包里只有 Wiki、SQL、本指南和[部署模板](native/)，不包含本地 `.env`、演示数据或评论数据。Artalk 在服务器上单独下载。
+服务器 `uname -m` 为 `aarch64` 时，执行 `task package GOARCH=arm64` 并上传 `dist/wiki-linux-arm64.tar.gz`。只传上述两个包，保留本地 `.env` 在开发机上。
 
 ## 准备服务器
 
@@ -48,20 +77,19 @@ apt-get install -y ca-certificates curl openssl gettext-base postgresql postgres
 systemctl enable --now postgresql nginx
 runuser -u postgres -- pg_isready
 
-useradd --system --user-group --home-dir /nonexistent --shell /usr/sbin/nologin zhiyu-wiki
 useradd --system --user-group --home-dir /var/lib/zhiyu-artalk --shell /usr/sbin/nologin zhiyu-artalk
-install -d -m 0755 /opt/zhiyu /etc/zhiyu
+install -d -m 0755 /opt/wiki /opt/zhiyu /etc/zhiyu
 install -d -m 0750 -o zhiyu-artalk -g zhiyu-artalk /var/lib/zhiyu-artalk
 
-mkdir -p /root/zhiyu-release
-cd /root/zhiyu-release || exit 1
-tar -xzf /home/deploy/zhiyu.tar.gz
-install -m 0755 dist/wiki /opt/zhiyu/wiki
-install -m 0644 deploy/native/{wiki,artalk}.service /etc/systemd/system/
+mkdir -p /root/wiki-release
+cd /root/wiki-release || exit 1
+tar -xzf /home/deploy/wiki.tar.gz
+tar -xzf /home/deploy/site-extras.tar.gz
+install -m 0644 deploy/native/artalk.service /etc/systemd/system/artalk.service
 systemctl daemon-reload
 ```
 
-后续命令的相对路径均从 `/root/zhiyu-release` 开始。程序在 `/opt/zhiyu`，配置在 `/etc/zhiyu`，Artalk 运行数据在 `/var/lib/zhiyu-artalk`。两个服务分别使用自己的系统用户。
+后续命令的相对路径均从 `/root/wiki-release` 开始。Wiki 的程序和配置都在 `/opt/wiki/`。Artalk 的程序、配置和运行数据分别在 `/opt/zhiyu/artalk`、`/etc/zhiyu/` 和 `/var/lib/zhiyu-artalk`。两个服务分别使用自己的系统用户。
 
 ## 安装 Artalk
 
@@ -91,7 +119,7 @@ systemctl daemon-reload
 
 **Wiki 直接运行时默认会建表。** 只要已创建数据库、连接账号有创建 schema 和表的权限，且没有设置 `WIKI_AUTO_MIGRATE=false`，Wiki 就会执行内嵌的 [schema.sql](../backend/internal/library/schema.sql)。单独运行 Wiki 时可以采用这种方式。
 
-本方案让数据库管理员负责建表，服务日常只用受限账号。因此首次执行一次下列脚本，[wiki.env](native/wiki.env.example) 已设置 `WIKI_AUTO_MIGRATE=false`。不要把 `postgres` 管理员密码交给应用。
+本方案让数据库管理员负责建表，服务日常只用受限账号。因此首次执行一次下列脚本，[配置模板](../.env.example) 已设置 `WIKI_AUTO_MIGRATE=false`。不要把 `postgres` 管理员密码交给应用。
 
 ### 建库与配置
 
@@ -115,7 +143,7 @@ export WIKI_DB_PASSWORD ATK_DB_PASSWORD ATK_APP_KEY
   : "${WIKI_HOST:?}" "${COMMENTS_HOST:?}" "${WIKI_DB_PASSWORD:?}" "${ATK_DB_PASSWORD:?}" "${ATK_APP_KEY:?}"
   umask 077
   set -C
-  envsubst < deploy/native/wiki.env.example > /etc/zhiyu/wiki.env
+  sed -e "s/REPLACE_DB_PASSWORD/$WIKI_DB_PASSWORD/" -e "s|^ARTALK_SERVER=$|ARTALK_SERVER=https://$COMMENTS_HOST|" .env.example > /opt/wiki/.env
   envsubst < deploy/native/artalk.env.example > /etc/zhiyu/artalk.env
 )
 ```
@@ -134,7 +162,7 @@ unset WIKI_DB_PASSWORD ATK_DB_PASSWORD ATK_APP_KEY
 
 ### 邮件、会话与站点配置
 
-用编辑器打开 `/etc/zhiyu/wiki.env`，替换邮件示例值。不要把填好凭据的环境文件放进仓库。
+用编辑器打开 `/opt/wiki/.env`，填写邮件配置。不要把填好凭据的环境文件放进仓库。
 
 | 配置 | 填写方式 |
 | --- | --- |
@@ -186,15 +214,16 @@ SQL
 - 空站只有 `/guestbook`。公开文档对应 `/doc/{文档 ID}`。手册、文档和全部父文档必须公开且无密码。
 - 最后一行依次为 `t、f、f`。评论服务能查允许评论的路径，不能直接读取正文或管理员凭据。
 
-如需在 Wiki 内编辑和删除评论，将刚才的昵称、邮箱和密码分别写入 `/etc/zhiyu/wiki.env` 中的 `ARTALK_ADMIN_NAME`、`ARTALK_ADMIN_EMAIL` 和 `ARTALK_ADMIN_PASSWORD`。只使用 Artalk 后台管理时三项均留空。Wiki 服务器必须能访问评论域名并验证其 HTTPS 证书。
+如需在 Wiki 内编辑和删除评论，将刚才的昵称、邮箱和密码分别写入 `/opt/wiki/.env` 中的 `ARTALK_ADMIN_NAME`、`ARTALK_ADMIN_EMAIL` 和 `ARTALK_ADMIN_PASSWORD`。只使用 Artalk 后台管理时三项均留空。Wiki 服务器必须能访问评论域名并验证其 HTTPS 证书。
 
 ## 启动服务
 
 [Wiki 服务](native/wiki.service)和 [Artalk 服务](native/artalk.service)分开启动。首次启动只在本机验收，服务正常再配置外网入口。
 
 ```bash
+systemctl enable --now artalk.service
+bash deploy/install-wiki.sh
 systemd-analyze verify /etc/systemd/system/wiki.service /etc/systemd/system/artalk.service
-systemctl enable --now artalk.service wiki.service
 systemctl is-active artalk.service wiki.service
 curl -fsS http://127.0.0.1:23366/api/v2/version
 curl -fsS http://127.0.0.1:18081/api/library
@@ -205,7 +234,7 @@ curl -fsS http://127.0.0.1:18081/api/session
 
 ## 配置域名和 HTTPS
 
-以下按 Nginx 直接面向公网、两个域名共用一张证书编写。若已持有覆盖两个域名的证书，修改 [Nginx 模板](native/nginx.conf.example) 中的两个证书路径，跳到安装正式配置。若先前断开过 SSH，重新设置 `WIKI_HOST`、`COMMENTS_HOST`，并回到 `/root/zhiyu-release`。
+以下按 Nginx 直接面向公网、两个域名共用一张证书编写。若已持有覆盖两个域名的证书，修改 [Nginx 模板](native/nginx.conf.example) 中的两个证书路径，跳到安装正式配置。若先前断开过 SSH，重新设置 `WIKI_HOST`、`COMMENTS_HOST`，并回到 `/root/wiki-release`。
 
 **首次签发证书**时，先只为 [Certbot 的 webroot 验证](https://eff-certbot.readthedocs.io/en/stable/using.html#webroot) 开放 HTTP 路径。确认 80 端口可访问、域名没有其他重复的 Nginx 站点配置。
 
@@ -273,7 +302,7 @@ curl -sSG "https://$COMMENTS_HOST/api/v2/comments" \
 
 ## 升级与备份
 
-**现有 [GitHub Actions](../.github/workflows/deploy.yml) 和 [更新脚本](update-wiki.sh) 面向旧 Compose 站点。** 它们不会重启这里的 systemd 服务。新机采用以下手动发布方式，切换发布流程前不要把旧工作流的 SSH 目标改到新机。
+以下命令适用于上文的全新站点。使用已有数据库和评论服务时，请沿用各自的备份方式，并单独备份 `/opt/wiki/.env`。
 
 ### 备份
 
@@ -287,7 +316,7 @@ curl -sSG "https://$COMMENTS_HOST/api/v2/comments" \
   mkdir -p "$backup"
   runuser -u postgres -- pg_dump -Fc -d wiki > "$backup/wiki.dump"
   pg_restore --list "$backup/wiki.dump" > "$backup/contents.txt"
-  tar -C / -czf "$backup/files.tar.gz" etc/zhiyu var/lib/zhiyu-artalk \
+  tar -C / -czf "$backup/files.tar.gz" opt/wiki/.env etc/zhiyu var/lib/zhiyu-artalk \
     etc/systemd/system/wiki.service etc/systemd/system/artalk.service etc/nginx/conf.d/zhiyu.conf
   echo "$backup"
 )
@@ -311,14 +340,14 @@ SQL
 在构建机重新生成对应架构的 Wiki，上传为服务器上的 `/home/deploy/wiki.new`。先核对版本是否需要数据库变更。下方命令仅替换 Wiki 可执行文件，不覆盖配置和 Artalk 数据。
 
 ```bash
-cp -p /opt/zhiyu/wiki /opt/zhiyu/wiki.previous
-install -m 0755 /home/deploy/wiki.new /opt/zhiyu/wiki.next
-mv -f /opt/zhiyu/wiki.next /opt/zhiyu/wiki
+cp -p /opt/wiki/wiki /opt/wiki/wiki.previous
+install -m 0755 /home/deploy/wiki.new /opt/wiki/wiki.next
+mv -f /opt/wiki/wiki.next /opt/wiki/wiki
 systemctl restart wiki
 curl --retry 5 --retry-connrefused -fsS http://127.0.0.1:18081/api/library
 ```
 
-仅当表结构与旧版兼容且需要回滚时，执行 `cp -p /opt/zhiyu/wiki.previous /opt/zhiyu/wiki.next && mv -f /opt/zhiyu/wiki.next /opt/zhiyu/wiki && systemctl restart wiki`。程序回滚不撤销数据库变更。
+仅当表结构与旧版兼容且需要回滚时，执行 `cp -p /opt/wiki/wiki.previous /opt/wiki/wiki.next && mv -f /opt/wiki/wiki.next /opt/wiki/wiki && systemctl restart wiki`。程序回滚不撤销数据库变更。
 
 - **Artalk 升级**时先备份，核对前端依赖和服务端版本。保留原配置、密钥和工作目录。暂停对外评论入口，替换二进制并重启，检查表结构、重新应用 `visibility.sql` 并复测隐藏文档后再开放。
 - **修改配置**后执行 `systemctl restart wiki` 或 `systemctl restart artalk`。修改 `.service` 文件才需要先执行 `systemctl daemon-reload`。
@@ -354,7 +383,7 @@ ss -ltn | grep -E ':(80|443|18081|23366|5432|6379)\b'
 
 ### Wiki 服务端
 
-本地在项目根目录 `.env`，线上在 `/etc/zhiyu/wiki.env` 填写以下配置。本地和线上使用不同的 Wiki 数据库时，请分别使用独立的存储空间和加速域名。GitHub Actions 不同步本地环境文件。
+本地在项目根目录 `.env`，线上在 `/opt/wiki/.env` 填写以下配置。本地和线上使用不同的 Wiki 数据库时，请分别使用独立的存储空间和加速域名。GitHub Actions 不同步本地环境文件。
 
 ```dotenv
 DOGECLOUD_ACCESS_KEY=多吉云API的AccessKey

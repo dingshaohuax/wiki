@@ -42,14 +42,10 @@ jobs:
         with:
           version: '3.49.1'
 
-      - name: Build embedded Wiki for Linux
-        env:
-          CGO_ENABLED: '0'
-          GOOS: linux
-          GOARCH: amd64
-        run: task build
+      - name: Build Linux binary
+        run: task linux
 
-      - name: Deploy Wiki via SSH
+      - name: Update wiki.service via SSH
         env:
           SERVER_IP: ${{ vars.SERVER_IP }}
           SERVER_PORT: ${{ vars.SERVER_PORT || '22' }}
@@ -71,6 +67,8 @@ jobs:
           target="root@$SERVER_IP"
           incoming=".wiki-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           checksum=$(sha256sum dist/wiki | cut -d' ' -f1)
-          scp -C -P "$SERVER_PORT" "${opts[@]}" dist/wiki "$target:/opt/zhiyu/$incoming"
           ssh -p "$SERVER_PORT" "${opts[@]}" "$target" \
-            "cd /opt/zhiyu && bash -s -- '$incoming' '$checksum'" < deploy/update-wiki.sh
+            'test -x /opt/wiki/wiki && test -s /opt/wiki/.env || { echo "请先完成 Wiki 首次安装并填写 /opt/wiki/.env" >&2; exit 1; }'
+          scp -C -P "$SERVER_PORT" "${opts[@]}" dist/wiki "$target:/opt/wiki/$incoming"
+          ssh -p "$SERVER_PORT" "${opts[@]}" "$target" \
+            "bash -s -- '$incoming' '$checksum'" < deploy/update-wiki.sh

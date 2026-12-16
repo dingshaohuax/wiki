@@ -104,7 +104,7 @@ type reader struct {
 
 func withReader(ctx huma.Context, next func(huma.Context)) {
 	host, _, _ := net.SplitHostPort(ctx.RemoteAddr())
-	// 仅在由反向代理覆盖来源头、容器不对外开放时启用。
+	// 仅在反向代理覆盖来源头且应用端口不对外开放时启用。
 	if os.Getenv("WIKI_TRUST_PROXY") == "true" {
 		if ip := net.ParseIP(ctx.Header("X-Real-IP")); ip != nil {
 			host = ip.String()
