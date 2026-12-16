@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent } from 'react'
 import { Link, useBlocker, useLocation, useNavigate, useParams } from 'react-router'
 import Editor, { EditorDialog, scrollToAnchor, type EditorOutlineItem, type EditorTheme } from '@dingshaohuax/md-editor'
 import {
@@ -9,6 +9,8 @@ import { permissionOf, request, type Access, type Article, type Book, type Docum
 import { uploadFile } from '../api/upload'
 import DocumentDialog, { type DocumentAction } from '../components/DocumentDialog'
 import { BookPermissionButton, PermissionDialog, UnlockForm } from '../components/Permission'
+import ImageCopyDialog, { type ImageConfirmation } from '../components/ImageCopyDialog'
+import { enableImageCopy, existingRichImages, resolveImages, richImagePaste, type ImageEdit } from '../components/imageCopy'
 import Comments from '../components/Comments'
 import DocumentSidebar from '../components/DocumentSidebar'
 import { chapterPath, documentTree, findChapter, flatten, type Move } from './documentTree'
@@ -26,6 +28,7 @@ type Manual = { book: Book; documents: DocumentSummary[]; locked?: boolean }
 type PermissionAction = { type: 'permission'; node?: DocumentNode }
 type Operation = { state: 'saving' | 'error' | 'feedback'; message: string } | { state: 'saved'; savedAt: number }
 type RichEditor = Parameters<typeof scrollToAnchor>[0]
+type RichSnapshot = { raw: string; rendered: string }
 
 function getArticle(id: number, editing: boolean) {
   return request<Article>(`/api/documents/${id}${editing ? '' : '?readonly=true'}`)
@@ -66,6 +69,8 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
   })
   const [busy, setBusy] = useState(false)
   const [dialog, setDialog] = useState<DocumentAction | PermissionAction | 'reload'>()
+  const [imageConfirmation, setImageConfirmation] = useState<ImageConfirmation>()
+  const [referenceImages, setReferenceImages] = useState(false)
   const [dialogError, setDialogError] = useState('')
   const [operation, setOperation] = useState<Operation>()
   const [moves, setMoves] = useState<Move[]>([])
@@ -82,7 +87,7 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
   const title = useRef<HTMLTextAreaElement>(null)
   const voteButton = useRef<HTMLButtonElement>(null)
   const instance = useRef<RichEditor | null>(null)
-  const original = useRef({ raw: '', rendered: '' })
+  const original = useRef<RichSnapshot & { converted?: RichSnapshot }>({ raw: '', rendered: '' })
   const sourceInput = useRef<SourceEditorHandle>(null)
   const [sourceLoaded, setSourceLoaded] = useState(false)
   const [revision, setRevision] = useState(0)
@@ -137,6 +142,7 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
 
   function show(doc?: Article, waitForEditor = false) {
     open(doc)
+    setReferenceImages(false)
     setPreviewBody(undefined)
     setRevision(n => n + 1)
     setSourceLoaded(source)
@@ -565,9 +571,75 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
   function recordRich(editor: RichEditor) {
     if (mode !== 'write' || editor !== instance.current || editor.isDestroyed || !editor.isEditable || editor.view.composing) return
     const markdown = editor.getMarkdown()
-    const { raw, rendered } = original.current
+    // 撤销和重做整篇转换时也保留编辑器无法往返渲染的原始 Markdown。
+    const { converted } = original.current
+    const { raw, rendered } = converted?.rendered === markdown ? converted : original.current
     const newline = raw.match(/\r\n?|\n/)?.[0] ?? '\n'
     update({ content: markdown === rendered ? raw : markdown.replace(/\r\n?|\n/g, newline) })
+  }
+
+  function focusEditor() {
+    requestAnimationFrame(() => {
+      if (source) sourceInput.current?.focus()
+      else if (instance.current && !instance.current.isDestroyed) instance.current.view.focus()
+    })
+  }
+
+  async function copyImages(id: number, edit: ImageEdit, convert: boolean) {
+    function finish(urls?: ReadonlyMap<string, string>, message?: string) {
+      setImageConfirmation(undefined)
+      setBusy(false)
+      if (urls && !edit.apply(urls)) {
+        setOperation({ state: 'error', message: '正文已变化，请重新操作。' })
+      } else if (message) setOperation({ state: 'feedback', message })
+      focusEditor()
+    }
+    if (!convert && referenceImages) return finish(new Map())
+    setBusy(true)
+    setOperation(undefined)
+    let result: Awaited<ReturnType<typeof resolveImages>>
+    const timer = window.setTimeout(() => setOperation({ state: 'feedback', message: '正在核对图片来源…' }), 500)
+    try {
+      result = await resolveImages(id, edit.sources, documents)
+    } catch {
+      return convert ? finish(undefined, '暂时无法核实图片来源，请稍后重试。')
+        : finish(new Map(), '暂时无法核实图片来源，已保留原引用。')
+    } finally {
+      window.clearTimeout(timer)
+    }
+    setOperation(undefined)
+    const { replacements, requiresConfirmation, ...details } = result
+    if (convert && !replacements.size) return finish(undefined, details.notice || '没有可转换的图片。')
+    if (convert || requiresConfirmation) {
+      setImageConfirmation({
+        count: replacements.size, ...details, convert,
+        finish: choice => finish(choice === 'copy' ? replacements : choice === 'reference' ? new Map() : undefined),
+      })
+    } else finish(replacements, details.notice)
+  }
+
+  function pasteImages(event: ClipboardEvent) {
+    if (!article || !editing || locked || composing.current) return
+    const editor = instance.current
+    const edit = source ? sourceInput.current?.imageEdit(article.id, event.nativeEvent)
+      : editor?.isEditable && editor.view.dom.contains(event.target as Node)
+        ? richImagePaste(editor, article.id, event.clipboardData) : undefined
+    if (!edit?.sources.length) return
+    event.preventDefault()
+    event.stopPropagation()
+    void copyImages(article.id, edit, false)
+  }
+
+  function convertImages() {
+    if (!article || !editing || locked) return
+    const editor = instance.current
+    const edit = source ? sourceInput.current?.imageEdit(article.id)
+      : editor && existingRichImages(editor, article, raw => {
+        original.current.converted = { raw, rendered: editor.getMarkdown() }
+        update({ content: raw })
+      })
+    if (!edit?.sources.length) return setOperation({ state: 'feedback', message: '本文没有引用其他文档的图片。' })
+    void copyImages(article.id, edit, true)
   }
 
   function jump(id: string | null) {
@@ -592,6 +664,8 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
 
   return <main className="reader-shell" data-panel={panel} data-source={source || undefined}>
     <ReaderTools admin={admin} mode={mode} article={article} disabled={locked || moving || showSkeleton} status={toolbarStatus}
+      referenceImages={referenceImages} onReferenceImages={value => { setReferenceImages(value); focusEditor() }}
+      onConvertImages={() => finishInput(convertImages)}
       outlineOpen={panel === 'outline'} onToggleOutline={toggleOutline}
       error={failure?.message ?? (operation?.state === 'error' ? operation.message : undefined)}
       feedback={operation?.state === 'feedback' || operation?.state === 'saving' ? operation.message : ''}
@@ -655,7 +729,8 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
           : <button disabled={locked || saving} onClick={save}>重试保存</button>}
       </div>}
       {article && <>
-        <div key={revision} className="reader-document" data-pending={showSkeleton || undefined} inert={locked || showSkeleton}>
+        <div key={revision} className="reader-document" data-pending={showSkeleton || undefined} inert={locked || showSkeleton}
+          onPasteCapture={pasteImages}>
           {editing ? <textarea className="reader-title" aria-label="文档标题" rows={1} maxLength={180}
             ref={title} placeholder="请输入标题" value={article.title}
             onCompositionStart={compositionStart} onCompositionEnd={compositionEnd}
@@ -688,6 +763,7 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
               onCreate={({ editor }) => {
                 if (editor.isDestroyed || !editor.view.dom.isConnected) return
                 instance.current = editor
+                enableImageCopy(editor)
                 if (document.getElementById('initial-article')) setPreviewBody(editor.view.dom)
                 editor.view.dom.setAttribute('aria-label', '文档正文')
                 original.current = { raw: article.content, rendered: editor.getMarkdown() }
@@ -711,6 +787,7 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
     </article>
     {(article || showSkeleton) && !source && <ReaderOutline items={article && !previewBody ? outline : undefined}
       activeId={anchor} mobileOpen={panel === 'outline'} jump={loading || showSkeleton ? undefined : jump} />}
+    {imageConfirmation && <ImageCopyDialog {...imageConfirmation} />}
     {dialog === 'reload' ? <EditorDialog form className="chapter-dialog" title="重新加载服务器版本"
       confirmLabel="重新加载" onConfirm={reload} onDismiss={() => setDialog(undefined)}>
       <p>重新加载将丢弃本地未保存的修改。确定继续吗？</p>

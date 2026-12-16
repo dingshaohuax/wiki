@@ -22,9 +22,9 @@ export type DocumentNode = DocumentSummary & { children: DocumentNode[] }
 export type DocumentPlacement = 'before' | 'after' | 'inside'
 export type Article = DocumentSummary & { content: string }
 
-export async function request<T>(url: string, method = 'GET', body?: unknown): Promise<T> {
+export async function request<T>(url: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
   const res = await fetch(url, {
-    method,
+    method, signal,
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })

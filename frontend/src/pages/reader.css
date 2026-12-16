@@ -54,6 +54,21 @@
   width: max-content;
 }
 .reader-menu button { width: 100%; }
+.reader-image-actions { display: grid; gap: 2px; }
+.reader-image-actions > span { padding: 6px; font-size: 12px; color: var(--muted); }
+#reader-more .reader-image-actions { border-top: 1px solid var(--line); margin-top: 4px; }
+.image-copy-buttons { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.chapter-dialog:has(.image-copy-buttons)[open] { display: grid; gap: 14px; }
+.image-copy-details { margin-top: 6px; color: var(--muted); }
+.image-copy-details summary {
+  display: flex; align-items: center; gap: 4px; width: fit-content; min-height: 28px;
+  color: var(--accent); font-size: 14px; cursor: pointer; border-radius: 4px;
+}
+.image-copy-details summary::-webkit-details-marker,
+.image-copy-details:not([open]) summary span:last-child,
+.image-copy-details[open] summary span:first-of-type { display: none; }
+.image-copy-details[open] summary svg { transform: rotate(90deg); }
+.image-copy-details summary + p { margin-top: 6px; }
 .reader-menu .danger, .reader-menu .danger:hover:enabled { color: var(--playground-danger-text); }
 .topbar .reader-save-status {
   display: grid;

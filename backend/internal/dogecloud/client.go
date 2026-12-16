@@ -122,12 +122,25 @@ type response struct {
 	Code int
 	Data struct {
 		Bucket, Key string
-		Files       []struct {
-			Key, MimeType string
-			Fsize         int64
-			Status        int
-		}
+		Files       []fileInfo
+		Continue    string
 	}
+}
+
+type fileInfo struct {
+	Key, MimeType string
+	Fsize         int64
+	Status        int
+}
+
+func (f fileInfo) check() error {
+	if f.Fsize <= 0 || f.Fsize > MaxSize {
+		return huma.Error502BadGateway("多吉云返回的文件信息无效")
+	}
+	if f.Status != 0 {
+		return huma.Error409Conflict("此附件已被禁用")
+	}
+	return nil
 }
 
 func (c *Client) do(req *http.Request) (*response, error) {
@@ -147,34 +160,75 @@ func (c *Client) do(req *http.Request) (*response, error) {
 	return &result, nil
 }
 
+func (c *Client) list(ctx context.Context, prefix, after string) (*response, error) {
+	query := url.Values{"bucket": {c.bucket}, "prefix": {prefix}, "limit": {"1"}}
+	if after != "" {
+		query.Set("continue", after)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.dogecloud.com/oss/file/list.json?"+query.Encode(), nil)
+	if err != nil {
+		return nil, err
+	}
+	result, err := c.do(req)
+	if err != nil {
+		return nil, err
+	}
+	if result.Data.Files == nil {
+		return nil, huma.Error502BadGateway("多吉云未返回文件列表")
+	}
+	return result, nil
+}
+
+// Exists 只核对原对象，不能用同指纹的另一个文件或同名前缀的备份代替。
+func (c *Client) Exists(ctx context.Context, name string) (bool, error) {
+	if !ValidObjectName(name) {
+		return false, huma.Error422UnprocessableEntity("文件名无效")
+	}
+	key := directory + name
+	after := ""
+	for {
+		result, err := c.list(ctx, key, after)
+		if err != nil {
+			return false, err
+		}
+		for _, file := range result.Data.Files {
+			if file.Key == key {
+				if err := file.check(); err != nil {
+					return false, err
+				}
+				return true, nil
+			}
+		}
+		next := result.Data.Continue
+		if next == "" {
+			return false, nil
+		}
+		if next <= after || !strings.HasPrefix(next, key) {
+			return false, huma.Error502BadGateway("多吉云返回的分页信息无效")
+		}
+		after = next
+	}
+}
+
 // Find 只查单个完整指纹的前缀。空结果允许上传，查询失败则不能当作未命中。
 func (c *Client) Find(ctx context.Context, hash string) (Asset, error) {
 	if !validHash(hash) {
 		return Asset{}, huma.Error422UnprocessableEntity("文件指纹无效")
 	}
 	prefix := directory + hash + "_"
-	query := url.Values{"bucket": {c.bucket}, "prefix": {prefix}, "limit": {"1"}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.dogecloud.com/oss/file/list.json?"+query.Encode(), nil)
+	result, err := c.list(ctx, prefix, "")
 	if err != nil {
 		return Asset{}, err
-	}
-	result, err := c.do(req)
-	if err != nil {
-		return Asset{}, err
-	}
-	if result.Data.Files == nil {
-		return Asset{}, huma.Error502BadGateway("多吉云未返回文件列表")
 	}
 	if len(result.Data.Files) == 0 {
 		return Asset{}, nil
 	}
 	file := result.Data.Files[0]
-	size := file.Fsize
-	if !strings.HasPrefix(file.Key, prefix) || !ValidObjectName(strings.TrimPrefix(file.Key, directory)) || size <= 0 || size > MaxSize {
+	if !strings.HasPrefix(file.Key, prefix) || !ValidObjectName(strings.TrimPrefix(file.Key, directory)) {
 		return Asset{}, huma.Error502BadGateway("多吉云返回的文件信息无效")
 	}
-	if file.Status != 0 {
-		return Asset{}, huma.Error409Conflict("此附件已被禁用")
+	if err := file.check(); err != nil {
+		return Asset{}, err
 	}
 	// 多吉云列表有时只返回 type: "file"，按已存文件的扩展名识别转码后的格式。
 	mediaType, _, _ := mime.ParseMediaType(file.MimeType)
@@ -184,7 +238,7 @@ func (c *Client) Find(ctx context.Context, hash string) (Asset, error) {
 	if mediaType == "" {
 		mediaType = "application/octet-stream"
 	}
-	found := asset(file.Key, size, mediaType)
+	found := asset(file.Key, file.Fsize, mediaType)
 	found.Reused = true
 	return found, nil
 }

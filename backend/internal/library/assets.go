@@ -9,12 +9,14 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/dingshaohuax/wiki/backend/internal/auth"
 	"github.com/dingshaohuax/wiki/backend/internal/dogecloud"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 const (
@@ -54,13 +56,17 @@ func objectName(scope, ref string) (string, bool) {
 	return name, err == nil && dogecloud.ValidObjectName(name)
 }
 
+func linkedObject(scope, encoded string) (string, bool) {
+	ref, err := url.PathUnescape(encoded)
+	if err != nil || dogecloud.EscapeName(ref) != encoded {
+		return "", false
+	}
+	return objectName(scope, ref)
+}
+
 func validCover(cover, scope string) bool {
 	if ref, ok := strings.CutPrefix(cover, assetPrefix+scope+"/"); ok {
-		decoded, err := url.PathUnescape(ref)
-		if err != nil || dogecloud.EscapeName(decoded) != ref {
-			return false
-		}
-		_, valid := objectName(scope, decoded)
+		_, valid := linkedObject(scope, ref)
 		return valid
 	}
 	return validExternalURL(cover)
@@ -68,6 +74,20 @@ func validCover(cover, scope string) bool {
 
 func assetUnavailable() error {
 	return huma.Error503ServiceUnavailable("文件服务未配置，请检查多吉云存储、加速域名和 CDN 鉴权密钥")
+}
+
+type imageCopy struct {
+	Source               string `json:"source"`
+	URL                  string `json:"url"`
+	RequiresConfirmation bool   `json:"requiresConfirmation"`
+	SourceTitle          string `json:"sourceTitle,omitempty"`
+	SourceVisibility     string `json:"sourceVisibility,omitempty"`
+	SourceState          string `json:"sourceState,omitempty"`
+}
+
+type copyResult struct {
+	Images       []imageCopy `json:"images"`
+	MissingCount int         `json:"missingCount"`
 }
 
 func registerAssets(api, admin huma.API, db *gorm.DB, storage *dogecloud.Client) {
@@ -167,6 +187,14 @@ func registerAssets(api, admin huma.API, db *gorm.DB, storage *dogecloud.Client)
 		})
 	}
 
+	type copyImages struct {
+		URLs []string `json:"urls" nullable:"false" minItems:"1" maxItems:"100"`
+	}
+	huma.Post(admin, "/api/documents/{id}/assets/copy", func(ctx context.Context, in *update[copyImages]) (*body[copyResult], error) {
+		result, err := copyImageLinks(ctx, db, storage, in.ID, in.Body.URLs)
+		return &body[copyResult]{result}, httpError(err)
+	})
+
 	type readAsset struct {
 		Scope string `path:"scope"`
 		Ref   string `path:"ref"`
@@ -204,6 +232,111 @@ func assetDocumentID(scope string) (int64, bool) {
 // 按字面量匹配整个文件名，避免将 .png 当作 .png.bak 的有效引用。
 func assetPattern(link string) string {
 	return regexp.QuoteMeta(link) + "([^A-Za-z0-9_.~%-]|$)"
+}
+
+// 预检不写入目标正文、不签名，也不复制云端对象。
+func copyImageLinks(ctx context.Context, db *gorm.DB, storage *dogecloud.Client, target int64, urls []string) (copyResult, error) {
+	targetID := strconv.FormatInt(target, 10)
+	names := make(map[string]string)
+	// 目标排在所有来源之前，一次查询判断两端的访客可见性，并按粘贴顺序返回。
+	checks := [][]any{{targetID, "-1", ""}}
+	for i, source := range urls {
+		path, ok := strings.CutPrefix(source, assetPrefix)
+		if !ok || names[source] != "" {
+			continue
+		}
+		from, encoded, _ := strings.Cut(path, "/")
+		id, ok := assetDocumentID(from)
+		if !ok || id == target {
+			continue
+		}
+		name, valid := linkedObject(from, encoded)
+		if !valid {
+			continue
+		}
+		names[source] = name
+		checks = append(checks, []any{strconv.FormatInt(id, 10), strconv.Itoa(i), assetPattern(source)})
+	}
+	var rows []struct {
+		Pos         int
+		Title       string
+		Visibility  string
+		SourceState string
+	}
+	values := clause.Expr{SQL: "?", Vars: []any{checks}, WithoutParentheses: true}
+	// 可见性与原地址是否还在正文中是两个独立条件。未匹配到地址不能说明用户执行过删除。
+	err := db.WithContext(ctx).Raw(`SELECT refs.pos::int AS pos, wiki_documents.title,
+		CASE WHEN NOT wiki_documents.visible AND wiki_documents.view_pwd = '' THEN 'hidden'
+		     WHEN NOT (`+visibleDocument+`) THEN 'ancestorHidden'
+		     WHEN NOT b.visible AND b.view_pwd = '' THEN 'private'
+		     WHEN b.view_pwd <> '' OR NOT (`+publicDocument+`) THEN 'password'
+		     ELSE 'public' END AS visibility,
+		CASE WHEN wiki_documents.id IS NULL THEN 'deleted'
+		     WHEN refs.pos <> '-1' AND wiki_documents.content !~ refs.pattern THEN 'removed'
+		     ELSE '' END AS source_state
+		FROM (VALUES ?) AS refs(doc_id, pos, pattern)
+		LEFT JOIN wiki_documents ON wiki_documents.id = refs.doc_id::bigint
+		LEFT JOIN wiki_books b ON b.id = wiki_documents.book_id
+		ORDER BY refs.pos::int`, values).Scan(&rows).Error
+	if err != nil {
+		return copyResult{}, err
+	}
+	if len(rows) == 0 || rows[0].SourceState == "deleted" {
+		return copyResult{}, gorm.ErrRecordNotFound
+	}
+
+	// 正常引用沿用原流程。只有失去来源的图片才查多吉云，同一对象每批只查一次。
+	type check struct {
+		exists bool
+		err    error
+	}
+	cloud := make(map[string]*check)
+	for _, row := range rows[1:] {
+		if row.SourceState != "" {
+			cloud[names[urls[row.Pos]]] = &check{}
+		}
+	}
+	if storage != nil && len(cloud) > 0 {
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		var wg sync.WaitGroup
+		limit := make(chan struct{}, 6)
+		for name, result := range cloud {
+			limit <- struct{}{}
+			wg.Go(func() {
+				defer func() { <-limit }()
+				result.exists, result.err = storage.Exists(ctx, name)
+			})
+		}
+		wg.Wait()
+	}
+
+	result := copyResult{Images: make([]imageCopy, 0, len(rows)-1)}
+	// 密码可能不同，不能假设两篇密码文档的读者相同。
+	readableTarget := rows[0].Visibility == "public" || rows[0].Visibility == "password"
+	for _, row := range rows[1:] {
+		source := urls[row.Pos]
+		name := names[source]
+		if row.SourceState != "" {
+			status := cloud[name]
+			if storage == nil || status.err != nil {
+				continue
+			}
+			if !status.exists {
+				result.MissingCount++
+				continue
+			}
+		}
+		image := imageCopy{
+			Source: source, URL: assetLink("doc-"+targetID, name), SourceState: row.SourceState,
+			RequiresConfirmation: row.SourceState != "" || (readableTarget && row.Visibility != "public"),
+		}
+		if image.RequiresConfirmation && row.SourceState != "deleted" {
+			image.SourceTitle, image.SourceVisibility = row.Title, row.Visibility
+		}
+		result.Images = append(result.Images, image)
+	}
+	return result, nil
 }
 
 // 只为当前仍在引用该链接且读者有权查看的内容签发下载地址。管理员可以预览未保存的文件。

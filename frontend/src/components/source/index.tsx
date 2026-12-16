@@ -9,12 +9,15 @@ import { Tag, styleTags, tags } from '@lezer/highlight'
 import { GFM } from '@lezer/markdown'
 import { useImperativeHandle, useLayoutEffect, useRef, type Ref } from 'react'
 import { createSourceSearchPanel, sourceSearchKeymap } from './source-search-panel'
+import type { ImageEdit } from '../imageCopy'
+import { findDocumentImages } from '../pastedImages'
 import './source-editor.css'
 
 export type SourceEditorHandle = {
   blur(): void
   focus(): void
   captureFinishedComposition(): void
+  imageEdit(id: number, paste?: ClipboardEvent): ImageEdit | undefined
 }
 
 type SourceEditorProps = {
@@ -356,6 +359,37 @@ export default function SourceEditor(props: SourceEditorProps) {
     blur() { active.current?.view.contentDOM.blur() },
     focus() { active.current?.view.focus() },
     captureFinishedComposition() { active.current?.captureFinishedComposition() },
+    imageEdit(id, paste) {
+      const view = active.current?.view
+      if (!view || view.state.readOnly || view.composing) return
+      const { state } = view
+      const text = paste?.clipboardData?.getData('text/plain')
+      if (paste && (!view.contentDOM.contains(paste.target as Node) || !text?.includes('/api/assets/doc-'))) return
+
+      // 在粘贴后的上下文中识别图片，避免在代码块里粘贴示例时改写地址。
+      const change = text ? state.replaceSelection(text) : undefined
+      const next = change ? state.update(change) : undefined
+      let images = findDocumentImages((next?.newDoc ?? state.doc).toString(), id, location.origin)
+      if (next) {
+        const inserted: { from: number; to: number }[] = []
+        next.changes.iterChangedRanges((_a, _b, from, to) => inserted.push({ from, to }))
+        images = images.filter(image => inserted.some(range => image.from >= range.from && image.to <= range.to))
+      }
+      return {
+        sources: images.map(image => image.source),
+        apply(urls) {
+          if (active.current?.view !== view || view.state.doc !== state.doc) return false
+          const changes = images.flatMap(({ from, to, source }) => {
+            const insert = urls.get(source)
+            return insert ? [{ from, to, insert }] : []
+          })
+          // 插入和改写合为一次操作，撤销时直接回到粘贴前。
+          if (change) view.dispatch(change, { changes, sequential: true, userEvent: 'input.paste', scrollIntoView: true })
+          else view.dispatch({ changes })
+          return true
+        },
+      }
+    },
   }), [])
 
   return <div ref={mount} className="wiki-source-editor" data-appearance={appearance} hidden={hidden} />

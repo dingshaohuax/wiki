@@ -162,6 +162,55 @@ func TestFindWithoutMimeType(t *testing.T) {
 	}
 }
 
+func TestExists(t *testing.T) {
+	client := testClient(t)
+	const name = hash + "_20261216-000506_示例 + #1 (100%).webp"
+	const key = directory + name
+	const hit = `{"key":"` + key + `","fsize":6,"status":0}`
+	const backup = `{"key":"` + key + `.bak","fsize":6}`
+	const other = `{"key":"wiki/assets/` + hash + `_20261216-000506_other.webp","fsize":6}`
+	for _, test := range []struct {
+		body      string
+		found     bool
+		wantError bool
+	}{
+		{miss, false, false},
+		{`{"code":200,"data":{"files":[` + other + "," + backup + `]}}`, false, false},
+		{`{"code":200,"data":{"files":[` + backup + "," + hit + `]}}`, true, false},
+		{`{"code":200,"data":{"files":[{"key":"` + key + `","fsize":6,"status":1}]}}`, false, true},
+		{`{"code":200,"data":{"files":[{"key":"` + key + `","fsize":0}]}}`, false, true},
+		{`{"code":200,"data":{}}`, false, true},
+		{`{"code":403,"msg":"secret"}`, false, true},
+	} {
+		client.http.Transport = transport(func(req *http.Request) (*http.Response, error) {
+			q := req.URL.Query()
+			if req.Method != "GET" || req.URL.Path != "/oss/file/list.json" || q.Get("bucket") != "wiki" || q.Get("prefix") != key {
+				t.Fatalf("应仅按完整对象名查询文件列表：%s %s", req.Method, req.URL)
+			}
+			return reply(test.body)
+		})
+		got, err := client.Exists(t.Context(), name)
+		if got != test.found || (err != nil) != test.wantError {
+			t.Errorf("错误判断文件是否存在：%s，得到 %v, %v", test.body, got, err)
+		}
+	}
+
+	calls := 0
+	client.http.Transport = transport(func(req *http.Request) (*http.Response, error) {
+		calls++
+		if calls == 1 {
+			return reply(`{"code":200,"data":{"files":[` + backup + `],"continue":"` + key + `.bak"}}`)
+		}
+		if calls > 2 || req.URL.Query().Get("continue") != key+".bak" {
+			t.Fatalf("分页查询地址有误：%s", req.URL)
+		}
+		return reply(`{"code":200,"data":{"files":[` + hit + `]}}`)
+	})
+	if found, err := client.Exists(t.Context(), name); !found || err != nil || calls != 2 {
+		t.Fatalf("应查到下一页的原文件，得到 %v, %v", found, err)
+	}
+}
+
 func TestInvalidHash(t *testing.T) {
 	client := testClient(t)
 	client.http.Transport = transport(func(*http.Request) (*http.Response, error) {
@@ -331,6 +380,9 @@ func TestValidObjectName(t *testing.T) {
 		}
 		if data, err := client.ReadCover(t.Context(), bad); err == nil || len(data) != 0 {
 			t.Fatal("不应读取无效文件名")
+		}
+		if found, err := client.Exists(t.Context(), bad); err == nil || found {
+			t.Fatal("不应查询无效文件名")
 		}
 	}
 }
