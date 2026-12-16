@@ -6,6 +6,7 @@ import {
   LuLockKeyhole, LuPencil,
 } from 'react-icons/lu'
 import { permissionOf, request, type Library as Catalog, type RecentDocument, type Session } from '../api/wiki'
+import { isSvgCover } from '../api/upload'
 import CatalogDialog, { type Edit } from '../components/CatalogDialog'
 import Comments from '../components/Comments'
 import MarkdownDescription from '../components/MarkdownDescription'
@@ -52,7 +53,8 @@ export default function Library({ session, search, page, dark }: {
     return <article className="book" key={b.id}>
       <Link to={`/book/${b.path}`} state={{ from }} className="open-book">
         <div className="cover">
-          {b.cover && <img alt="" src={b.cover} onError={e => { e.currentTarget.hidden = true }} key={b.cover} />}
+          {b.cover && <img alt="" src={b.cover} data-svg={isSvgCover(b.cover)}
+            onError={e => { e.currentTarget.hidden = true }} key={b.cover} />}
           {permission === 'hidden' && <span className="book-access"><LuEyeOff aria-hidden />隐藏</span>}
           {permission === 'password' && <span className="book-access"><LuLockKeyhole aria-hidden />密码访问</span>}
         </div>
@@ -205,9 +207,12 @@ function RecentDocuments({ query, from, books }: { query: string; from: string; 
               <time dateTime={date}><LuClock3 />{d.createdAt || d.version === 1 ? '发布于' : '更新于'} {publishedTime.format(new Date(date))}</time>
             </div>
             {image && <img key={image} src={image} alt="" loading="lazy" referrerPolicy="no-referrer"
+              data-svg={image === cover && isSvgCover(image)}
               onError={({ currentTarget }) => {
-                if (cover && currentTarget.getAttribute('src') !== cover) currentTarget.src = cover
-                else currentTarget.hidden = true
+                if (cover && currentTarget.getAttribute('src') !== cover) {
+                  currentTarget.dataset.svg = String(isSvgCover(cover))
+                  currentTarget.src = cover
+                } else currentTarget.hidden = true
               }} />}
           </Link>
         </li>

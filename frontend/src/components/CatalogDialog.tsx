@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { LuTrash2, LuUpload, LuX } from 'react-icons/lu'
 import { request, type Book, type Category, type Library } from '../api/wiki'
-import { coverTypes, uploadFile } from '../api/upload'
+import { coverInput, isSvgCover, previewCover, uploadFile } from '../api/upload'
 import CategorySelect from './CategorySelect'
 import Dialog from './Dialog'
 
@@ -34,9 +34,10 @@ export default function CatalogDialog({ edit, data, selected, close, done }: {
   }, [cover, local])
 
   function chooseCover(file: File) {
-    if (!coverTypes.includes(file.type)) return setError('请选择 JPG、PNG、WebP 或 GIF 图片')
+    const picture = previewCover(file)
+    if (!picture) return setError(coverInput.error)
     setError('')
-    setCover({ file, src: URL.createObjectURL(file) })
+    setCover(picture)
   }
 
   async function submit() {
@@ -99,7 +100,7 @@ export default function CatalogDialog({ edit, data, selected, close, done }: {
       <div className="cover-field">
         {preview ? <div className="cover-selected">封面
           <div className="cover-preview">
-            <img src={local ? cover.src : cover} alt="封面预览"
+            <img src={local ? cover.src : cover} alt="封面预览" data-svg={isSvgCover(local ? cover.file : cover)}
               onError={() => { if (local) setError('读取封面失败，请选择有效的图片') }} />
             <span>{local ? cover.file.name : '已上传封面'}</span>
             <button type="button" className="icon-btn" aria-label="移除封面" disabled={busy}
@@ -108,13 +109,13 @@ export default function CatalogDialog({ edit, data, selected, close, done }: {
         </div> : <label>封面<input type="url" value={cover} maxLength={2048} disabled={busy}
           onChange={e => { setCover(e.target.value); setError('') }} placeholder="图片网址"
           title={category ? '留空使用默认封面' : '留空使用默认封面，外部图片网址不受手册权限保护'} /></label>}
-        <input type="file" hidden ref={fileInput} accept={coverTypes.join(',')} onChange={e => {
+        <input type="file" hidden ref={fileInput} accept={coverInput.accept} onChange={e => {
           const file = e.currentTarget.files?.[0]
           e.currentTarget.value = ''
           if (file) chooseCover(file)
         }} />
         <button type="button" className="btn" disabled={busy} onClick={() => fileInput.current?.click()}
-          title="JPG、PNG、WebP 或 GIF，压缩后最大 5 MiB" aria-label={preview ? '更换封面' : '上传封面'}>
+          title={coverInput.hint} aria-label={preview ? '更换封面' : '上传封面'}>
           <LuUpload />{preview ? '更换' : '上传'}
         </button>
       </div>

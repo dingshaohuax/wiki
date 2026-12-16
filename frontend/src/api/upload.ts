@@ -2,9 +2,33 @@ import { convertibleImageType, prepareImage, webpName } from './uploadImage.ts'
 import { request } from './wiki.ts'
 import type { EditorAsset } from '@dingshaohuax/md-editor'
 
-export const coverTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
+const svgType = 'image/svg+xml'
+export const coverTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', svgType]
+export const coverInput = {
+  accept: [...coverTypes, '.svg'].join(','),
+  error: '请选择 JPG、PNG、WebP、GIF 或 SVG 图片',
+  hint: '支持 JPG、PNG、WebP、GIF 和 SVG。SVG 原样保存，每张图片处理后不超过 5 MiB。',
+}
 type Target = number | 'import' | 'book-cover' | 'category-cover' | 'site-icon' | 'site-banner'
 type Asset = { url: string; size: number; contentType: string }
+
+function uploadType(file: File) {
+  // 部分系统未注册 SVG 类型。仅在缺少明确类型时按扩展名补全，文件内容由服务端校验。
+  if ((!file.type || file.type === 'application/octet-stream') && /\.svg$/i.test(file.name)) return svgType
+  return file.type || 'application/octet-stream'
+}
+
+// 本地预览使用 blob 地址，需从原文件判断格式。已保存的图片只看路径，忽略签名和片段。
+export function isSvgCover(source: string | File) {
+  return typeof source === 'string' ? /\.svg$/i.test(source.split(/[?#]/, 1)[0]) : uploadType(source) === svgType
+}
+
+export function previewCover(file: File) {
+  const type = uploadType(file)
+  if (!coverTypes.includes(type)) return
+  const blob = file.type === type ? file : file.slice(0, file.size, type)
+  return { file, src: URL.createObjectURL(blob) }
+}
 
 function isCover(target: Target) {
   return typeof target === 'string' && target !== 'import'
@@ -68,12 +92,12 @@ async function resolveAsset(target: Target, source: File, hash: string, signal: 
   const file = await prepareImage(source, signal)
   signal.throwIfAborted()
   checkSize(target, file.size)
-  // 转码时已限制为最多 800 万像素，保留原图的封面仍需单独检查。
-  if (isCover(target) && file === source) await checkCoverPixels(file)
+  const contentType = uploadType(file)
+  // 转码时已限制像素数。原样保留的位图仍需检查，SVG 可仅指定 viewBox。
+  if (isCover(target) && file === source && contentType !== svgType) await checkCoverPixels(file)
   signal.throwIfAborted()
   const params = new URLSearchParams({ filename: file.name })
   if (hash && file !== source) params.set('sourceHash', hash)
-  const contentType = file.type || 'application/octet-stream'
   const res = await fetch(`${path}?${params}`, {
     method: 'POST',
     headers: { 'Content-Type': contentType },
@@ -149,9 +173,7 @@ export async function transferAsset(id: number, kind: EditorAsset['kind'], sourc
 export async function uploadFile(target: Target, file: File, signal: AbortSignal, originalHash?: string) {
   signal.throwIfAborted()
   if (!file.size) throw new Error('请选择非空文件。')
-  if (isCover(target) && !coverTypes.includes(file.type)) {
-    throw new Error('请选择 JPG、PNG、WebP 或 GIF 图片')
-  }
+  if (isCover(target) && !coverTypes.includes(uploadType(file))) throw new Error(coverInput.error)
   const convertible = convertibleImageType(file)
   if (!convertible) checkSize(target, file.size)
   const hash = globalThis.crypto?.subtle ? await sourceHash(file, signal) : ''

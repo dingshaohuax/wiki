@@ -1,20 +1,12 @@
 package library
 
 import (
-	"bytes"
 	_ "embed"
-	"image"
-	_ "image/gif"
-	_ "image/jpeg"
-	_ "image/png"
 	"net/url"
 	"strings"
 	"time"
 
-	"github.com/danielgtaylor/huma/v2"
-	"github.com/dingshaohuax/wiki/backend/internal/dogecloud"
 	"github.com/jackc/pgx/v5"
-	_ "golang.org/x/image/webp"
 	"gorm.io/gorm"
 )
 
@@ -92,23 +84,6 @@ type Document struct {
 }
 
 func (Document) TableName() string { return "documents" }
-
-func validateCoverImage(data []byte) error {
-	if len(data) > dogecloud.MaxCoverSize {
-		return huma.Error413RequestEntityTooLarge("封面图片不能超过 5 MiB")
-	}
-	config, _, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil {
-		return huma.Error422UnprocessableEntity("请选择有效的 JPG、PNG、GIF 或静态 WebP 图片")
-	}
-	if int64(config.Width)*int64(config.Height) > 20_000_000 {
-		return huma.Error422UnprocessableEntity("封面图片不能超过 2000 万像素")
-	}
-	if _, _, err := image.Decode(bytes.NewReader(data)); err != nil {
-		return huma.Error422UnprocessableEntity("封面图片损坏，请重新选择")
-	}
-	return nil
-}
 
 func validExternalURL(cover string) bool {
 	if cover == "" {

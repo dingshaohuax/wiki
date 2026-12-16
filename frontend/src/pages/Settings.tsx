@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import { LuArrowLeft, LuCheck, LuCircleCheck, LuEye, LuGlobe, LuImage, LuUpload, LuX } from 'react-icons/lu'
-import { coverTypes, uploadFile } from '../api/upload'
+import { coverInput, previewCover, uploadFile } from '../api/upload'
 import type { SiteSettings } from '../api/wiki'
 import { SiteBrand, useSite } from '../components/Site'
 import SiteBanner from '../components/SiteBanner'
@@ -26,8 +26,9 @@ function ImageField({ label, value, change, onError }: {
   }, [value])
 
   function select(file: File) {
-    if (!coverTypes.includes(file.type)) return onError('请选择 JPG、PNG、WebP 或 GIF 图片')
-    change({ file, src: URL.createObjectURL(file) })
+    const picture = previewCover(file)
+    if (!picture) return onError(coverInput.error)
+    change(picture)
   }
 
   return <div className="settings-field">
@@ -39,7 +40,7 @@ function ImageField({ label, value, change, onError }: {
           onChange={e => change(e.target.value)} />
         {value && <button type="button" className="icon-btn" title="恢复默认图片" aria-label={'移除' + label} onClick={() => change('')}><LuX /></button>}
       </div>
-      <input type="file" hidden ref={input} accept={coverTypes.join(',')} onChange={e => {
+      <input type="file" hidden ref={input} accept={coverInput.accept} onChange={e => {
         const file = e.currentTarget.files?.[0]
         e.currentTarget.value = ''
         if (file) select(file)
@@ -143,7 +144,7 @@ export default function Settings() {
             </label>
             <small id="subtitle-hint">支持基础 Markdown 语法</small>
           </section>
-          <small>支持上传 JPG、PNG、WebP 和 GIF，压缩后每张不超过 5 MiB。</small>
+          <small>{coverInput.hint}</small>
         </fieldset>
         <aside>
           <h2><LuEye />实时预览</h2>

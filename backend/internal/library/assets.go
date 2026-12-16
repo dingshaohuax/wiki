@@ -126,10 +126,10 @@ func registerAssets(api, admin huma.API, db *gorm.DB, storage *dogecloud.Client)
 			if err != nil {
 				return nil, err
 			}
-			if err := validateCoverImage(data); err != nil {
+			asset.ContentType, err = validateCoverImage(data)
+			if err != nil {
 				return nil, err
 			}
-			asset.ContentType = http.DetectContentType(data)
 		}
 		out := &assetResult{CacheControl: "no-store"}
 		out.Body.Asset = asset
@@ -208,10 +208,10 @@ func registerAssets(api, admin huma.API, db *gorm.DB, storage *dogecloud.Client)
 				return nil, err
 			}
 			if covers {
-				if err := validateCoverImage(in.RawBody); err != nil {
+				in.ContentType, err = validateCoverImage(in.RawBody)
+				if err != nil {
 					return nil, err
 				}
-				in.ContentType = http.DetectContentType(in.RawBody)
 			}
 			asset, err := storage.Upload(ctx, in.Filename, in.ContentType, in.SourceHash, in.RawBody)
 			if err != nil {

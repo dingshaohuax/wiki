@@ -5,7 +5,7 @@ import {
   LuArrowLeft, LuArrowRight, LuBookOpen, LuEyeOff, LuFilePlus2, LuMenu,
 } from 'react-icons/lu'
 import { permissionOf, request, type Access, type Article, type Book, type DocumentNode, type DocumentPlacement, type DocumentSummary, type Permission, type Session } from '../api/wiki'
-import { uploadFile } from '../api/upload'
+import { isSvgCover, uploadFile } from '../api/upload'
 import useAssetAction from '../components/useAssetAction'
 import { replaceAssetLink } from '../components/documentLinks'
 import { duplicateContent } from '../components/duplicateDocument'
@@ -703,7 +703,7 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
     {panel && <button className="reader-backdrop" aria-label="关闭导航" tabIndex={-1} onClick={closePanel} />}
     <aside className="reader-chapters" id="reader-chapters" inert={panel === 'outline'}>
       <div className="reader-book">
-        <img src={book.cover || '/covers/sea.svg'} alt="" />
+        <img src={book.cover || '/covers/sea.svg'} data-svg={isSvgCover(book.cover)} alt="" />
         <strong>{book.title}</strong>
         {editing && <BookPermissionButton permission={permissionOf(book)} disabled={locked || moving}
           onClick={() => ask({ type: 'permission' })} />}
