@@ -1,5 +1,5 @@
 [Unit]
-Description=Zhiyu Wiki
+Description=Wiki
 Wants=network-online.target
 After=network-online.target postgresql.service redis-server.service
 
@@ -8,6 +8,7 @@ User=zhiyu-wiki
 Group=zhiyu-wiki
 WorkingDirectory=/opt/wiki
 Environment=HTTP_HOST=127.0.0.1 HTTP_PORT=18081
+Environment=WIKI_AUTO_MIGRATE=false WIKI_TRUST_PROXY=true COOKIE_SECURE=true
 EnvironmentFile=/opt/wiki/.env
 ExecStart=/opt/wiki/wiki
 ExecStartPost=/usr/bin/curl -fsS --noproxy "*" --retry-connrefused --retry 5 --retry-delay 1 --max-time 5 -o /dev/null http://${HTTP_HOST}:${HTTP_PORT}/api/library
