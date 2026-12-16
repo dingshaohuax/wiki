@@ -12,7 +12,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/dingshaohuax/wiki/backend/internal/dogecloud"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/extension"
 	"golang.org/x/text/cases"
@@ -283,7 +282,7 @@ func appendDocuments(db *gorm.DB, batch ImportDocuments) ([]DocumentSummary, err
 	return result, err
 }
 
-func duplicateDocument(db *gorm.DB, storage *dogecloud.Client, id int64, input DuplicateDocument) (DuplicateResult, error) {
+func duplicateDocument(db *gorm.DB, id int64, input DuplicateDocument) (DuplicateResult, error) {
 	var result DuplicateResult
 	var source Document
 	if err := db.Select("title, content, version").Take(&source, id).Error; err != nil {
@@ -298,7 +297,7 @@ func duplicateDocument(db *gorm.DB, storage *dogecloud.Client, id int64, input D
 	if err := db.Raw("SELECT nextval(pg_get_serial_sequence('documents', 'id'))").Scan(&targetID).Error; err != nil {
 		return result, err
 	}
-	content, err := resolveDuplicateAssets(db.Statement.Context, storage, targetID, input.Content)
+	content, err := resolveDuplicateAssets(targetID, input.Content)
 	if err != nil {
 		return result, err
 	}
@@ -313,7 +312,7 @@ func duplicateDocument(db *gorm.DB, storage *dogecloud.Client, id int64, input D
 	}
 	html := documentHTML(content)
 
-	// 文件检查和渲染期间不占用写锁。锁定后复核版本，并按原文档的最新位置插入同级副本。
+	// 正文渲染期间不占用写锁。锁定后复核版本，并按原文档的最新位置插入同级副本。
 	err = db.Transaction(func(tx *gorm.DB) error {
 		bookID, err := lockBook(tx, 0, id)
 		if err != nil {

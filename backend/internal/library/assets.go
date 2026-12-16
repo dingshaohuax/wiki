@@ -328,13 +328,13 @@ func checkCloudAssets(ctx context.Context, storage *dogecloud.Client, files map[
 
 var assetEscapes = regexp.MustCompile(`\\([/_.~%:-])`)
 
-// 编辑器按 Markdown 语法标记完整地址。只改标记内的部分，保留代码示例、锚点和下载后缀。
-func resolveDuplicateAssets(ctx context.Context, storage *dogecloud.Client, targetID int64, content string) (string, error) {
+// 只改写编辑器标记的地址，保留代码示例、锚点和下载后缀。
+// 创建副本时不查询云端，缺图由阅读器在加载失败时显示占位。
+func resolveDuplicateAssets(targetID int64, content string) (string, error) {
 	if !strings.ContainsRune(content, 0) {
 		return content, nil
 	}
 	scope := "doc-" + strconv.FormatInt(targetID, 10)
-	files := make(map[string]*assetCheck)
 	var out strings.Builder
 	for {
 		before, rest, marked := strings.Cut(content, "\x00")
@@ -355,22 +355,8 @@ func resolveDuplicateAssets(ctx context.Context, storage *dogecloud.Client, targ
 		if !local || !document || !valid {
 			return "", huma.Error422UnprocessableEntity(fmt.Sprintf("无法识别站内资源「%.120s」，请修正后再创建副本", link))
 		}
-		files[name] = &assetCheck{}
 		out.WriteString(assetLink(scope, name))
 		content = tail
-	}
-	if storage == nil {
-		return "", assetUnavailable()
-	}
-	// 整篇副本不保留失效的旧地址。原文自己上传和转引的文件都要核实，每个对象只查一次。
-	checkCloudAssets(ctx, storage, files, 30*time.Second)
-	for name, file := range files {
-		if file.err != nil {
-			return "", huma.Error503ServiceUnavailable("暂时无法核实站内资源，未创建副本，请稍后重试")
-		}
-		if !file.exists {
-			return "", huma.Error422UnprocessableEntity("找不到站内文件「" + dogecloud.Filename(name) + "」，请修复原文后再创建副本")
-		}
 	}
 	return out.String(), nil
 }

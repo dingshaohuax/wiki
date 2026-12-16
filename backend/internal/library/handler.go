@@ -314,7 +314,7 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 	}, created, allowDocument)
 
 	huma.Post(admin, "/api/documents/{id}/duplicate", func(ctx context.Context, in *update[DuplicateDocument]) (*body[DuplicateResult], error) {
-		result, err := duplicateDocument(db.WithContext(ctx), storage, in.ID, in.Body)
+		result, err := duplicateDocument(db.WithContext(ctx), in.ID, in.Body)
 		return &body[DuplicateResult]{result}, httpError(err)
 	}, created, allowDocument)
 

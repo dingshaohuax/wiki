@@ -50,7 +50,7 @@ export default function DocumentDialog({ action, base, busy, error, onConfirm, o
         <div className="asset-copy-buttons">
           <button type="button" className="btn" ref={cancel} disabled={busy} onClick={onCancel}>取消</button>
           <button type="submit" className="btn primary" disabled={busy}>
-            {busy ? (assetCount ? '正在核实资源…' : '正在创建…') : '创建副本'}
+            {busy ? '正在创建…' : '创建副本'}
           </button>
         </div>
       </>}

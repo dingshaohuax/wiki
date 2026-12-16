@@ -335,41 +335,33 @@ func checkAssetScopes(t *testing.T, store assetStore, cookie *http.Cookie,
 	redirect(independent, nil, image)
 	request("GET", doc, "", nil, 404)
 
-	// 单篇副本要同时接管原文自己的资源和转引的资源，代码示例保留原样。
-	save := func(version int, content string) {
-		t.Helper()
-		body, _ := json.Marshal(map[string]any{"version": version, "title": "图文教程", "content": strings.ReplaceAll(content, "\x00", "")})
-		request("PUT", path, string(body), cookie, 200)
-	}
-	duplicate := func(version int, content string, status int) *httptest.ResponseRecorder {
-		t.Helper()
-		body, _ := json.Marshal(map[string]any{"version": version, "content": content})
-		return request("POST", path+"/duplicate", string(body), cookie, status)
-	}
-	broken := "![](\x00" + missing + "\x00)"
-	save(4, broken)
-	before := request("GET", "books/other", "", cookie, 200).Body.String()
-	if !strings.Contains(duplicate(5, broken, 422).Body.String(), ".lost") {
-		t.Fatal("文件缺失时应指出需要修复的资源")
-	}
-	duplicate(5, strings.TrimSuffix(broken, "\x00)")+")", 422)
-	if before != request("GET", "books/other", "", cookie, 200).Body.String() {
-		t.Fatal("资源检查失败不应留下副本")
-	}
-	marked := strings.Replace(mixed, doc, independent, 1)
-	for _, raw := range []string{independent, audio, video, file} {
+	// 原文自己的资源、转引的资源和缺图都换成副本的地址，代码示例保留原样。
+	withMissing := mixed + "\n![](" + missing + ")"
+	marked := strings.Replace(withMissing, doc, independent, 1)
+	for _, raw := range []string{independent, audio, video, file, missing} {
 		marked = strings.Replace(marked, raw, "\x00"+raw+"\x00", 1)
 	}
 	example := "\n`" + doc + "`"
 	marked += "\n[下载](\x00https://wiki.example.com" + strings.Replace(file, "_", "\\_", 1) + "\x00/download#file)" + example
-	save(5, marked)
+	body, _ := json.Marshal(map[string]any{"version": 4, "title": "图文教程", "content": strings.ReplaceAll(marked, "\x00", "")})
+	request("PUT", path, string(body), cookie, 200)
+	duplicate := func(content string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		body, _ := json.Marshal(library.DuplicateDocument{Version: 5, Content: content})
+		return request("POST", path+"/duplicate", string(body), cookie, status)
+	}
+	before := request("GET", "books/other", "", cookie, 200).Body.String()
+	duplicate(strings.Replace(marked, "\x00", "", 1), 422)
+	if before != request("GET", "books/other", "", cookie, 200).Body.String() {
+		t.Fatal("资源标记不完整时不应留下副本")
+	}
 	var result library.DuplicateResult
-	res := duplicate(6, marked, 201)
+	res := duplicate(marked, 201)
 	if err := json.Unmarshal(res.Body.Bytes(), &result); err != nil {
 		t.Fatal(err)
 	}
 	newScope := fmt.Sprintf("/doc-%d/", result.Document.ID)
-	want := strings.ReplaceAll(mixed+"\n[下载]("+file+"/download#file)", "/doc-4/", newScope) + example
+	want := strings.ReplaceAll(withMissing+"\n[下载]("+file+"/download#file)", "/doc-4/", newScope) + example
 	if result.Document.Content != want {
 		t.Fatalf("副本资源地址有误：%q，期望 %q", result.Document.Content, want)
 	}
