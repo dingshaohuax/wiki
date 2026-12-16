@@ -1,9 +1,12 @@
 import { EditorDialog } from '@dingshaohuax/md-editor'
 import { useLayoutEffect, useRef, useState } from 'react'
+import { LuFiles, LuLink2 } from 'react-icons/lu'
 import type { DocumentNode } from '../api/wiki'
+import type { duplicateContent } from './duplicateDocument'
 import { normalizeSlug } from '../pages/documentTree'
 
 export type DocumentAction = { type: 'delete' | 'slug'; node: DocumentNode }
+  | { type: 'duplicate'; node: DocumentNode; draft: ReturnType<typeof duplicateContent> }
 
 export default function DocumentDialog({ action, base, busy, error, onConfirm, onCancel }: {
   action: DocumentAction; base: string; busy: boolean; error: string
@@ -21,6 +24,38 @@ export default function DocumentDialog({ action, base, busy, error, onConfirm, o
     if (type === 'slug') input.current?.select()
     else cancel.current?.focus()
   }, [type, nested])
+
+  if (action.type === 'duplicate') {
+    const { assetCount, externalCount } = action.draft
+    return <EditorDialog form className="chapter-dialog" title="创建副本" confirmLabel="创建副本"
+      aria-describedby="chapter-hint" initialFocusRef={cancel} busy={busy}
+      onConfirm={() => onConfirm('')} onDismiss={onCancel}>
+      {() => <>
+        <h2 className="md-editor-dialog-title">创建副本</h2>
+        <div id="chapter-hint" className="duplicate-hint">
+          <div>
+            <p>在「{node.title}」之后创建同级副本，<strong>默认隐藏</strong>。</p>
+            <p className="chapter-hint">不复制子文档、评论、密码和自定义路径。</p>
+          </div>
+          {assetCount > 0 && <div>
+            <p><LuFiles aria-hidden="true" /><strong>{assetCount} 项站内资源跟随副本权限</strong></p>
+            <p className="chapter-hint">副本使用独立地址，删除来源文档后仍可访问。云端文件仍共用，直接删除会影响所有引用。</p>
+          </div>}
+          {externalCount > 0 && <div>
+            <p><LuLink2 aria-hidden="true" /><strong>{externalCount} 项资源保留原链接</strong></p>
+            <p className="chapter-hint">原链接失效后，副本也无法访问。外链可另行转存。</p>
+          </div>}
+        </div>
+        {error && <p role="alert">{error}</p>}
+        <div className="asset-copy-buttons">
+          <button type="button" className="btn" ref={cancel} disabled={busy} onClick={onCancel}>取消</button>
+          <button type="submit" className="btn primary" disabled={busy}>
+            {busy ? '正在创建…' : '创建副本'}
+          </button>
+        </div>
+      </>}
+    </EditorDialog>
+  }
 
   return <EditorDialog form className="chapter-dialog" title={deleting ? '删除文档' : node.title}
     aria-describedby="chapter-hint" busy={busy} busyLabel={deleting ? '正在删除…' : '正在保存…'}

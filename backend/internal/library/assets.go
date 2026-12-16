@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"fmt"
+	"html"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -124,10 +126,10 @@ func registerAssets(api, admin huma.API, db *gorm.DB, storage *dogecloud.Client)
 			if err != nil {
 				return nil, err
 			}
-			if err := validateCoverImage(data); err != nil {
+			asset.ContentType, err = validateCoverImage(data)
+			if err != nil {
 				return nil, err
 			}
-			asset.ContentType = http.DetectContentType(data)
 		}
 		out := &assetResult{CacheControl: "no-store"}
 		out.Body.Asset = asset
@@ -206,10 +208,10 @@ func registerAssets(api, admin huma.API, db *gorm.DB, storage *dogecloud.Client)
 				return nil, err
 			}
 			if covers {
-				if err := validateCoverImage(in.RawBody); err != nil {
+				in.ContentType, err = validateCoverImage(in.RawBody)
+				if err != nil {
 					return nil, err
 				}
-				in.ContentType = http.DetectContentType(in.RawBody)
 			}
 			asset, err := storage.Upload(ctx, in.Filename, in.ContentType, in.SourceHash, in.RawBody)
 			if err != nil {
@@ -300,6 +302,65 @@ func assetPattern(link string) string {
 	return regexp.QuoteMeta(link) + "([^A-Za-z0-9_.~%-]|$)"
 }
 
+type assetCheck struct {
+	exists bool
+	err    error
+}
+
+func checkCloudAssets(ctx context.Context, storage *dogecloud.Client, files map[string]*assetCheck, timeout time.Duration) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	var wg sync.WaitGroup
+	limit := make(chan struct{}, 6)
+	for name, result := range files {
+		if err := ctx.Err(); err != nil {
+			result.err = err
+			continue
+		}
+		limit <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-limit }()
+			result.exists, result.err = storage.Exists(ctx, name)
+		})
+	}
+	wg.Wait()
+}
+
+var assetEscapes = regexp.MustCompile(`\\([/_.~%:-])`)
+
+// 只改写编辑器标记的地址，保留代码示例、锚点和下载后缀。
+// 创建副本时不查询云端，缺图由阅读器在加载失败时显示占位。
+func resolveDuplicateAssets(targetID int64, content string) (string, error) {
+	if !strings.ContainsRune(content, 0) {
+		return content, nil
+	}
+	scope := "doc-" + strconv.FormatInt(targetID, 10)
+	var out strings.Builder
+	for {
+		before, rest, marked := strings.Cut(content, "\x00")
+		out.WriteString(before)
+		if !marked {
+			break
+		}
+		link, tail, closed := strings.Cut(rest, "\x00")
+		u, err := url.Parse(html.UnescapeString(assetEscapes.ReplaceAllString(link, "$1")))
+		if !closed || err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
+			(u.Scheme != "" && u.Scheme != "http" && u.Scheme != "https") {
+			return "", huma.Error422UnprocessableEntity("站内资源地址无效，请修正后再创建副本")
+		}
+		path, local := strings.CutPrefix(u.EscapedPath(), assetPrefix)
+		from, encoded, _ := strings.Cut(path, "/")
+		_, document := assetDocumentID(from)
+		name, valid := linkedObject(from, encoded)
+		if !local || !document || !valid {
+			return "", huma.Error422UnprocessableEntity(fmt.Sprintf("无法识别站内资源「%.120s」，请修正后再创建副本", link))
+		}
+		out.WriteString(assetLink(scope, name))
+		content = tail
+	}
+	return out.String(), nil
+}
+
 // 预检不写入目标正文、不签名，也不复制云端对象。
 func copyAssetLinks(ctx context.Context, db *gorm.DB, storage *dogecloud.Client, target int64, urls []string) (copyResult, error) {
 	targetID := strconv.FormatInt(target, 10)
@@ -352,29 +413,14 @@ func copyAssetLinks(ctx context.Context, db *gorm.DB, storage *dogecloud.Client,
 	}
 
 	// 正常引用沿用原流程。只有失去来源的资源才查多吉云，同一对象每批只查一次。
-	type check struct {
-		exists bool
-		err    error
-	}
-	cloud := make(map[string]*check)
+	cloud := make(map[string]*assetCheck)
 	for _, row := range rows[1:] {
 		if row.SourceState != "" {
-			cloud[names[urls[row.Pos]]] = &check{}
+			cloud[names[urls[row.Pos]]] = &assetCheck{}
 		}
 	}
 	if storage != nil && len(cloud) > 0 {
-		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
-		var wg sync.WaitGroup
-		limit := make(chan struct{}, 6)
-		for name, result := range cloud {
-			limit <- struct{}{}
-			wg.Go(func() {
-				defer func() { <-limit }()
-				result.exists, result.err = storage.Exists(ctx, name)
-			})
-		}
-		wg.Wait()
+		checkCloudAssets(ctx, storage, cloud, 10*time.Second)
 	}
 
 	result := copyResult{Assets: make([]assetCopy, 0, len(rows)-1)}

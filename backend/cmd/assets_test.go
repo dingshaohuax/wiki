@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/dingshaohuax/wiki/backend/internal/library"
 )
 
 // 原文件 "{}" 的 SHA-256 前 16 字节。
@@ -332,6 +334,43 @@ func checkAssetScopes(t *testing.T, store assetStore, cookie *http.Cookie,
 	request("PUT", path, `{"title":"副本","content":"![](`+independent+`)","version":3}`, cookie, 200)
 	redirect(independent, nil, image)
 	request("GET", doc, "", nil, 404)
+
+	// 原文自己的资源、转引的资源和缺图都换成副本的地址，代码示例保留原样。
+	withMissing := mixed + "\n![](" + missing + ")"
+	marked := strings.Replace(withMissing, doc, independent, 1)
+	for _, raw := range []string{independent, audio, video, file, missing} {
+		marked = strings.Replace(marked, raw, "\x00"+raw+"\x00", 1)
+	}
+	example := "\n`" + doc + "`"
+	marked += "\n[下载](\x00https://wiki.example.com" + strings.Replace(file, "_", "\\_", 1) + "\x00/download#file)" + example
+	body, _ := json.Marshal(map[string]any{"version": 4, "title": "图文教程", "content": strings.ReplaceAll(marked, "\x00", "")})
+	request("PUT", path, string(body), cookie, 200)
+	duplicate := func(content string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		body, _ := json.Marshal(library.DuplicateDocument{Version: 5, Content: content})
+		return request("POST", path+"/duplicate", string(body), cookie, status)
+	}
+	before := request("GET", "books/other", "", cookie, 200).Body.String()
+	duplicate(strings.Replace(marked, "\x00", "", 1), 422)
+	if before != request("GET", "books/other", "", cookie, 200).Body.String() {
+		t.Fatal("资源标记不完整时不应留下副本")
+	}
+	var result library.DuplicateResult
+	res := duplicate(marked, 201)
+	if err := json.Unmarshal(res.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	newScope := fmt.Sprintf("/doc-%d/", result.Document.ID)
+	want := strings.ReplaceAll(withMissing+"\n[下载]("+file+"/download#file)", "/doc-4/", newScope) + example
+	if result.Document.Content != want {
+		t.Fatalf("副本资源地址有误：%q，期望 %q", result.Document.Content, want)
+	}
+	request("DELETE", path, "", cookie, 204)
+	request("GET", strings.Replace(doc, "/doc-4/", newScope, 1), "", nil, 404)
+	request("PUT", fmt.Sprintf("documents/%d/visibility", result.Document.ID), `{"visible":true}`, cookie, 200)
+	for i, src := range sources {
+		redirect(strings.Replace(src, "/doc-4/", newScope, 1), nil, contents[i])
+	}
 	if len(store) != len(sources) {
 		t.Fatal("复制和恢复资源不能重新上传云端文件")
 	}

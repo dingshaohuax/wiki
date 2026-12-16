@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { externalAssetURL, transferAsset, uploadFile } from '../src/api/upload.ts'
+import { coverInput, externalAssetURL, isSvgCover, previewCover, transferAsset, uploadFile } from '../src/api/upload.ts'
 
 const path = '/api/documents/7/assets'
 const hash = 'VcZND81vnV98goCThX4_3w' // SHA-256("photo") 的前 16 字节
@@ -8,6 +8,7 @@ const prefix = hash + '_20261215-234501_'
 const object = prefix + '%E7%A4%BA%E4%BE%8B%20%23%2B%25_%28100%25%29~.webp'
 const asset = { url: '/api/assets/doc-7/' + object, size: 12, contentType: 'image/webp' }
 const photo = name => new File(['photo'], name, { type: 'image/jpeg' })
+const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/></svg>'
 const signal = () => new AbortController().signal
 
 test('外链转存排除本站、相对地址、临时链接、带凭据和非标准端口的地址', () => {
@@ -201,6 +202,57 @@ test('站点图标和横幅按各自用途查重，不能互换引用或上传�
   await assert.rejects(uploadFile('site-icon', photo('icon.jpg'), signal()), /站内地址/)
 })
 
+test('本地预览和已保存的 SVG 封面使用相同的显示方式，忽略网址参数和片段', () => {
+  assert.equal(isSvgCover('/api/assets/book-cover/token.' + prefix + 'python.svg'), true)
+  assert.equal(isSvgCover('https://example.org/icon.SVG?v=1#logo'), true)
+  assert.equal(isSvgCover('https://example.org/cover.png?name=logo.svg'), false)
+  assert.equal(isSvgCover(''), false)
+  assert.equal(isSvgCover(new File([svg], 'icon', { type: 'image/svg+xml' })), true)
+  assert.equal(isSvgCover(photo('photo.jpg')), false)
+})
+
+test('封面选择器接受 SVG，预览仅有 viewBox 的文件时补全缺失的图片类型', async () => {
+  const accept = coverInput.accept.split(',')
+  assert.ok(accept.includes('image/svg+xml') && accept.includes('.svg'))
+  for (const type of ['image/svg+xml', '', 'application/octet-stream']) {
+    const file = new File([svg], 'logo.SVG', { type })
+    assert.equal(isSvgCover(file), true)
+    const preview = previewCover(file)
+    assert.equal(preview.file, file)
+    try {
+      const response = await fetch(preview.src)
+      assert.equal(response.headers.get('Content-Type'), 'image/svg+xml')
+      assert.equal(await response.text(), svg)
+    } finally {
+      URL.revokeObjectURL(preview.src)
+    }
+  }
+  assert.equal(previewCover(new File([svg], 'logo.svg', { type: 'text/html' })), undefined)
+})
+
+test('手册、分类、站点图标、横幅、正文和导入的 SVG 都原样上传，无需位图解码或转码', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch')
+  for (const target of ['book-cover', 'category-cover', 'site-icon', 'site-banner', 7, 'import']) {
+    const cover = target !== 7 && target !== 'import'
+    const path = cover ? '/api/assets/' + target : `/api/documents/${target}/assets`
+    const scope = target === 7 ? 'doc-7' : target
+    const url = `/api/assets/${scope}/${cover ? 'token.' : ''}${prefix}logo.svg`
+    for (const type of ['image/svg+xml', '', 'application/octet-stream']) {
+      const file = new File([svg], 'logo.svg', { type })
+      fetch.mock.mockImplementation(async (request, options) => {
+        if (!options.body) return Response.json({})
+        assert.equal(request, path + '?filename=logo.svg')
+        assert.equal(options.headers['Content-Type'], 'image/svg+xml')
+        assert.equal(options.body, file)
+        return Response.json({ url })
+      })
+      assert.deepEqual(await uploadFile(target, file, signal()), {
+        url, file: { name: file.name, size: file.size, type: 'image/svg+xml' },
+      })
+    }
+  }
+})
+
 test('封面未命中时按用途上传，校验原样保留的图片像素并清理预览地址', async t => {
   let height = 4001
   globalThis.Image = class {
@@ -234,6 +286,7 @@ test('封面的格式和体积限制不影响文档附件', async t => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ ...asset, size: large.size }))
   await assert.rejects(uploadFile('book-cover', pdf, signal()), /JPG/)
   await assert.rejects(uploadFile('book-cover', large, signal()), /5 MiB/)
+  await assert.rejects(uploadFile('site-banner', new File([large], 'large.svg'), signal()), /5 MiB/)
   assert.equal(fetch.mock.callCount(), 0)
   await assert.rejects(uploadFile('book-cover', photo('x.jpg'), signal()), /5 MiB/)
   assert.equal((await uploadFile(7, large, signal())).file.size, large.size)

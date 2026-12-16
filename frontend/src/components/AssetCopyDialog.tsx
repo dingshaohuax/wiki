@@ -18,7 +18,7 @@ export default function AssetCopyDialog({ counts, visibilityHints, deletedCount,
   const cancel = () => finish('cancel')
   const cancelLabel = convert ? '取消转换' : '取消粘贴'
   const recovery = deletedCount + unmatchedCount > 0
-  const title = convert ? '将引用转为本文资源' : '确认复制资源'
+  const title = convert ? '转为本文资源' : '确认复制资源'
   const summary = [
     counts.image && `${counts.image} 张图片`, counts.audio && `${counts.audio} 段音频`,
     counts.video && `${counts.video} 个视频`, counts.attachment && `${counts.attachment} 个附件`,
@@ -38,8 +38,9 @@ export default function AssetCopyDialog({ counts, visibilityHints, deletedCount,
       </header>
       <div>
         <div id="asset-copy-hint">
-          <p>本次将{convert ? '转换' : '复制'} {summary}。</p>
-          <p>保存后，本文读者都能访问这些资源。</p>
+          <p>{convert ? `将为 ${summary} 生成本文专用的地址。` : `本次将复制 ${summary}。`}</p>
+          <p>确认{convert ? '转换' : '复制'}并保存后，即使来源文档被删除，本文读者仍能访问这些资源。</p>
+          {convert && <p className="chapter-hint">只更新本文中的资源地址，云端文件仍共用。外链和普通链接保持原样。</p>}
         </div>
         {notice && <p className="chapter-hint">{notice}</p>}
         {hasDetails && <details className="asset-copy-details">

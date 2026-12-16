@@ -170,6 +170,8 @@ func TestWiki(t *testing.T) {
 		t.Fatalf("仅刷新 HTML 时不应产生新修订：%v", err)
 	}
 	request("GET", "books/private", "", nil, 404)
+	request("PUT", "books/1", `{"categoryId":1,"path":"private","title":"手册","cover":"`+cover+`","description":"新简介","position":0}`, cookie, 200)
+	request("GET", "books/private", "", nil, 404)
 	request("GET", "documents/1", "", nil, 404)
 	request("GET", "/doc/1", "", cookie, 404)
 	checkChapters("documents/recent", nil)
@@ -306,6 +308,9 @@ func TestWiki(t *testing.T) {
 		checkImportAssets(t, cookie, request, checkHTML)
 		checkCleanup(t, tx, cookie, request)
 	}()
+	checkDuplicateDocument(t, cookie, request, checkHTML)
+	request("POST", "books", `{"categoryId":1,"path":"default","title":"默认公开","cover":"","description":"","position":0}`, cookie, 201)
+	request("GET", "books/default", "", nil, 200)
 	// 预期的外键冲突会中止测试事务，回到保存点后继续检查会话。
 	if err := tx.SavePoint("before_delete").Error; err != nil {
 		t.Fatal(err)

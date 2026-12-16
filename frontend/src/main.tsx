@@ -4,7 +4,6 @@ import { createBrowserRouter, Link, Navigate, ScrollRestoration, useLocation, us
 import { RouterProvider } from 'react-router/dom'
 import { LuArrowLeft, LuCircleCheck, LuSearch, LuX } from 'react-icons/lu'
 import { request, type Session } from './api/wiki'
-import Library from './pages/Library'
 import { finishReaderBoot, syncDocumentPage } from './pages/documentPage'
 import AccountMenu from './components/AccountMenu'
 import AuthDialog from './components/AuthDialog'
@@ -14,6 +13,7 @@ import ReaderSkeleton from './components/ReaderSkeleton'
 import ReaderTheme, { readTheme } from './components/ReaderTheme'
 import { SiteBrand, SiteProvider, useSite } from './components/Site'
 
+const Library = lazy(() => import('./pages/Library'))
 const Reader = lazy(() => import('./pages/Reader'))
 const ArticleReader = lazy(() => import('./pages/ArticleReader'))
 const Cleanup = lazy(() => import('./pages/Cleanup'))
@@ -129,7 +129,9 @@ function App({ page }: { page: 'recent' | 'books' | 'book' | 'article' | 'guestb
       {standalone && id && <ArticleReader key={id} id={id} appearance={theme.appearance} session={session} />}
       {page === 'book' && path && <Reader key={path} appearance={theme.appearance} path={path} session={session} />}
     </Suspense>}
-    {!reading && page !== 'cleanup' && page !== 'settings' && session && <Library session={session} search={search} page={page} dark={theme.appearance === 'dark'} />}
+    {!reading && page !== 'cleanup' && page !== 'settings' && session && <Suspense fallback={<progress className="library-progress" aria-label="正在加载知识库" />}>
+      <Library session={session} search={search} page={page} dark={theme.appearance === 'dark'} />
+    </Suspense>}
     {(page === 'cleanup' || page === 'settings') && session && (session.admin
       ? <Suspense fallback={<div className="notice">正在加载…</div>}>{page === 'cleanup' ? <Cleanup /> : <Settings />}</Suspense>
       : <Navigate replace to="/recent" />)}

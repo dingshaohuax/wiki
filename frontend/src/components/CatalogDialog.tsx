@@ -1,13 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { LuTrash2, LuUpload, LuX } from 'react-icons/lu'
-import { permissionOf, request, type Book, type Category, type Library } from '../api/wiki'
-import { coverTypes, uploadFile } from '../api/upload'
+import { request, type Book, type Category, type Library } from '../api/wiki'
+import { coverInput, isSvgCover, previewCover, uploadFile } from '../api/upload'
 import CategorySelect from './CategorySelect'
 import Dialog from './Dialog'
 
 export type Edit = { kind: 'category'; item?: Category } | { kind: 'book'; item?: Library['books'][number] }
-
-const permissionLabels = { public: '公开', hidden: '隐藏', password: '密码访问' }
 
 export default function CatalogDialog({ edit, data, selected, close, done }: {
   edit: Edit; data: Library; selected?: number; close: () => void; done: (id: number) => void
@@ -36,9 +34,10 @@ export default function CatalogDialog({ edit, data, selected, close, done }: {
   }, [cover, local])
 
   function chooseCover(file: File) {
-    if (!coverTypes.includes(file.type)) return setError('请选择 JPG、PNG、WebP 或 GIF 图片')
+    const picture = previewCover(file)
+    if (!picture) return setError(coverInput.error)
     setError('')
-    setCover({ file, src: URL.createObjectURL(file) })
+    setCover(picture)
   }
 
   async function submit() {
@@ -93,11 +92,15 @@ export default function CatalogDialog({ edit, data, selected, close, done }: {
             placeholder="vue-guide" title="/book/ 后填写小写英文字母、数字，可用短横线分隔" />
         </span></label>
       </>}
-      <label><span className="description-label">简介</span><textarea name="description" maxLength={500} rows={2} defaultValue={item?.description} /></label>
+      <label><span className="description-label" id="description-label">简介</span>
+        <textarea name="description" maxLength={500} rows={category ? 3 : 2} defaultValue={item?.description}
+          aria-labelledby="description-label" aria-describedby={category ? 'description-hint' : undefined} />
+        {category && <small id="description-hint">支持基础 Markdown 语法</small>}
+      </label>
       <div className="cover-field">
         {preview ? <div className="cover-selected">封面
           <div className="cover-preview">
-            <img src={local ? cover.src : cover} alt="封面预览"
+            <img src={local ? cover.src : cover} alt="封面预览" data-svg={isSvgCover(local ? cover.file : cover)}
               onError={() => { if (local) setError('读取封面失败，请选择有效的图片') }} />
             <span>{local ? cover.file.name : '已上传封面'}</span>
             <button type="button" className="icon-btn" aria-label="移除封面" disabled={busy}
@@ -106,24 +109,18 @@ export default function CatalogDialog({ edit, data, selected, close, done }: {
         </div> : <label>封面<input type="url" value={cover} maxLength={2048} disabled={busy}
           onChange={e => { setCover(e.target.value); setError('') }} placeholder="图片网址"
           title={category ? '留空使用默认封面' : '留空使用默认封面，外部图片网址不受手册权限保护'} /></label>}
-        <input type="file" hidden ref={fileInput} accept={coverTypes.join(',')} onChange={e => {
+        <input type="file" hidden ref={fileInput} accept={coverInput.accept} onChange={e => {
           const file = e.currentTarget.files?.[0]
           e.currentTarget.value = ''
           if (file) chooseCover(file)
         }} />
         <button type="button" className="btn" disabled={busy} onClick={() => fileInput.current?.click()}
-          title="JPG、PNG、WebP 或 GIF，压缩后最大 5 MiB" aria-label={preview ? '更换封面' : '上传封面'}>
+          title={coverInput.hint} aria-label={preview ? '更换封面' : '上传封面'}>
           <LuUpload />{preview ? '更换' : '上传'}
         </button>
       </div>
-      {!category && <div className="form-pair">
-        <label>排序<input type="number" min={-2147483648} max={2147483647} required
-          name="position" defaultValue={book?.position ?? Math.min(2147483647, (data.books.at(-1)?.position ?? 0) + 1)} /></label>
-        <small>
-          <span>{book ? `当前权限为「${permissionLabels[permissionOf(book)]}」` : '新手册默认隐藏'}</span>
-          进入编辑模式，点击书名旁的图标设置权限。
-        </small>
-      </div>}
+      {!category && <label>排序<input type="number" min={-2147483648} max={2147483647} required
+        name="position" defaultValue={book?.position ?? Math.min(2147483647, (data.books.at(-1)?.position ?? 0) + 1)} /></label>}
     </> : <label>输入「{name}」确认删除{label}{book ? `及其中 ${book.documentCount} 篇文档` : ''}。此操作无法撤销。
       <input autoFocus required value={confirmName} onChange={e => setConfirmName(e.target.value)} /></label>}
     {error && <p role="alert">{error}</p>}

@@ -25,6 +25,16 @@ type DocumentList struct {
 	Documents []DocumentSummary `json:"documents"`
 }
 
+type DuplicateDocument struct {
+	Version int64  `json:"version" minimum:"1"`
+	Content string `json:"content"`
+}
+
+type DuplicateResult struct {
+	Document Document `json:"document"`
+	DocumentList
+}
+
 type ImportDocuments struct {
 	ResolveLinks bool          `json:"resolveLinks,omitempty"`
 	BookID       int64         `json:"bookId" minimum:"1"`
@@ -163,7 +173,7 @@ func documentPreview(markdown string) (string, string) {
 	return first, image
 }
 
-// 新建、导入、移动和删除都先锁同一行手册，避免并发修改导致目录成环或误删新子文档。
+// 修改目录前先锁同一行手册，避免并发修改导致目录成环或误删新子文档。
 func lockBook(tx *gorm.DB, bookID, documentID int64) (int64, error) {
 	q := tx.Select("id").Clauses(clause.Locking{Strength: "UPDATE"})
 	if documentID != 0 {
@@ -268,6 +278,73 @@ func appendDocuments(db *gorm.DB, batch ImportDocuments) ([]DocumentSummary, err
 			result[i] = docs[i].DocumentSummary
 		}
 		return nil
+	})
+	return result, err
+}
+
+func duplicateDocument(db *gorm.DB, id int64, input DuplicateDocument) (DuplicateResult, error) {
+	var result DuplicateResult
+	var source Document
+	if err := db.Select("title, content, version").Take(&source, id).Error; err != nil {
+		return result, err
+	}
+	// 客户端只标记需要换址的资源，去掉标记后必须与已保存的正文完全一致。
+	const changed = "原文档已修改，请刷新后再创建副本"
+	if input.Version != source.Version || strings.ReplaceAll(input.Content, "\x00", "") != source.Content {
+		return result, huma.Error409Conflict(changed)
+	}
+	var targetID int64
+	if err := db.Raw("SELECT nextval(pg_get_serial_sequence('documents', 'id'))").Scan(&targetID).Error; err != nil {
+		return result, err
+	}
+	content, err := resolveDuplicateAssets(targetID, input.Content)
+	if err != nil {
+		return result, err
+	}
+	if utf8.RuneCountInString(content) > 2_000_000 {
+		return result, huma.Error413RequestEntityTooLarge("文档正文不能超过 200 万字")
+	}
+	const suffix = "（副本）"
+	runes := []rune(source.Title)
+	title := string(runes[:min(len(runes), 180-utf8.RuneCountInString(suffix))]) + suffix
+	if err := validateDocument(title, content); err != nil {
+		return result, err
+	}
+	html := documentHTML(content)
+
+	// 正文渲染期间不占用写锁。锁定后复核版本，并按原文档的最新位置插入同级副本。
+	err = db.Transaction(func(tx *gorm.DB) error {
+		bookID, err := lockBook(tx, 0, id)
+		if err != nil {
+			return err
+		}
+		var current Document
+		if err := tx.Select("parent_id, version").Clauses(clause.Locking{Strength: "UPDATE"}).Take(&current, id).Error; err != nil {
+			return err
+		}
+		if current.Version != input.Version {
+			return huma.Error409Conflict(changed)
+		}
+		var siblings []int64
+		if err := tx.Model(&Document{}).Where("book_id = ? AND parent_id IS NOT DISTINCT FROM ?", bookID, current.ParentID).
+			Order("position, id").Pluck("id", &siblings).Error; err != nil {
+			return err
+		}
+		at := slices.Index(siblings, id) + 1
+		result.Document.Content = content
+		if err := tx.Raw(`INSERT INTO documents (id, book_id, parent_id, title, content, html, visible, position)
+			VALUES (?, ?, ?, ?, ?, ?, false, ?)`+returningSummary,
+			targetID, bookID, current.ParentID, title, content, html, at+1).Scan(&result.Document.DocumentSummary).Error; err != nil {
+			return err
+		}
+		var parentID int64
+		if current.ParentID != nil {
+			parentID = *current.ParentID
+		}
+		if err := orderSiblings(tx, parentID, slices.Insert(siblings, at, targetID)); err != nil {
+			return err
+		}
+		return listDocuments(tx, bookID, &result.Documents)
 	})
 	return result, err
 }

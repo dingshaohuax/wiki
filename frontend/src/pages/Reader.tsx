@@ -5,9 +5,10 @@ import {
   LuArrowLeft, LuArrowRight, LuBookOpen, LuEyeOff, LuFilePlus2, LuMenu,
 } from 'react-icons/lu'
 import { permissionOf, request, type Access, type Article, type Book, type DocumentNode, type DocumentPlacement, type DocumentSummary, type Permission, type Session } from '../api/wiki'
-import { uploadFile } from '../api/upload'
+import { isSvgCover, uploadFile } from '../api/upload'
 import useAssetAction from '../components/useAssetAction'
 import { replaceAssetLink } from '../components/documentLinks'
+import { duplicateContent } from '../components/duplicateDocument'
 import DocumentDialog, { type DocumentAction } from '../components/DocumentDialog'
 import { BookPermissionButton, PermissionDialog, UnlockForm } from '../components/Permission'
 import AssetCopyDialog, { type AssetConfirmation } from '../components/AssetCopyDialog'
@@ -98,7 +99,7 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
   const { article, open, update: updateDraft, flush, dirty, saving, failure, saveStatus, setComposing } =
     useDocument(saved => setPage(prev => prev && withTitle(prev, saved)))
   const locked = busy || loading !== undefined
-  const assetAction = useAssetAction(admin && mode === 'write' && !locked ? article?.id : undefined, instance, setOperation)
+  const { action: assetAction, transferring } = useAssetAction(admin && mode === 'write' && !locked ? article?.id : undefined, instance, setOperation)
   const editing = mode !== 'read'
   const source = mode === 'source'
   const base = `/book/${path}`
@@ -417,6 +418,12 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
     importInput.current?.click()
   }
 
+  function openInserted(doc: Article, focusTitle: boolean) {
+    prepared.current = doc
+    inserted.current = { id: doc.id, focusTitle }
+    void navigate(href(doc), { state: { from, chapterId: doc.id } })
+  }
+
   async function create(parentId: number | null, file?: File) {
     if (moving || locked) return
     if (!editing && !await changeMode('write')) return
@@ -447,9 +454,7 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
         setPage(prev => prev && { book, documents: [...prev.documents, first] })
         setOperation(undefined)
       }
-      prepared.current = first
-      inserted.current = { id: first.id, focusTitle: !file }
-      void navigate(href(first), { state: { from, chapterId: first.id } })
+      openInserted(first, !file)
     } catch (e) {
       setOperation({ state: 'error', message: (e as Error).message })
     } finally {
@@ -461,6 +466,27 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
     if (moving || locked) return
     setDialogError('')
     setDialog(action)
+  }
+
+  async function prepareDuplicate(node: DocumentNode) {
+    if (moving || locked || dialog) return
+    closePanel()
+    if (transferring || instance.current?.view.dom.querySelector('.md-editor-upload-placeholder')) {
+      return setOperation({ state: 'feedback', message: '资源仍在上传或转存，请完成后再创建副本。' })
+    }
+    setBusy(true)
+    setOperation(undefined)
+    try {
+      if (!await flush()) return
+      // 菜单也能复制未打开的章节。统一读取保存后的正文和版本，供确认和提交使用。
+      const doc = await getArticle(node.id, true)
+      const draft = duplicateContent(doc.content, window.location.origin)
+      ask({ type: 'duplicate', node: { ...node, title: doc.title, version: doc.version }, draft })
+    } catch (e) {
+      setOperation({ state: 'error', message: (e as Error).message })
+    } finally {
+      setBusy(false)
+    }
   }
 
   async function savePermission(permission: Permission, password?: string) {
@@ -496,6 +522,16 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
     setBusy(true)
     setDialogError('')
     try {
+      if (dialog.type === 'duplicate') {
+        const { content, externalCount } = dialog.draft
+        const result = await request<{ document: Article; documents: DocumentSummary[] }>(
+          url + '/duplicate', 'POST', { version: node.version, content })
+        setPage({ book, documents: result.documents })
+        setDialog(undefined)
+        setOperation({ state: 'feedback', message: '已创建隐藏副本' + (externalCount ? `，${externalCount} 项资源保留原链接` : '') })
+        openInserted(result.document, true)
+        return
+      }
       if (type === 'slug') {
         const result = await request<DocumentSummary>(url + '/slug', 'PUT', { slug })
         setPage(prev => prev && { book, documents: prev.documents.map(d =>
@@ -667,7 +703,7 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
     {panel && <button className="reader-backdrop" aria-label="关闭导航" tabIndex={-1} onClick={closePanel} />}
     <aside className="reader-chapters" id="reader-chapters" inert={panel === 'outline'}>
       <div className="reader-book">
-        <img src={book.cover || '/covers/sea.svg'} alt="" />
+        <img src={book.cover || '/covers/sea.svg'} data-svg={isSvgCover(book.cover)} alt="" />
         <strong>{book.title}</strong>
         {editing && <BookPermissionButton permission={permissionOf(book)} disabled={locked || moving}
           onClick={() => ask({ type: 'permission' })} />}
@@ -677,6 +713,7 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
       <DocumentSidebar nodes={roots} selectedId={loading?.id ?? selected?.id} editable={editing} disabled={locked} moving={moving}
         chapterLink={chapterLink}
         onInsertChild={id => finishInput(() => void create(id))} onImportChild={pickFile}
+        onDuplicate={node => finishInput(() => void prepareDuplicate(node))}
         onConvertAssets={() => finishInput(convertAssets)}
         onRequestDelete={node => ask({ type: 'delete', node })} onRequestSlugChange={node => ask({ type: 'slug', node })}
         onRequestPermission={node => ask({ type: 'permission', node })}

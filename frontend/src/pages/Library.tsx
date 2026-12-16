@@ -1,13 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import useInfiniteScroll from 'react-infinite-scroll-hook'
 import { Link, NavLink, useLocation, useNavigate, useParams } from 'react-router'
 import {
   LuArrowLeft, LuBookOpen, LuBookPlus, LuClock3, LuEyeOff, LuFileText, LuFolderPlus, LuFolders,
-  LuLockKeyhole, LuPencil, LuSearchX,
+  LuLockKeyhole, LuPencil,
 } from 'react-icons/lu'
 import { permissionOf, request, type Library as Catalog, type RecentDocument, type Session } from '../api/wiki'
+import { isSvgCover } from '../api/upload'
 import CatalogDialog, { type Edit } from '../components/CatalogDialog'
 import Comments from '../components/Comments'
+import MarkdownDescription from '../components/MarkdownDescription'
 import { useSite } from '../components/Site'
 import SiteBanner from '../components/SiteBanner'
 
@@ -30,9 +32,9 @@ export default function Library({ session, search, page, dark }: {
   }
   useEffect(load, [])
 
-  if (!data) return <div className="notice" role="status">
-    {error || '正在加载知识库…'} {error && <button className="btn" onClick={load}>重试</button>}
-  </div>
+  if (!data) return error
+    ? <div className="notice" role="alert">{error} <button className="btn" onClick={load}>重试</button></div>
+    : <progress className="library-progress" aria-label="正在加载知识库" />
   const { categories, books } = data
   const active = categories.find(c => c.id === Number(categoryId))
   const collection = active ? books.filter(b => b.categoryId === active.id) : books
@@ -51,7 +53,8 @@ export default function Library({ session, search, page, dark }: {
     return <article className="book" key={b.id}>
       <Link to={`/book/${b.path}`} state={{ from }} className="open-book">
         <div className="cover">
-          {b.cover && <img alt="" src={b.cover} onError={e => { e.currentTarget.hidden = true }} key={b.cover} />}
+          {b.cover && <img alt="" src={b.cover} data-svg={isSvgCover(b.cover)}
+            onError={e => { e.currentTarget.hidden = true }} key={b.cover} />}
           {permission === 'hidden' && <span className="book-access"><LuEyeOff aria-hidden />隐藏</span>}
           {permission === 'password' && <span className="book-access"><LuLockKeyhole aria-hidden />密码访问</span>}
         </div>
@@ -81,7 +84,6 @@ export default function Library({ session, search, page, dark }: {
       <NavLink className="tab" to={page === 'recent' ? from : '/recent'}>最近发布</NavLink>
       <NavLink className="tab" to={booksLink()}>全部手册</NavLink>
       {(artalkServer || page === 'guestbook') && <NavLink className="tab" to="/guestbook">留言板</NavLink>}
-      {admin && <NavLink className="tab" to="/admin/cleanup" state={{ from }}>资源清理</NavLink>}
     </nav>}
     {admin && page === 'books' && !categoryId && <div className="manage">
       <button className="btn" onClick={() => setEdit({ kind: 'category' })}><LuFolderPlus />新建分类</button>
@@ -104,22 +106,52 @@ export default function Library({ session, search, page, dark }: {
               </Link>
               <span>{group.length} 本</span>
             </h2>
-            {c.description && <p>{c.description}</p>}
+            <MarkdownDescription content={c.description} variant="compact" />
           </header>
           {group.map(renderBook)}
         </section>
       })}
     </section>}
-    {page === 'books' && !matches.length && <div className="empty">
-      {q ? <LuSearchX /> : <LuBookOpen />}
-      <h2>{q ? '没有找到匹配的手册' : admin ? '还没有手册' : '暂无可见手册'}</h2>
+    {page === 'books' && !matches.length && <LibraryStatus icon={q ? 'search' : 'book'}
+      title={q ? '没有找到匹配的手册' : admin ? '还没有手册' : '暂无可见手册'}>
       {q ? <p>换个关键词，或在全部手册中搜索。</p> : admin && <p>
         {categoryId ? '请到「全部手册」新建手册。' : categories.length ? '点击「新建手册」开始整理文档。' : '从新建一个分类开始。'}
       </p>}
-    </div>}
+    </LibraryStatus>}
     {edit && <CatalogDialog edit={edit} data={data} selected={active?.id} close={() => setEdit(undefined)}
       done={id => { setEdit(undefined); void navigate(booksLink(id), { replace: true }); load() }} />}
   </main>
+}
+
+const statusIcons = {
+  book: <>
+    <path d="M2 10v17c7-1 11 0 16 2.5 5-2.5 10-3.5 16-2.5V10" opacity=".65" />
+    <path d="M18 10q-6-4.5-13-3v16q7-1.5 13 3 6-4.5 13-3V7q-7-1.5-13 3Z" fill="currentColor" fillOpacity=".06" />
+    <path d="M18 10v16" />
+  </>,
+  document: <>
+    <path d="M5 9v20a3 3 0 0 0 3 3h17" opacity=".55" />
+    <path d="M9 7a3 3 0 0 1 3-3h12l7 7v14a3 3 0 0 1-3 3H12a3 3 0 0 1-3-3Z" fill="currentColor" fillOpacity=".06" />
+    <path d="M24 4v5a2 2 0 0 0 2 2h5M14 13h5m-5 4h12m-12 4h8" />
+  </>,
+  search: <>
+    <circle cx="15.5" cy="15.5" r="11" fill="currentColor" fillOpacity=".06" />
+    <path d="M23.5 23.5l8 8" />
+  </>,
+}
+
+function LibraryStatus({ icon, title, loading, children }: {
+  icon: keyof typeof statusIcons; title: string; loading?: boolean; children?: ReactNode
+}) {
+  return <div className="empty" role="status" aria-busy={loading}>
+    <svg aria-hidden="true" width="1em" height="1em" viewBox="0 0 36 36"
+      fill="none" stroke="currentColor" strokeLinejoin="round" strokeLinecap="round">
+      {statusIcons[icon]}
+      {icon === 'search' && !loading && <path d="M12.5 12.5l6 6m0-6-6 6" />}
+    </svg>
+    <h2>{title}</h2>
+    {children}
+  </div>
 }
 
 const publishedTime = new Intl.DateTimeFormat('zh-CN', {
@@ -154,10 +186,12 @@ function RecentDocuments({ query, from, books }: { query: string; from: string; 
     return () => clearTimeout(timer)
   }, [])
 
-  if (!docs.length && !loading && !error) return <div className="empty">
-    {query ? <LuSearchX /> : <LuFileText />}
-    <h2>{query ? '没有找到匹配的文档' : '暂无公开文档'}</h2>
-  </div>
+  if (!docs.length && !error) {
+    const title = query
+      ? (loading ? '正在查找匹配的文档' : '没有找到匹配的文档')
+      : (loading ? '正在加载文档' : '暂无公开文档')
+    return <LibraryStatus icon={query ? 'search' : 'document'} title={title} loading={loading} />
+  }
   return <>
     <ul className="recent-docs" aria-label="最近发布">
       {docs.map(d => {
@@ -173,9 +207,12 @@ function RecentDocuments({ query, from, books }: { query: string; from: string; 
               <time dateTime={date}><LuClock3 />{d.createdAt || d.version === 1 ? '发布于' : '更新于'} {publishedTime.format(new Date(date))}</time>
             </div>
             {image && <img key={image} src={image} alt="" loading="lazy" referrerPolicy="no-referrer"
+              data-svg={image === cover && isSvgCover(image)}
               onError={({ currentTarget }) => {
-                if (cover && currentTarget.getAttribute('src') !== cover) currentTarget.src = cover
-                else currentTarget.hidden = true
+                if (cover && currentTarget.getAttribute('src') !== cover) {
+                  currentTarget.dataset.svg = String(isSvgCover(cover))
+                  currentTarget.src = cover
+                } else currentTarget.hidden = true
               }} />}
           </Link>
         </li>
