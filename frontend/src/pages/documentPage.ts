@@ -24,6 +24,37 @@ export function takeInitialDocument(chapter: DocumentSummary) {
   discardInitialArticle()
 }
 
+// 空 alt 的破图可能缩成 0×0。只标记编辑器的展示层，保留原图供选中、替换和复制。
+export function watchImageErrors(body: HTMLElement) {
+  const selector = '[data-node="image"] [data-resize-wrapper] > img'
+  function showError(image: HTMLImageElement) {
+    const wrapper = image.parentElement!
+    const alt = image.alt.trim()
+    wrapper.role = 'img'
+    wrapper.ariaLabel = alt ? `图片加载失败（${alt}）` : '图片加载失败'
+  }
+  function onImage({ target, type }: Event) {
+    if (!(target instanceof HTMLImageElement) || !target.matches(selector)) return
+    if (type === 'error') return showError(target)
+    // 更换地址时编辑器可能复用原节点。
+    const wrapper = target.parentElement!
+    if (wrapper.role === 'img') {
+      wrapper.role = null
+      wrapper.ariaLabel = null
+    }
+  }
+  body.addEventListener('error', onImage, true)
+  body.addEventListener('load', onImage, true)
+  // onCreate 前已失败的图片不会再派发 error。
+  for (const image of body.querySelectorAll<HTMLImageElement>(selector)) {
+    if (image.complete && !image.naturalWidth) showError(image)
+  }
+  return () => {
+    body.removeEventListener('error', onImage, true)
+    body.removeEventListener('load', onImage, true)
+  }
+}
+
 // 编辑器创建时 Mermaid 等异步预览可能还没排版。只在首屏等待，避免阻塞后续切章。
 export function waitForPreviews(body: HTMLElement, reveal: () => void) {
   const pending = () => body.querySelector('[aria-busy="true"]')

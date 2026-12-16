@@ -4,7 +4,7 @@ import { LuChevronDown, LuClock3, LuThumbsUp } from 'react-icons/lu'
 import type { Article } from '../api/wiki'
 import { enableImageCopy } from '../components/imageCopy'
 import { OutlineProgress } from '../components/ReaderOutline'
-import { waitForPreviews } from './documentPage'
+import { waitForPreviews, watchImageErrors } from './documentPage'
 import { untitled } from './useDocument'
 
 export type RichEditor = Parameters<typeof scrollToAnchor>[0]
@@ -20,6 +20,7 @@ export function useReaderNavigation() {
     if (editor.isDestroyed || !editor.view.dom.isConnected) return false
     instance.current = editor
     enableImageCopy(editor)
+    editor.once('destroy', watchImageErrors(editor.view.dom))
     if (document.getElementById('initial-article')) setPreviewBody(editor.view.dom)
     editor.view.dom.setAttribute('aria-label', '文档正文')
     return true
