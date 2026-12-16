@@ -226,6 +226,10 @@ dialog.modal::backdrop { background: #15293155; backdrop-filter: blur(3px) }
 }
 .modal textarea { resize: vertical }
 .modal input:focus, .modal textarea:focus { outline: 2px solid var(--accent) }
+.modal:has(.code-field) label {
+  display: grid; grid-template-columns: 3em minmax(0, 1fr); gap: 12px; align-items: center;
+}
+.modal:has(.code-field) input:focus { outline: none; border-color: var(--accent) }
 .code-field, .cover-field { display: flex; gap: 10px; align-items: flex-end }
 .code-field label, .cover-field > :first-child { flex: 1; min-width: 0 }
 .code-field .btn { min-width: 7.5em; font-variant-numeric: tabular-nums }
@@ -345,9 +349,9 @@ form:has(.cover-field) label, .cover-selected {
   .manage .btn { padding-inline: 7px; font-size: 13px; gap: 4px }
 }
 @media (max-width: 500px), (min-width: 600px) and (max-height: 540px) {
-  .modal.book-form { padding: 16px }
+  .modal.book-form, .modal:has(.code-field) { padding: 16px }
   .book-form form { --label-gap: 10px; gap: 11px }
-  .cover-field { gap: 6px }
+  .code-field, .cover-field { gap: 6px }
   .cover-field .btn { padding-inline: 9px; gap: 4px }
   .cover-preview { gap: 5px }
   .cover-preview img { width: 44px }
