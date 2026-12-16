@@ -79,7 +79,7 @@ func TestCommentAdmin(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer admin.Close()
-	handler := newHandler(nil, admin)
+	handler, _ := newHandler(nil, admin)
 	var cookie *http.Cookie
 	request := func(method, path, body string, status int) *httptest.ResponseRecorder {
 		t.Helper()

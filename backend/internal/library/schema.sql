@@ -73,12 +73,16 @@ BEGIN
 END;
 $$;
 
--- 只有一份清理计划。next_run 为空表示关闭，启用时绑定当前存储空间。
-CREATE TABLE IF NOT EXISTS wiki_asset_cleanup (
+-- 仅首次建站写入默认值，重启或升级时保留管理员的配置。
+CREATE TABLE IF NOT EXISTS wiki_site_settings (
     singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
-    run_time text NOT NULL DEFAULT '03:00' CHECK (run_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
-    bucket text NOT NULL DEFAULT '',
-    next_run timestamptz,
-    last_run jsonb
+    name varchar(80) NOT NULL DEFAULT '丁的知识库' CHECK (btrim(name) <> ''),
+    brand varchar(24) NOT NULL DEFAULT 'Wiki' CHECK (btrim(brand) <> ''),
+    title varchar(80) NOT NULL DEFAULT '丁的知识库' CHECK (btrim(title) <> ''),
+    subtitle varchar(200) NOT NULL DEFAULT '记录技术与生活，整理一路上的思考。',
+    icon varchar(2048) NOT NULL DEFAULT '',
+    banner varchar(2048) NOT NULL DEFAULT ''
 );
-INSERT INTO wiki_asset_cleanup DEFAULT VALUES ON CONFLICT DO NOTHING;
+ALTER TABLE wiki_site_settings
+    ADD COLUMN IF NOT EXISTS asset_cleanup_enabled boolean NOT NULL DEFAULT true;
+INSERT INTO wiki_site_settings DEFAULT VALUES ON CONFLICT DO NOTHING;

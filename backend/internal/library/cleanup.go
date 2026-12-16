@@ -2,10 +2,10 @@ package library
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -14,10 +14,17 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+// AssetCleanup 由同一服务的管理接口和定时任务共享。执行结果只保留在内存中。
+type AssetCleanup struct {
+	db      *gorm.DB
+	storage *dogecloud.Client
+	last    atomic.Pointer[cleanupRun]
+}
+
 type cleanupSettings struct {
-	Enabled bool   `json:"enabled" gorm:"-"`
+	Enabled bool   `json:"enabled" gorm:"column:asset_cleanup_enabled"`
 	Bucket  string `json:"bucket,omitempty" gorm:"-"`
-	Time    string `json:"time" gorm:"column:run_time" pattern:"^([01][0-9]|2[0-3]):[0-5][0-9]$"`
+	Time    string `json:"time" gorm:"-"`
 }
 
 type cleanupRun struct {
@@ -31,12 +38,10 @@ type cleanupRun struct {
 }
 
 type cleanupState struct {
-	Configured    bool            `json:"configured" gorm:"-"`
-	BucketChanged bool            `json:"bucketChanged,omitempty" gorm:"-"`
-	Settings      cleanupSettings `json:"settings" gorm:"embedded"`
-	NextRun       *time.Time      `json:"nextRun,omitempty"`
-	LastRun       *cleanupRun     `json:"lastRun,omitempty" gorm:"serializer:json"`
-	Bucket        string          `json:"-"`
+	Configured bool            `json:"configured"`
+	Settings   cleanupSettings `json:"settings"`
+	NextRun    *time.Time      `json:"nextRun,omitempty"`
+	LastRun    *cleanupRun     `json:"lastRun,omitempty"`
 }
 
 type cleanupSelection struct {
@@ -60,59 +65,60 @@ type cleanupScan struct {
 
 var cleanupZone = time.FixedZone("UTC+8", 8*60*60)
 
-func (s cleanupSettings) next(now time.Time) *time.Time {
-	if !s.Enabled {
-		return nil
-	}
-	at, err := time.Parse("15:04", s.Time)
-	if err != nil {
-		return nil
-	}
+func nextCleanup(now time.Time) time.Time {
 	y, m, d := now.In(cleanupZone).Date()
-	next := time.Date(y, m, d, at.Hour(), at.Minute(), 0, 0, cleanupZone)
+	next := time.Date(y, m, d, 3, 0, 0, 0, cleanupZone)
 	if !next.After(now) {
 		next = next.AddDate(0, 0, 1)
 	}
-	return &next
+	return next
 }
 
-func cleanupConfig(db *gorm.DB, storage *dogecloud.Client) (cleanupState, error) {
+func (c *AssetCleanup) status(db *gorm.DB) (cleanupState, error) {
 	var state cleanupState
-	err := db.Table("wiki_asset_cleanup").Take(&state).Error
-	state.Configured = storage != nil
-	state.Settings.Enabled = state.NextRun != nil
-	if storage != nil {
-		state.Settings.Bucket = storage.Bucket()
-		state.BucketChanged = state.Settings.Enabled && state.Bucket != storage.Bucket()
+	err := db.Table("wiki_site_settings").Select("asset_cleanup_enabled").
+		Where("singleton").Take(&state.Settings).Error
+	if err != nil {
+		return state, err
 	}
-	return state, err
+	next := nextCleanup(time.Now())
+	state.Settings.Time = next.Format("15:04")
+	state.Configured = c.storage != nil
+	if c.storage != nil {
+		state.Settings.Bucket = c.storage.Bucket()
+		if state.Settings.Enabled {
+			state.NextRun = &next
+		}
+	}
+	state.LastRun = c.last.Load()
+	return state, nil
 }
 
-func registerCleanup(admin huma.API, db *gorm.DB, storage *dogecloud.Client) {
+func registerCleanup(admin huma.API, db *gorm.DB, storage *dogecloud.Client) *AssetCleanup {
 	const path = "/api/admin/cleanup"
+	c := &AssetCleanup{db: db, storage: storage}
 	huma.Get(admin, path, func(ctx context.Context, _ *struct{}) (*body[cleanupState], error) {
-		state, err := cleanupConfig(db.WithContext(ctx), storage)
+		state, err := c.status(db.WithContext(ctx))
 		return &body[cleanupState]{state}, httpError(err)
 	})
-	huma.Put(admin, path, func(ctx context.Context, in *body[cleanupSettings]) (*body[cleanupState], error) {
-		s := in.Body
-		var bucket string
-		if s.Enabled {
+	type cleanupSwitch struct {
+		Enabled bool   `json:"enabled"`
+		Bucket  string `json:"bucket,omitempty"`
+	}
+	huma.Put(admin, path, func(ctx context.Context, in *body[cleanupSwitch]) (*body[cleanupState], error) {
+		if in.Body.Enabled {
 			if storage == nil {
 				return nil, assetUnavailable()
 			}
-			if s.Bucket != storage.Bucket() {
+			if in.Body.Bucket != storage.Bucket() {
 				return nil, huma.Error409Conflict("存储空间已更换，请刷新后重新确认计划")
 			}
-			bucket = storage.Bucket()
 		}
 		q := db.WithContext(ctx)
-		err := q.Exec(`UPDATE wiki_asset_cleanup SET run_time = ?, bucket = ?, next_run = ?`,
-			s.Time, bucket, s.next(time.Now())).Error
-		if err != nil {
-			return nil, httpError(err)
+		if err := affected(q.Exec("UPDATE wiki_site_settings SET asset_cleanup_enabled = ? WHERE singleton", in.Body.Enabled)); err != nil {
+			return nil, err
 		}
-		state, err := cleanupConfig(q, storage)
+		state, err := c.status(q)
 		return &body[cleanupState]{state}, httpError(err)
 	})
 	huma.Post(admin, path+"/scan", func(ctx context.Context, _ *struct{}) (*body[cleanupScan], error) {
@@ -141,9 +147,10 @@ func registerCleanup(admin huma.API, db *gorm.DB, storage *dogecloud.Client) {
 			}
 			seen[name] = true
 		}
-		state, err := runCleanup(ctx, db, storage, &in.Body)
+		state, err := c.run(ctx, &in.Body)
 		return &body[cleanupState]{state}, httpError(err)
 	})
+	return c
 }
 
 func scanAssets(db *gorm.DB, assets []dogecloud.Asset) (cleanupScan, error) {
@@ -163,56 +170,41 @@ func scanAssets(db *gorm.DB, assets []dogecloud.Asset) (cleanupScan, error) {
 	return scan, nil
 }
 
-// 计划和手动清理争用同一行。跨进程仅允许一个执行者，拿到锁后再判断是否到期。
-func runCleanup(ctx context.Context, db *gorm.DB, storage *dogecloud.Client, selection *cleanupSelection) (cleanupState, error) {
+// 手动和定时清理共用站点设置行锁，同时防止清理期间更换站点图片。
+func (c *AssetCleanup) run(ctx context.Context, selection *cleanupSelection) (cleanupState, error) {
 	var state cleanupState
+	var run *cleanupRun
 	scheduled := selection == nil
-	// 浏览器在删除请求发出后断线，也要保留数据库锁并记下执行结果。
+	// 删除已发出后，即使浏览器断线，也要等云端操作结束再释放引用锁。
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	recordCtx, finish := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute+20*time.Second)
+	lockCtx, finish := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute+20*time.Second)
 	defer finish()
-	err := db.WithContext(recordCtx).Transaction(func(tx *gorm.DB) error {
-		q := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"})
-		if scheduled {
-			q = q.Where("next_run <= ?", time.Now())
-		}
+	err := c.db.WithContext(lockCtx).Transaction(func(tx *gorm.DB) error {
 		var err error
-		state, err = cleanupConfig(q, storage)
+		state, err = c.status(tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}))
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			if scheduled {
-				return nil
-			}
-			return huma.Error409Conflict("已有清理任务在执行，请稍后重试")
+			return huma.Error409Conflict("资源清理或站点设置正在更新，请稍后重试")
 		}
 		if err != nil {
 			return err
 		}
-		run := &cleanupRun{Scheduled: scheduled}
-		if scheduled && state.BucketChanged {
-			run.Error = "存储空间已更换，定时清理已关闭，请核对后重新开启"
-			state.Settings.Enabled = false
-		} else {
-			// 保存点保证查询失败也能记录结果。删除失败时保留此前已成功的批次统计。
-			err = tx.Transaction(func(work *gorm.DB) error {
-				return cleanAssets(ctx, work, storage, selection, run)
-			})
-			if err != nil {
-				run.Error = httpError(err).Error()
-			}
+		if scheduled && !state.Settings.Enabled {
+			return nil
 		}
-		run.At = time.Now()
-		state.LastRun = run
-		if scheduled {
-			state.NextRun = state.Settings.next(run.At)
-		}
-		raw, err := json.Marshal(run)
-		if err != nil {
-			return err
-		}
-		return tx.Exec("UPDATE wiki_asset_cleanup SET last_run = ?::jsonb, next_run = ?", string(raw), state.NextRun).Error
+		run = &cleanupRun{Scheduled: scheduled}
+		return cleanAssets(ctx, tx, c.storage, selection, run)
 	})
-	return state, err
+	if run == nil {
+		return state, err
+	}
+	if err != nil {
+		run.Error = httpError(err).Error()
+	}
+	run.At = time.Now()
+	c.last.Store(run)
+	state.LastRun = run
+	return state, nil
 }
 
 func cleanAssets(ctx context.Context, tx *gorm.DB, storage *dogecloud.Client, selection *cleanupSelection, run *cleanupRun) error {
@@ -261,25 +253,24 @@ func cleanAssets(ctx context.Context, tx *gorm.DB, storage *dogecloud.Client, se
 	return nil
 }
 
-// ScheduleAssetCleanup 只在服务进程启动。错过的计划合并为一次，完成后安排下一次。
-func ScheduleAssetCleanup(ctx context.Context, db *gorm.DB) {
-	storage := dogecloud.FromEnv()
-	if storage == nil {
+// Schedule 每天北京时间 03:00 读取开关。启动时只安排下一次，不补跑。
+func (c *AssetCleanup) Schedule(ctx context.Context) {
+	if c.storage == nil {
 		return
 	}
-	ticker := time.NewTicker(time.Minute)
-	defer ticker.Stop()
 	for {
-		state, err := runCleanup(ctx, db, storage, nil)
-		if err != nil {
-			log.Printf("定时清理检查失败: %v", err)
-		} else if state.LastRun != nil {
-			log.Printf("定时清理结果: %+v", *state.LastRun)
-		}
+		timer := time.NewTimer(time.Until(nextCleanup(time.Now())))
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			return
-		case <-ticker.C:
+		case <-timer.C:
+		}
+		state, err := c.run(ctx, nil)
+		if err != nil {
+			log.Printf("定时清理检查失败: %v", err)
+		} else if state.Settings.Enabled && state.LastRun != nil {
+			log.Printf("定时清理结果: %+v", *state.LastRun)
 		}
 	}
 }

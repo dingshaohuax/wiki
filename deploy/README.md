@@ -38,18 +38,29 @@ COMMIT;
 ALTER TABLE public.wiki_documents ADD COLUMN IF NOT EXISTS html text;
 ```
 
-## 已有站点升级资源清理
+## 已有站点升级站点设置
 
-生产容器使用 `WIKI_AUTO_MIGRATE=false`，GitHub Actions 仅更新二进制文件。发布前，备份数据库，用表所有者执行新版 [schema.sql](../backend/internal/library/schema.sql)，再为现有运行账号增加以下权限。以下示例在有仓库文件的 PostgreSQL 宿主机上从仓库根目录执行，使用上文的容器和账号名。
+生产容器关闭了自动迁移。发布前，备份数据库并用表所有者执行新版 [schema.sql](../backend/internal/library/schema.sql)，然后为运行账号授权。脚本只在首次创建设置时填入默认值，重复执行会保留已保存的名称、图片和标题。
 
 ```sh
 docker exec -i postgres psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d wiki -f - < backend/internal/library/schema.sql
-docker exec -i postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d wiki <<'SQL'
-GRANT SELECT, UPDATE ON public.wiki_asset_cleanup TO wiki_web;
-SQL
+docker exec -i postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d wiki -c 'GRANT SELECT, UPDATE ON public.wiki_site_settings TO wiki_web;'
 ```
 
-新安装默认关闭定时清理，重复执行建表脚本会保留已有计划。若试用过按天保留文件的版本，请在升级前复核计划。新版清理会处理所有未引用的文件，包括刚上传的文件。所有 Wiki 实例应使用同一数据库和存储空间。清理前请确认 `wiki/assets/` 目录由当前站点独占，并为多吉云 API 密钥授予[删除文件](https://docs.dogecloud.com/oss/api-file-delete)权限。切换存储空间前先关闭计划，核对新空间后再启用。到期时若检测到空间名变化，服务会停用原计划。切换数据库、还原备份或复制生产库到测试环境前，也应关闭计划并隔离存储，避免旧数据库误删线上资源。
+共用存储空间的实例都升级后再上传站点图片。旧版资源清理无法识别站点图标和横幅。Artalk 继续使用原有的站点标识和可见性策略。
+
+## 已有站点升级资源清理
+
+清理功能仅使用站点设置表中的 `asset_cleanup_enabled` 开关，无需单独的清理表或额外授权。按[站点设置升级步骤](#已有站点升级站点设置)执行新版建表脚本即可。已建好站点设置表的环境也可单独执行以下 SQL，重复执行会保留已保存的开关状态。
+
+```sql
+ALTER TABLE public.wiki_site_settings
+    ADD COLUMN IF NOT EXISTS asset_cleanup_enabled boolean NOT NULL DEFAULT true;
+```
+
+**新增开关默认开启，每天北京时间 03:00 自动清理。** 旧版的计划、空间名和执行记录不会导入。升级前确认 `wiki/assets/` 由当前 Wiki 独占，多吉云 API 密钥具备[删除文件](https://docs.dogecloud.com/oss/api-file-delete)权限。切换存储空间或复制生产库到其他环境前，先关闭开关并隔离存储。若需关闭，可在「资源清理」页操作，或在启动服务前执行 `UPDATE public.wiki_site_settings SET asset_cleanup_enabled = false WHERE singleton;`。
+
+所有实例共用数据库中的开关。执行结果只保留在处理该任务的服务进程内，重启后清空。升级不会删除旧表。
 
 ## 首次部署
 

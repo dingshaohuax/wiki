@@ -97,7 +97,7 @@ func PublicDocuments(db *gorm.DB) *gorm.DB {
 
 const bookFields = "id, category_id, title, description, cover, path, position, " + accessFields
 
-func Register(api huma.API, db *gorm.DB, comments *artalk.Client) {
+func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup {
 	api.UseMiddleware(withReader)
 	books := func(ctx context.Context) *gorm.DB {
 		q := db.WithContext(ctx).Model(&Book{})
@@ -270,7 +270,8 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) {
 	if comments != nil {
 		registerComments(admin, db, comments)
 	}
-	registerAssets(api, admin, db, dogecloud.FromEnv())
+	storage := dogecloud.FromEnv()
+	registerAssets(api, admin, db, storage)
 	registerPermissions(api, admin, db)
 
 	huma.Post(admin, "/api/categories", func(ctx context.Context, in *body[CategoryDraft]) (*body[Category], error) {
@@ -367,6 +368,7 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) {
 	huma.Delete(admin, "/api/documents/{id}", func(ctx context.Context, in *deleteDocumentInput) (*struct{}, error) {
 		return nil, httpError(deleteDocument(db.WithContext(ctx), in.ID, in.Cascade))
 	})
+	return registerCleanup(admin, db, storage)
 }
 
 func created(op *huma.Operation) { op.DefaultStatus = http.StatusCreated }

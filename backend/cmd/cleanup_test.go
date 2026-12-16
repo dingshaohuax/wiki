@@ -10,8 +10,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dingshaohuax/wiki/backend/internal/dogecloud"
+	"github.com/dingshaohuax/wiki/backend/internal/library"
 	"gorm.io/gorm"
 )
 
@@ -47,6 +49,38 @@ func (s *cleanupStore) RoundTrip(req *http.Request) (*http.Response, error) {
 		return s.assetStore.RoundTrip(req)
 	}
 	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(response))}, nil
+}
+
+func checkCleanupStatus(t *testing.T, body, bucket string, enabled bool) {
+	t.Helper()
+	var status struct {
+		Configured bool
+		Settings   struct {
+			Enabled      *bool
+			Bucket, Time string
+		}
+		NextRun time.Time
+	}
+	if json.Unmarshal([]byte(body), &status) != nil || status.Configured != (bucket != "") ||
+		status.Settings.Enabled == nil || *status.Settings.Enabled != enabled ||
+		status.Settings.Bucket != bucket || status.Settings.Time != "03:00" {
+		t.Fatalf("定时设置错误，预期空间 %q、开启 %t、北京时间 03:00，得到 %s", bucket, enabled, body)
+	}
+	if enabled && status.Configured {
+		if status.NextRun.In(time.FixedZone("UTC+8", 8*60*60)).Format("15:04:05") != "03:00:00" {
+			t.Fatalf("下次运行时间应为北京时间 03:00：%s", body)
+		}
+	} else if strings.Contains(body, `"nextRun"`) {
+		t.Fatalf("未配置存储或已关闭时不应显示下次执行时间：%s", body)
+	}
+}
+
+func checkUnconfiguredCleanup(t *testing.T, cookie *http.Cookie,
+	request func(string, string, string, *http.Cookie, int) *httptest.ResponseRecorder) {
+	t.Helper()
+	checkCleanupStatus(t, request("GET", "admin/cleanup", "", cookie, 200).Body.String(), "", true)
+	request("POST", "admin/cleanup/scan", "", cookie, 503)
+	request("PUT", "admin/cleanup", `{"enabled":true}`, cookie, 503)
 }
 
 func checkCleanup(t *testing.T, db *gorm.DB, cookie *http.Cookie,
@@ -85,14 +119,27 @@ func checkCleanup(t *testing.T, db *gorm.DB, cookie *http.Cookie,
 	exec(`UPDATE wiki_books SET cover = ? WHERE id = 1`, "/api/assets/book-cover/ABC."+dogecloud.EscapeName(book))
 	exec(`UPDATE wiki_categories SET cover = ? WHERE id = 1`, "/api/assets/category-cover/ABC."+base64.RawURLEncoding.EncodeToString([]byte(category)))
 	get := func() string { return request("GET", path, "", cookie, 200).Body.String() }
-	if initial := get(); !strings.Contains(initial, `"enabled":false`) || strings.Contains(initial, "nextRun") {
-		t.Fatalf("默认应关闭：%s", initial)
+	checkEnabled := func(want bool) {
+		t.Helper()
+		checkCleanupStatus(t, get(), "wiki", want)
+		var saved bool
+		if err := db.Raw("SELECT asset_cleanup_enabled FROM wiki_site_settings WHERE singleton").Row().Scan(&saved); err != nil || saved != want {
+			t.Fatalf("站点设置中清理开关应为 %t，实际为 %t，错误 %v", want, saved, err)
+		}
 	}
-	request("PUT", path, `{"enabled":true,"bucket":"wiki","time":"25:00"}`, cookie, 422)
-	request("PUT", path, `{"enabled":true,"bucket":"wiki","time":"04:30"}`, cookie, 200)
-	if saved := get(); !strings.Contains(saved, `"time":"04:30"`) || !strings.Contains(saved, "nextRun") || !strings.Contains(saved, `"bucket":"wiki"`) {
-		t.Fatalf("未保存定时设置或空间名：%s", saved)
+	checkEnabled(true)
+	request("PUT", path, `{"enabled":false}`, cookie, 200)
+	checkEnabled(false)
+	if err := library.Init(db); err != nil {
+		t.Fatal(err)
 	}
+	checkEnabled(false)
+	request("PUT", path, `{"enabled":true,"bucket":"wiki","time":"04:30"}`, cookie, 422)
+	request("PUT", path, `{"enabled":true}`, cookie, 409)
+	request("PUT", path, `{"enabled":true,"bucket":"different"}`, cookie, 409)
+	checkEnabled(false)
+	request("PUT", path, `{"enabled":true,"bucket":"wiki"}`, cookie, 200)
+	checkEnabled(true)
 	var scan struct {
 		Bucket                  string
 		Total, TotalBytes, Used int
@@ -117,7 +164,6 @@ func checkCleanup(t *testing.T, db *gorm.DB, cookie *http.Cookie,
 		request("POST", path+"/run", `{"bucket":"wiki","names":`+string(names)+`}`, cookie, 422)
 	}
 	request("POST", path+"/run", fmt.Sprintf(`{"bucket":"different","names":[%q]}`, abandoned), cookie, 409)
-	request("PUT", path, `{"bucket":"different","enabled":true,"time":"04:30"}`, cookie, 409)
 	// 预览后只查重命中的旧文件和刚上传的文件仍可删除，已保存到正文的新引用必须跳过。
 	hit := request("GET", "documents/import/assets?hash=QxztaRaiohoVbjhwGv5Vuw", "", cookie, 200)
 	if !strings.Contains(hit.Body.String(), "/api/assets/import/"+dogecloud.EscapeName(reused)) {
@@ -138,8 +184,6 @@ func checkCleanup(t *testing.T, db *gorm.DB, cookie *http.Cookie,
 	if status := get(); !strings.Contains(status, `"failed":1`) || !strings.Contains(status, `"freedBytes":0`) || !strings.Contains(status, `"error"`) {
 		t.Fatalf("未记录删除失败：%s", status)
 	}
-	request("PUT", path, `{"enabled":false,"time":"04:30"}`, cookie, 200)
-	if strings.Contains(get(), "nextRun") {
-		t.Fatal("关闭后仍有下次运行时间")
-	}
+	request("PUT", path, `{"enabled":false}`, cookie, 200)
+	checkEnabled(false)
 }

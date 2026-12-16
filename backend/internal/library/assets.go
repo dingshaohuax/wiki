@@ -91,8 +91,6 @@ type copyResult struct {
 }
 
 func registerAssets(api, admin huma.API, db *gorm.DB, storage *dogecloud.Client) {
-	registerCleanup(admin, db, storage)
-
 	type lookupAsset struct {
 		Target       string `path:"target"`
 		Hash         string `query:"hash" required:"true" maxLength:"22"`

@@ -8,11 +8,12 @@ import { request } from '../api/wiki'
 import Dialog from '../components/Dialog'
 import './cleanup.css'
 
-type Settings = { enabled: boolean; time: string; bucket?: string }
+type Settings = { enabled: boolean; readonly time: string; bucket?: string }
+type Action = 'enable' | 'disable' | 'scan' | 'run'
 type Run = {
   at: string; scheduled: boolean; deleted: number; freedBytes: number; skipped: number; failed: number; error?: string
 }
-type Status = { configured: boolean; settings: Settings; bucketChanged?: boolean; nextRun?: string; lastRun?: Run }
+type Status = { configured: boolean; settings: Settings; nextRun?: string; lastRun?: Run }
 type FileItem = { name: string; size: number; uploadedAt: string }
 type Scan = { bucket: string; total: number; totalBytes: number; used: number; candidates: FileItem[] }
 
@@ -34,11 +35,9 @@ function filename(file: FileItem) { return file.name.replace(/^[\w-]{22}_\d{8}-\
 export default function Cleanup() {
   const { state } = useLocation()
   const [data, setData] = useState<Status>()
-  const [draft, setDraft] = useState<Settings>()
   const [scan, setScan] = useState<Scan>()
-  const [busy, setBusy] = useState<'save' | 'scan' | 'run'>()
+  const [busy, setBusy] = useState<Action>()
   const [error, setError] = useState('')
-  const [saved, setSaved] = useState(false)
   const [confirm, setConfirm] = useState<'enable' | FileItem[]>()
   const cancel = useRef<HTMLButtonElement>(null)
 
@@ -51,19 +50,11 @@ export default function Cleanup() {
   if (!data) return <div className="notice" role="status">
     {error || '正在加载清理设置…'} {error && <button className="btn" onClick={load}>重试</button>}
   </div>
-  const { configured, settings, bucketChanged, nextRun, lastRun } = data
-  const form = draft ?? settings
-  const dirty = form.enabled !== settings.enabled || form.time !== settings.time
-  const blocked = !configured || !!busy || dirty
+  const { configured, settings, nextRun, lastRun } = data
+  const blocked = !configured || !!busy
 
-  function change(values: Partial<Settings>) {
-    setDraft({ ...form, ...values })
-    setSaved(false)
-  }
-
-  async function submit(action: 'save' | 'scan' | 'run') {
+  async function submit(action: Action) {
     setBusy(action)
-    setSaved(false)
     setError('')
     try {
       if (action === 'scan') {
@@ -72,19 +63,16 @@ export default function Cleanup() {
         if (result.bucket !== settings.bucket) throw new Error('存储空间已更换，请重新加载后扫描。')
         result.candidates.sort((a, b) => b.size - a.size)
         setScan(result)
-      } else if (action === 'save') {
-        const status = await request<Status>(endpoint, 'PUT', form)
+      } else if (action === 'enable' || action === 'disable') {
+        const status = await request<Status>(endpoint, 'PUT', { enabled: action === 'enable', bucket: settings.bucket })
         if (scan && scan.bucket !== status.settings.bucket) setScan(undefined)
         setData(status)
-        setDraft(undefined)
-        setSaved(true)
       } else if (scan && Array.isArray(confirm)) {
         // 请求中断时，部分对象可能已经删除。下一批始终从新的扫描结果选择。
         setScan(undefined)
         setData(await request<Status>(endpoint + '/run', 'POST', {
           names: confirm.map(file => file.name), bucket: scan.bucket,
         }))
-        setDraft(undefined)
       }
     } catch (e) {
       setError((e as Error).message)
@@ -97,8 +85,7 @@ export default function Cleanup() {
   return <main className="wrap cleanup">
     <Link className="back-link" to={state?.from ?? '/recent'}><LuArrowLeft />返回知识库</Link>
     <h1>资源清理</h1>
-    <p>只核对当前知识库已保存的文档、分类封面和手册封面。请确保多吉云的 <code>{settings.bucket && settings.bucket + '/'}wiki/assets/</code> 目录仅供本站使用。</p>
-    {bucketChanged && <p role="alert">存储空间已更换。请关闭原计划，或调整设置后确认在新空间执行。</p>}
+    <p>核对已保存的文档、分类和手册封面、站点图标及首页横幅。请确保多吉云的 <code>{settings.bucket && settings.bucket + '/'}wiki/assets/</code> 目录仅供本站使用。</p>
     {error && <p role="alert">{error} <button className="btn" onClick={() => location.reload()}>重新加载</button></p>}
     <div className="cleanup-layout">
       <section className="cleanup-storage">
@@ -108,7 +95,6 @@ export default function Cleanup() {
             <LuScanSearch />{busy === 'scan' ? '正在扫描…' : scan ? '重新扫描' : '开始扫描'}
           </button>
         </header>
-        {dirty && <p className="cleanup-tip">请先保存或取消设置更改，再扫描和清理。</p>}
         {!configured ? <div className="empty" role="status">
           <LuDatabase /><h2>未配置对象存储</h2><p>请先配置多吉云存储、加速域名和 CDN 鉴权密钥。配置前不会执行定时清理。</p>
         </div> : scan ? <Results scan={scan} blocked={blocked} select={setConfirm} />
@@ -119,34 +105,25 @@ export default function Cleanup() {
           </div>}
         {lastRun && <LastRun run={lastRun} />}
       </section>
-      <form className="cleanup-settings" onSubmit={e => {
-        e.preventDefault()
-        if (!dirty || busy) return
-        if (form.enabled && (bucketChanged || !settings.enabled)) setConfirm('enable')
-        else void submit('save')
-      }}>
+      <section className="cleanup-settings">
         <header className="cleanup-toggle">
           <h2><LuClock3 /><label htmlFor="cleanup-enabled">定时清理</label></h2>
-          <input id="cleanup-enabled" type="checkbox" role="switch" checked={form.enabled} disabled={!!busy || (!configured && !form.enabled)}
-            onChange={e => change({ enabled: e.target.checked, time: form.time || settings.time })} />
+          <input id="cleanup-enabled" type="checkbox" role="switch" checked={settings.enabled}
+            disabled={!!busy || (!configured && !settings.enabled)}
+            onChange={e => e.target.checked ? setConfirm('enable') : void submit('disable')} />
         </header>
-        <label>每天执行（北京时间）<input type="time" required disabled={!!busy || !configured || !form.enabled}
-          value={form.time} onChange={e => change({ time: e.target.value })} /></label>
-        <p>开启后，每天自动删除已保存内容中没有引用的文件。请避开编辑和导入时段，以免误删刚上传的文件。</p>
-        {configured && !bucketChanged && nextRun && <p className="cleanup-next">{dirty ? '原计划' : '下次执行'} {date(nextRun)}</p>}
-        <footer>
-          {dirty && <button type="button" className="btn" disabled={!!busy} onClick={() => setDraft(undefined)}>取消</button>}
-          {saved && <span role="status"><LuCircleCheck />已保存</span>}
-          <button className="btn primary" disabled={!dirty || !!busy}>{busy === 'save' ? '保存中…' : '保存设置'}</button>
-        </footer>
-      </form>
+        <p className="cleanup-time">每天北京时间 <strong>{settings.time}</strong></p>
+        <p>默认开启，切换后立即保存。清理时会删除未引用的文件，请避开编辑和导入时段。</p>
+        {configured && settings.enabled && nextRun && <p className="cleanup-next" role="status">下次执行 {date(nextRun)}</p>}
+        <p>服务重启后会清空最近一次清理记录。</p>
+      </section>
     </div>
     {confirm && <Dialog title={confirm === 'enable' ? '确认定时清理' : '删除选中的资源？'} form={false}
       className="modal deleting cleanup-confirm" busy={!!busy} busyLabel={confirm === 'enable' ? '保存中…' : '清理中…'}
       cancelRef={cancel} initialFocusRef={cancel} onDismiss={() => setConfirm(undefined)}
-      confirmLabel={confirm === 'enable' ? '确认并保存' : '永久删除'} onConfirm={() => submit(confirm === 'enable' ? 'save' : 'run')}>
+      confirmLabel={confirm === 'enable' ? '确认开启' : '永久删除'} onConfirm={() => submit(confirm === 'enable' ? 'enable' : 'run')}>
       <p>{confirm === 'enable'
-        ? `每天北京时间 ${form.time} 自动删除未引用的文件。刚上传但尚未保存到知识库的文件也会被删除。`
+        ? `每天北京时间 ${settings.time} 自动删除未引用的文件。刚上传但尚未保存到知识库的文件也会被删除。`
         : `已选 ${confirm.length} 个文件，共 ${space(confirm)}。删除前会重新核对已保存的引用，请先完成编辑和导入。`}</p>
       {Array.isArray(confirm) && <ul>{confirm.map(file =>
         <li key={file.name} title={file.name}><bdi>{filename(file)}</bdi> · {bytes(file.size)}</li>)}</ul>}

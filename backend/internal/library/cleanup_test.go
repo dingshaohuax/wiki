@@ -17,17 +17,12 @@ import (
 )
 
 func TestNextCleanup(t *testing.T) {
-	s := cleanupSettings{Time: "03:15"}
-	// UTC 19:15 是次日北京时间 03:15。到点保存的计划从下一天开始。
-	at := time.Date(2026, 12, 30, 19, 15, 0, 0, time.UTC)
-	if s.next(at) != nil {
-		t.Fatal("未启用时不应安排下次清理")
+	// UTC 19:00 是次日北京时间 03:00。到点启动从下一天开始。
+	at := time.Date(2026, 12, 30, 19, 0, 0, 0, time.UTC)
+	if next := nextCleanup(at.Add(-time.Second)); !next.Equal(at) {
+		t.Fatalf("应当在北京时间 03:00 执行，实际 %s", next)
 	}
-	s.Enabled = true
-	if next := s.next(at.Add(-time.Second)); !next.Equal(at) {
-		t.Fatalf("应当在北京时间 03:15 执行，实际 %s", next)
-	}
-	if next := s.next(at); next.Format(time.RFC3339) != "2027-01-01T03:15:00+08:00" {
+	if next := nextCleanup(at); next.Format(time.RFC3339) != "2027-01-01T03:00:00+08:00" {
 		t.Fatalf("已过执行时间应跨天，实际 %s", next)
 	}
 }
@@ -66,10 +61,13 @@ func TestScheduledCleanup(t *testing.T) {
 	defer func() { http.DefaultTransport = previous }()
 	lists := 0
 	var batches []int
-	// 同一秒上传的文件，只有已保存为封面的对象应被保留。
+	// 同一秒上传的文件，已用于封面、站点图标和首页横幅的对象都应保留。
 	prefix := "RBNvo1WzZ4oRRq0W9-hkng_" + time.Now().In(cleanupZone).Format("20060102-150405") + "_"
-	cover := prefix + "0.png"
+	cover, icon, banner := prefix+"0.png", prefix+"1.png", prefix+"2.png"
 	if err := tx.Exec("INSERT INTO wiki_categories (name, cover) VALUES (?, ?)", "分类", "/api/assets/category-cover/ABC."+cover).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Exec("UPDATE wiki_site_settings SET icon = ?, banner = ?", "/api/assets/site-icon/ABC."+icon, "/api/assets/site-banner/ABC."+banner).Error; err != nil {
 		t.Fatal(err)
 	}
 	http.DefaultTransport = cleanupTransport(func(req *http.Request) (*http.Response, error) {
@@ -77,7 +75,7 @@ func TestScheduledCleanup(t *testing.T) {
 		switch req.URL.Path {
 		case "/oss/file/list.json":
 			lists++
-			files := make([]string, 102)
+			files := make([]string, 104)
 			for i := range files {
 				files[i] = fmt.Sprintf(`{"key":"wiki/assets/%s%d.png","fsize":42}`, prefix, i)
 			}
@@ -87,8 +85,10 @@ func TestScheduledCleanup(t *testing.T) {
 			if err := json.NewDecoder(req.Body).Decode(&keys); err != nil {
 				t.Fatal(err)
 			}
-			if slices.Contains(keys, "wiki/assets/"+cover) {
-				t.Fatal("已引用的新封面不应删除")
+			for _, name := range []string{cover, icon, banner} {
+				if slices.Contains(keys, "wiki/assets/"+name) {
+					t.Fatalf("不应删除已使用的图片 %s", name)
+				}
 			}
 			batches = append(batches, len(keys))
 		default:
@@ -96,38 +96,30 @@ func TestScheduledCleanup(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(answer))}, nil
 	})
-	tick := func() cleanupState {
-		t.Helper()
-		state, err := runCleanup(t.Context(), tx, client, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return state
+	c := &AssetCleanup{db: tx, storage: client}
+	initial, err := c.status(tx)
+	if err != nil || !initial.Settings.Enabled || initial.NextRun == nil || initial.LastRun != nil {
+		t.Fatalf("定时清理应默认开启：%+v，%v", initial, err)
 	}
-	due := func(bucket string) {
-		t.Helper()
-		if err := tx.Exec("UPDATE wiki_asset_cleanup SET bucket = ?, next_run = now() - interval '3 days'", bucket).Error; err != nil {
-			t.Fatal(err)
-		}
+	state, err := c.run(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
 	}
-	tick()
-	if lists != 0 {
-		t.Fatal("默认关闭时不应请求存储")
-	}
-	due("wiki")
-	state := tick()
 	run := state.LastRun
 	if run == nil || !run.Scheduled || run.Deleted != 101 || run.FreedBytes != 101*42 ||
 		state.NextRun == nil || !state.NextRun.After(run.At) || !slices.Equal(batches, []int{100, 1}) {
 		t.Fatalf("计划执行有误：%+v 批次 %v", run, batches)
 	}
-	tick()
-	if lists != 1 {
-		t.Fatal("错过多天的定时任务只应执行一次")
+	if err := tx.Exec("UPDATE wiki_site_settings SET asset_cleanup_enabled = false WHERE singleton").Error; err != nil {
+		t.Fatal(err)
 	}
-	due("another")
-	state = tick()
-	if lists != 1 || state.NextRun != nil || state.LastRun == nil || state.LastRun.Error == "" {
-		t.Fatalf("切换空间未关闭计划：%+v", state)
+	state, err = c.run(t.Context(), nil)
+	if err != nil || lists != 1 || state.NextRun != nil || state.LastRun != run {
+		t.Fatalf("关闭后不应再次列举文件或覆盖结果：%+v，%v", state, err)
+	}
+	restarted := &AssetCleanup{db: tx, storage: client}
+	state, err = restarted.status(tx)
+	if err != nil || state.Settings.Enabled || state.LastRun != nil {
+		t.Fatalf("重启后应保持关闭、清空执行结果：%+v，%v", state, err)
 	}
 }

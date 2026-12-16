@@ -66,7 +66,7 @@ func TestWiki(t *testing.T) {
 		return admin
 	}
 	admin := newAdmin()
-	first := newHandler(tx, admin)
+	first, _ := newHandler(tx, admin)
 	handler := first
 	request := func(method, path, body string, cookie *http.Cookie, status int) *httptest.ResponseRecorder {
 		t.Helper()
@@ -145,10 +145,9 @@ func TestWiki(t *testing.T) {
 	}
 
 	if os.Getenv("REDIS_ADDR") != "" {
-		handler = newHandler(tx, newAdmin())
+		handler, _ = newHandler(tx, newAdmin())
 	}
-	request("POST", "admin/cleanup/scan", "", cookie, 503)
-	request("PUT", "admin/cleanup", `{"enabled":true,"time":"00:00"}`, cookie, 503)
+	checkUnconfiguredCleanup(t, cookie, request)
 	request("POST", "categories", category, cookie, 201)
 	request("PUT", "categories/1", `{"name":"知识库","description":"","cover":"/covers/vue.svg"}`, cookie, 422)
 	const cover = "https://example.com/vue.svg"
@@ -312,7 +311,7 @@ func TestWiki(t *testing.T) {
 		oldHandler, oldTransport := handler, http.DefaultTransport
 		defer func() { handler, http.DefaultTransport = oldHandler, oldTransport }()
 		http.DefaultTransport = store
-		handler = newHandler(tx, admin)
+		handler, _ = newHandler(tx, admin)
 		checkAssetScopes(t, store, cookie, request)
 		checkImportAssets(t, cookie, request, checkHTML)
 		checkCleanup(t, tx, cookie, request)

@@ -17,9 +17,9 @@
   min-width: 0; padding: var(--panel-gap);
   border: 1px solid var(--line); border-radius: 15px;
 }
-.cleanup header, .cleanup h2, .cleanup-settings :is(label, footer, span),
+.cleanup header, .cleanup h2,
 .cleanup-select, .cleanup-select :is(label, div) { display: flex; align-items: center; gap: 8px }
-.cleanup header, .cleanup-settings label { justify-content: space-between }
+.cleanup header { justify-content: space-between }
 .cleanup h2 { font-size: 18px; font-weight: 630; line-height: 1.5 }
 .cleanup h2 svg { font-size: 20px; color: var(--accent) }
 .cleanup .empty { padding-block: 56px; font-size: 14px }
@@ -57,13 +57,9 @@
 .cleanup-files span { justify-self: end; font-size: 13px }
 .cleanup-files + .cleanup-history { margin-top: 16px }
 
-.cleanup-settings > label { margin-top: 17px }
-.cleanup-settings input[type=time] {
-  min-width: 0; border: 1px solid var(--playground-control-border); border-radius: 8px;
-  background: var(--playground-surface); padding-inline: 7px; height: 36px; width: 116px;
-}
 .cleanup-settings input:disabled { opacity: .55; cursor: not-allowed }
 .cleanup-settings p { font-size: 13px; margin-top: 10px }
+.cleanup-settings .cleanup-time { margin-top: 18px; font-size: 15px; color: var(--ink) }
 .cleanup-toggle label { cursor: pointer }
 .cleanup-toggle input[type=checkbox] {
   appearance: none; flex: none; width: 40px; height: 23px; padding: 3px;
@@ -73,8 +69,6 @@
 .cleanup-toggle input:checked { background: var(--playground-primary) }
 .cleanup-toggle input:checked::after { transform: translateX(17px) }
 .cleanup-settings .cleanup-next { color: var(--accent) }
-.cleanup-settings footer { justify-content: flex-end; margin-top: 22px }
-.cleanup-settings footer span { margin-right: auto; color: var(--playground-save-success) }
 .cleanup-confirm ul {
   margin: 12px 0; padding: 10px 14px 10px 30px; border-radius: 8px;
   background: color-mix(in srgb, var(--ink) 4%, transparent); font-size: 14px;
@@ -98,9 +92,8 @@
   .cleanup h2 { font-size: 16px }
   .cleanup .btn { padding-inline: 10px; font-size: 13px }
   .cleanup-legend { gap: 4px 12px }
-  .cleanup-settings input[type=time] { font-size: 16px }
 }
 @media (max-width: 380px) {
-  .cleanup header, .cleanup-settings label { flex-wrap: wrap }
+  .cleanup header { flex-wrap: wrap }
   .cleanup .btn { padding-inline: 7px }
 }
