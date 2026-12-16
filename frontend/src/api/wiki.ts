@@ -1,5 +1,5 @@
 export type Session = {
-  admin: boolean; loginEnabled: boolean; passwordEnabled: boolean; passwordNeedsCode?: boolean
+  admin: boolean; username?: string; loginEnabled: boolean; passwordEnabled: boolean; passwordNeedsCode?: boolean
   artalkServer?: string; commentAdmin?: boolean
 }
 export type SiteSettings = {

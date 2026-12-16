@@ -47,20 +47,19 @@ func (a *Auth) Close() error {
 	return nil
 }
 
-// 密码的随机盐也作为会话版本。换密码会使其他设备的会话失效，首次设密前兼容原有会话。
-func (a *Auth) sessionKey(token, salt string) string {
-	if salt != "" {
-		token = salt + "\x00" + token
+func (a *Auth) sessionKey(token, version string) string {
+	if version != "" {
+		token = version + "\x00" + token
 	}
 	return fmt.Sprintf("wiki:session:%x", sha256.Sum256([]byte(strings.ToLower(a.email)+"\x00"+token)))
 }
 
 func (a *Auth) lookupSession(ctx context.Context, token string) (*session, error) {
-	salt, err := a.passwordSalt(ctx)
+	account, err := a.loadAccount(ctx)
 	if err != nil {
 		return nil, err
 	}
-	current := &session{key: a.sessionKey(token, salt), salt: salt}
+	current := &session{key: a.sessionKey(token, account.SessionVersion), account: account}
 	if a.redis != nil {
 		// 旧会话的值为 1，按已超过邮箱验证时限处理。
 		current.verifiedUntil, err = a.redis.Get(ctx, current.key).Int64()

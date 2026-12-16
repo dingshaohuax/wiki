@@ -137,9 +137,9 @@ function App({ page }: { page: 'recent' | 'books' | 'book' | 'article' | 'guestb
     {account === 'documents' && session?.admin && <DocumentSettingsDialog close={() => setAccount(undefined)}
       onSaved={() => setAccount({ saved: '文档设置已保存' })} />}
     {account === 'security' && session?.admin && <PasswordDialog session={session} close={() => setAccount(undefined)}
-      onSaved={() => {
-        setSession({ ...session, passwordEnabled: true, passwordNeedsCode: true })
-        setAccount({ saved: '密码已保存' })
+      onSaved={updated => {
+        setSession(updated)
+        setAccount({ saved: '账户设置已保存' })
       }} />}
     {typeof account === 'object' && <div className="account-saved" role="status"><LuCircleCheck />{account.saved}</div>}
   </>

@@ -20,7 +20,7 @@ import (
 type loginCodes chan string
 
 func (codes loginCodes) Write(p []byte) (int, error) {
-	if m := regexp.MustCompile(`本地登录验证码 ([0-9]{6})`).FindSubmatch(p); m != nil {
+	if m := regexp.MustCompile(`本地(?:登录|设置密码|修改密码|修改用户名)验证码 ([0-9]{6})`).FindSubmatch(p); m != nil {
 		codes <- string(m[1])
 	}
 	return len(p), nil

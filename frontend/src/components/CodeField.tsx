@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react'
 import { request } from '../api/wiki'
 
 type Props = {
-  email?: string; hidden?: boolean; busy: boolean
+  email?: string; usernameOnly?: boolean; hidden?: boolean; busy: boolean
   code: string; onChange: (code: string) => void; onError: (error: string) => void
 }
 
-export default function CodeField({ email, hidden, busy, code, onChange, onError }: Props) {
+export default function CodeField({ email, usernameOnly, hidden, busy, code, onChange, onError }: Props) {
   const [wait, setWait] = useState(0)
   const [sending, setSending] = useState(false)
   useEffect(() => {
@@ -20,8 +20,8 @@ export default function CodeField({ email, hidden, busy, code, onChange, onError
     onError('')
     onChange('')
     try {
-      if (email === undefined) await request('/api/auth/password/code', 'POST')
-      else await request('/api/auth/code', 'POST', { email: email.trim() })
+      if (email !== undefined) await request('/api/auth/code', 'POST', { email: email.trim() })
+      else await request(usernameOnly ? '/api/auth/password/code?usernameOnly=true' : '/api/auth/password/code', 'POST')
       setWait(60)
     } catch (e) {
       onError((e as Error).message)
@@ -30,7 +30,7 @@ export default function CodeField({ email, hidden, busy, code, onChange, onError
     }
   }
 
-  // 切换到密码登录时保留倒计时。
+  // 切换到用户名登录时保留倒计时。
   if (hidden) return null
   return <div className="code-field">
     <label>验证码<input name="code" inputMode="numeric" maxLength={6} autoComplete="one-time-code"

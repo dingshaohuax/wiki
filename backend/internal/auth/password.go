@@ -7,21 +7,26 @@ import (
 	"encoding/base64"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/danielgtaylor/huma/v2"
 	"golang.org/x/crypto/argon2"
 )
 
-// 公开会话只需要知道密码是否已设置。换管理员邮箱时，新邮箱不能继承旧密码。
-func (a *Auth) passwordSalt(ctx context.Context) (string, error) {
+type account struct {
+	Username        string
+	PasswordEnabled bool
+	SessionVersion  string
+}
+
+// 管理员邮箱决定凭据归属。首次使用或更换邮箱时，从默认用户名开始。
+func (a *Auth) loadAccount(ctx context.Context) (account, error) {
+	current := account{Username: "admin"}
 	if a.db == nil {
-		return "", nil
+		return current, nil
 	}
-	var salt string
-	err := a.db.WithContext(ctx).Raw("SELECT salt FROM users WHERE singleton AND email = ?",
-		strings.ToLower(a.email)).Scan(&salt).Error
-	return salt, err
+	err := a.db.WithContext(ctx).Raw(`SELECT username, salt <> '' AS password_enabled, session_version
+		FROM users WHERE singleton AND email = ?`, strings.ToLower(a.email)).Scan(&current).Error
+	return current, err
 }
 
 func passwordHash(password, salt string) string {
@@ -31,7 +36,7 @@ func passwordHash(password, salt string) string {
 
 type passwordLoginInput struct {
 	Body struct {
-		Email    string `json:"email" format:"email" maxLength:"254"`
+		Username string `json:"username"`
 		Password string `json:"password" writeOnly:"true"`
 	}
 }
@@ -40,61 +45,73 @@ func (a *Auth) loginPassword(ctx context.Context, in *passwordLoginInput) (*cook
 	if a.send == nil {
 		return nil, huma.Error403Forbidden("站点未开启登录")
 	}
-	invalid := huma.Error401Unauthorized("邮箱或密码有误")
-	if a.db == nil || utf8.RuneCountInString(in.Body.Password) > 128 {
+	invalid := huma.Error401Unauthorized("用户名或密码有误")
+	username := strings.TrimSpace(in.Body.Username)
+	if a.db == nil || username == "" || strings.TrimSpace(in.Body.Password) == "" {
 		return nil, invalid
 	}
 	// 单管理员的所有实例共享尝试次数，先占一次再计算哈希。限流不影响验证码登录。
-	var credential struct{ Salt, PasswordHash string }
+	var credential struct{ Username, Salt, PasswordHash, SessionVersion string }
 	db := a.db.WithContext(ctx)
 	result := db.Raw(`UPDATE users
 		SET attempts = CASE WHEN retry_at <= now() THEN 1 ELSE attempts + 1 END,
 		    retry_at = CASE WHEN retry_at <= now() THEN now() + interval '1 minute' ELSE retry_at END
 		WHERE singleton AND email = ? AND salt <> '' AND (retry_at <= now() OR attempts < 5)
-		RETURNING salt, password_hash`, strings.ToLower(a.email)).Scan(&credential)
+		RETURNING username, salt, password_hash, session_version`, strings.ToLower(a.email)).Scan(&credential)
 	if result.Error != nil {
 		return nil, huma.Error503ServiceUnavailable("登录服务暂时不可用")
 	}
 	if result.RowsAffected == 0 {
-		salt, err := a.passwordSalt(ctx)
+		current, err := a.loadAccount(ctx)
 		if err != nil {
 			return nil, huma.Error503ServiceUnavailable("登录服务暂时不可用")
 		}
-		if salt == "" {
+		if !current.PasswordEnabled {
 			return nil, invalid
 		}
 		return nil, huma.Error429TooManyRequests("密码尝试次数过多，请稍后重试或使用邮箱验证码登录")
 	}
-	// 不因邮箱不匹配跳过哈希计算，避免通过响应时间猜出管理员邮箱。
+	// 用户名不匹配时也计算哈希，避免通过响应时间猜出用户名。
 	hash := passwordHash(in.Body.Password, credential.Salt)
-	if subtle.ConstantTimeCompare([]byte(hash), []byte(credential.PasswordHash)) != 1 || !strings.EqualFold(in.Body.Email, a.email) {
+	if subtle.ConstantTimeCompare([]byte(hash), []byte(credential.PasswordHash)) != 1 || username != credential.Username {
 		return nil, invalid
 	}
-	result = db.Exec("UPDATE users SET attempts = 0, retry_at = '-infinity' WHERE singleton AND salt = ?", credential.Salt)
+	result = db.Exec("UPDATE users SET attempts = 0, retry_at = '-infinity' WHERE singleton AND session_version = ?", credential.SessionVersion)
 	if result.Error != nil {
 		return nil, huma.Error503ServiceUnavailable("登录服务暂时不可用")
 	}
 	if result.RowsAffected == 0 {
 		return nil, invalid
 	}
-	return a.startSession(ctx, credential.Salt, 0)
+	return a.startSession(ctx, credential.SessionVersion, 0)
 }
 
-type setPasswordInput struct {
+type updateAccountInput struct {
 	Body struct {
-		Password string `json:"password" writeOnly:"true"`
-		Code     string `json:"code,omitempty" writeOnly:"true"`
+		Username *string `json:"username,omitempty"`
+		Password *string `json:"password,omitempty" writeOnly:"true"`
+		Code     string  `json:"code,omitempty" writeOnly:"true"`
 	}
 }
 
-func (a *Auth) setPassword(ctx context.Context, in *setPasswordInput) (*cookieOutput, error) {
+func (a *Auth) updateAccount(ctx context.Context, in *updateAccountInput) (*cookieOutput, error) {
 	current, ok := ctx.Value(sessionKey{}).(*session)
 	if !ok {
 		return nil, huma.Error401Unauthorized("请先登录")
 	}
+	username := current.Username
+	if in.Body.Username != nil {
+		username = strings.TrimSpace(*in.Body.Username)
+		if username == "" || strings.ContainsAny(username, "\x00\r\n") {
+			return nil, huma.Error422UnprocessableEntity("请输入有效的用户名")
+		}
+	}
 	password := in.Body.Password
-	if n := utf8.RuneCountInString(password); n < 15 || n > 128 || strings.TrimSpace(password) == "" || strings.ContainsAny(password, "\r\n") {
-		return nil, huma.Error422UnprocessableEntity("请输入 15 至 128 个字符的密码，不能全为空格或包含换行")
+	if password == nil && username == current.Username {
+		return nil, huma.Error422UnprocessableEntity("请修改用户名或输入新密码")
+	}
+	if password != nil && strings.TrimSpace(*password) == "" {
+		return nil, huma.Error422UnprocessableEntity("密码不能为空")
 	}
 	if time.Now().Unix() >= current.verifiedUntil {
 		if in.Body.Code == "" {
@@ -107,21 +124,31 @@ func (a *Auth) setPassword(ctx context.Context, in *setPasswordInput) (*cookieOu
 	if a.db == nil {
 		return nil, huma.Error503ServiceUnavailable("登录服务暂时不可用")
 	}
+	email, version := strings.ToLower(a.email), rand.Text()
+	updates := map[string]any{
+		"email": email, "username": username, "session_version": version,
+		"attempts": 0, "retry_at": "-infinity",
+	}
+	if password != nil {
+		salt := rand.Text()
+		updates["salt"], updates["password_hash"] = salt, passwordHash(*password, salt)
+	} else if !current.PasswordEnabled {
+		// 新邮箱只设置用户名时，不能继承旧管理员的密码。
+		updates["salt"], updates["password_hash"] = "", ""
+	}
 	// 同一旧会话并发提交时，只允许第一次更新成功。
-	email, salt := strings.ToLower(a.email), rand.Text()
-	result := a.db.WithContext(ctx).Exec(`UPDATE users
-		SET email = ?, salt = ?, password_hash = ?, attempts = 0, retry_at = '-infinity'
-		WHERE singleton AND (CASE WHEN email = ? THEN salt ELSE '' END) = ?`,
-		email, salt, passwordHash(password, salt), email, current.salt)
+	result := a.db.WithContext(ctx).Table("users").
+		Where("singleton AND (CASE WHEN email = ? THEN session_version ELSE '' END) = ?", email, current.SessionVersion).
+		Updates(updates)
 	if result.Error != nil {
-		return nil, huma.Error503ServiceUnavailable("保存密码失败，请稍后重试")
+		return nil, huma.Error503ServiceUnavailable("保存账户设置失败，请稍后重试")
 	}
 	if result.RowsAffected == 0 {
-		return nil, huma.Error409Conflict("密码已更新，请重新登录")
+		return nil, huma.Error409Conflict("账户设置已更新，请重新登录")
 	}
-	out, err := a.startSession(ctx, salt, 0)
+	out, err := a.startSession(ctx, version, 0)
 	if err != nil {
-		return nil, huma.Error503ServiceUnavailable("密码已保存，会话更新失败，请重新登录")
+		return nil, huma.Error503ServiceUnavailable("账户设置已保存，会话更新失败，请重新登录")
 	}
 	return out, nil
 }

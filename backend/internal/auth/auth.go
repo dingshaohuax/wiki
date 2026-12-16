@@ -28,13 +28,22 @@ const (
 	sessionTTL = 7 * 24 * time.Hour
 )
 
+type codePurpose string
+
+const (
+	loginCode          codePurpose = "登录"
+	setPasswordCode    codePurpose = "设置密码"
+	changePasswordCode codePurpose = "修改密码"
+	changeUsernameCode codePurpose = "修改用户名"
+)
+
 type Auth struct {
 	db           *gorm.DB
 	email        string
 	artalkServer string
 	Comments     *artalk.Client
 	secure       bool
-	send         func(string) error
+	send         func(codePurpose, string) error
 
 	// shortcut: 验证码只在发码进程有效，多实例部署时需粘性路由或共享验证码。
 	mu       sync.Mutex
@@ -79,8 +88,8 @@ func New(db *gorm.DB) (*Auth, error) {
 		return nil, errors.New("USER_EMAIL 应为完整邮箱地址")
 	}
 	if os.Getenv("AUTH_LOG_CODE") == "true" {
-		a.send = func(code string) error {
-			log.Printf("本地登录验证码 %s，5 分钟内有效", code)
+		a.send = func(purpose codePurpose, code string) error {
+			log.Printf("本地%s验证码 %s，5 分钟内有效", purpose, code)
 			return nil
 		}
 	} else if os.Getenv("EMAIL_SMTP_HOST") != "" {
@@ -106,8 +115,8 @@ func validAddress(s string) bool {
 type sessionKey struct{}
 
 type session struct {
+	account
 	key           string
-	salt          string
 	verifiedUntil int64
 }
 
@@ -151,6 +160,7 @@ func (a *Auth) Register(api huma.API) {
 	type sessionOutput struct {
 		Body struct {
 			Admin             bool   `json:"admin"`
+			Username          string `json:"username,omitempty"`
 			LoginEnabled      bool   `json:"loginEnabled"`
 			PasswordEnabled   bool   `json:"passwordEnabled"`
 			PasswordNeedsCode bool   `json:"passwordNeedsCode,omitempty"`
@@ -163,14 +173,15 @@ func (a *Auth) Register(api huma.API) {
 		out.Body.Admin = IsAdmin(ctx)
 		out.Body.LoginEnabled = a.send != nil
 		if current, ok := ctx.Value(sessionKey{}).(*session); ok {
-			out.Body.PasswordEnabled = current.salt != ""
+			out.Body.Username = current.Username
+			out.Body.PasswordEnabled = current.PasswordEnabled
 			out.Body.PasswordNeedsCode = time.Now().Unix() >= current.verifiedUntil
 		} else if out.Body.LoginEnabled {
-			salt, err := a.passwordSalt(ctx)
+			account, err := a.loadAccount(ctx)
 			if err != nil {
 				return nil, huma.Error503ServiceUnavailable("登录服务暂时不可用")
 			}
-			out.Body.PasswordEnabled = salt != ""
+			out.Body.PasswordEnabled = account.PasswordEnabled
 		}
 		out.Body.ArtalkServer = a.artalkServer
 		out.Body.CommentAdmin = out.Body.Admin && a.Comments != nil
@@ -179,12 +190,21 @@ func (a *Auth) Register(api huma.API) {
 	huma.Post(api, "/api/auth/code", a.requestCode)
 	huma.Post(api, "/api/auth/login", a.login)
 	huma.Post(api, "/api/auth/login/password", a.loginPassword)
-	huma.Put(api, "/api/auth/password", a.setPassword)
-	huma.Post(api, "/api/auth/password/code", func(ctx context.Context, _ *struct{}) (*struct{}, error) {
-		if !IsAdmin(ctx) {
+	huma.Put(api, "/api/auth/password", a.updateAccount)
+	huma.Post(api, "/api/auth/password/code", func(ctx context.Context, in *struct {
+		UsernameOnly bool `query:"usernameOnly"`
+	}) (*struct{}, error) {
+		current, ok := ctx.Value(sessionKey{}).(*session)
+		if !ok {
 			return nil, huma.Error401Unauthorized("请先登录")
 		}
-		go a.sendCode()
+		purpose := setPasswordCode
+		if in.UsernameOnly {
+			purpose = changeUsernameCode
+		} else if current.PasswordEnabled {
+			purpose = changePasswordCode
+		}
+		go a.sendCode(purpose)
 		return nil, nil
 	})
 	huma.Post(api, "/api/auth/logout", func(ctx context.Context, _ *struct{}) (*cookieOutput, error) {
@@ -207,12 +227,12 @@ func (a *Auth) requestCode(_ context.Context, in *codeInput) (*struct{}, error) 
 	}
 	// 统一响应，避免通过邮件发送耗时或冷却提示猜测管理员邮箱。
 	if strings.EqualFold(in.Body.Email, a.email) {
-		go a.sendCode()
+		go a.sendCode(loginCode)
 	}
 	return nil, nil
 }
 
-func (a *Auth) sendCode() {
+func (a *Auth) sendCode(purpose codePurpose) {
 	a.mu.Lock()
 	if time.Since(a.sentAt) < time.Minute {
 		a.mu.Unlock()
@@ -227,8 +247,8 @@ func (a *Auth) sendCode() {
 	code := fmt.Sprintf("%06d", n)
 	a.code, a.sentAt, a.tries = code, time.Now(), 5
 	a.mu.Unlock()
-	if err := a.send(code); err != nil {
-		log.Printf("发送登录验证码失败：%v", err)
+	if err := a.send(purpose, code); err != nil {
+		log.Printf("发送%s验证码失败：%v", purpose, err)
 		a.mu.Lock()
 		a.tries = 0
 		a.mu.Unlock()
@@ -261,16 +281,16 @@ func (a *Auth) login(ctx context.Context, in *loginInput) (*cookieOutput, error)
 	if !a.consumeCode(in.Body.Email, in.Body.Code) {
 		return nil, huma.Error401Unauthorized("邮箱或验证码有误，或验证码已失效")
 	}
-	salt, err := a.passwordSalt(ctx)
+	account, err := a.loadAccount(ctx)
 	if err != nil {
 		return nil, huma.Error503ServiceUnavailable("登录服务暂时不可用")
 	}
-	return a.startSession(ctx, salt, time.Now().Add(10*time.Minute).Unix())
+	return a.startSession(ctx, account.SessionVersion, time.Now().Add(10*time.Minute).Unix())
 }
 
-func (a *Auth) startSession(ctx context.Context, salt string, verifiedUntil int64) (*cookieOutput, error) {
+func (a *Auth) startSession(ctx context.Context, version string, verifiedUntil int64) (*cookieOutput, error) {
 	token := rand.Text()
-	if err := a.replaceSession(ctx, a.sessionKey(token, salt), verifiedUntil); err != nil {
+	if err := a.replaceSession(ctx, a.sessionKey(token, version), verifiedUntil); err != nil {
 		return nil, huma.Error503ServiceUnavailable("登录服务暂时不可用")
 	}
 	return a.cookie(token, int(sessionTTL.Seconds())), nil
