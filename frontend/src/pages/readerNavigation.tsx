@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 're
 import { scrollToAnchor, type EditorOutlineItem } from '@dingshaohuax/md-editor'
 import { LuChevronDown, LuClock3, LuThumbsUp } from 'react-icons/lu'
 import type { Article } from '../api/wiki'
-import { enableImageCopy } from '../components/imageCopy'
+import { enableAssetCopy } from '../components/assetCopy'
 import { OutlineProgress } from '../components/ReaderOutline'
 import { waitForPreviews, watchImageErrors } from './documentPage'
 import { untitled } from './useDocument'
@@ -19,7 +19,7 @@ export function useReaderNavigation() {
   function connectEditor(editor: RichEditor) {
     if (editor.isDestroyed || !editor.view.dom.isConnected) return false
     instance.current = editor
-    enableImageCopy(editor)
+    enableAssetCopy(editor)
     editor.once('destroy', watchImageErrors(editor.view.dom))
     if (document.getElementById('initial-article')) setPreviewBody(editor.view.dom)
     editor.view.dom.setAttribute('aria-label', '文档正文')

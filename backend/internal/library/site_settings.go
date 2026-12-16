@@ -52,4 +52,21 @@ func registerSiteSettings(api, admin huma.API, db *gorm.DB) {
 		result := db.WithContext(ctx).Where("singleton").Select("*").Updates(s)
 		return in, affected(result)
 	})
+
+	// 文档偏好与公开站点配置共用一行，单独读写，避免相互覆盖。
+	const documentPath = "/api/admin/document-settings"
+	type documentSettings struct {
+		ReferenceAssets bool `json:"referenceAssets"`
+	}
+	huma.Get(admin, documentPath, func(ctx context.Context, _ *struct{}) (*body[documentSettings], error) {
+		var out body[documentSettings]
+		err := db.WithContext(ctx).Table("wiki_site_settings").Select("reference_assets").
+			Where("singleton").Take(&out.Body).Error
+		return &out, httpError(err)
+	})
+	huma.Put(admin, documentPath, func(ctx context.Context, in *body[documentSettings]) (*body[documentSettings], error) {
+		result := db.WithContext(ctx).Table("wiki_site_settings").Where("singleton").
+			Update("reference_assets", in.Body.ReferenceAssets)
+		return in, affected(result)
+	})
 }

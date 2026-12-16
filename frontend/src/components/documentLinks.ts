@@ -18,7 +18,7 @@ const entities = new Map([
 ])
 const entity = /&(?:#(?:\d{1,7}|[xX][\da-fA-F]{1,6})|[a-zA-Z]+);/g
 const escapes = new RegExp(/\\[!-/:-@\[-`{-~]/.source + '|' + entity.source, 'g')
-const separators = new RegExp(entity.source + '|[?#]', 'g')
+const separators = new RegExp(entity.source + '|' + /\\?[?#]/.source, 'g')
 
 function unescapeToken(token: string) {
   if (token[0] === '\\') return token[1]
@@ -43,7 +43,9 @@ export function linkSuffix(raw: string) {
   return ''
 }
 
-type DocumentLink = { start: number; end: number; url: string }
+export type AssetKind = 'image' | 'audio' | 'video' | 'attachment'
+// 只有独立的资源地址有 kind。普通链接和可能共用的命名定义只参与导入导出等整篇处理。
+type DocumentLink = { start: number; end: number; url: string; kind?: AssetKind }
 
 // 返回原文中可直接替换的地址范围，保留引号、尖括号、附件标题、格式和换行。
 export function documentLinks(content: string): DocumentLink[] {
@@ -51,6 +53,7 @@ export function documentLinks(content: string): DocumentLink[] {
   const definitions = new Map<string, DocumentLink>()
   const used = new Set<string>()
   let literal = ''
+  let media: 'audio' | 'video' | undefined
 
   function tagLinks(tag: string, offset: number) {
     const match = /^<(\/?)([\w-]+)(?=[\s/>])/.exec(tag)
@@ -60,18 +63,39 @@ export function documentLinks(content: string): DocumentLink[] {
       if (match[1] && name === literal) literal = ''
       return
     }
-    if (match[1]) return
+    if (match[1]) {
+      if (name === media) media = undefined
+      return
+    }
     if (/^(code|pre|script|style|textarea)$/.test(name)) literal = name
-    if (!/^(a|img|audio|video|source|track)$/.test(name)) return
-    const wanted = new Set(name === 'a' ? ['href'] : name === 'video' ? ['src', 'poster'] : ['src'])
-    // 逐个读取属性，排除 data-src、title 内的示例以及重复的属性。
-    for (const attr of tag.matchAll(/\s([\w:.-]+)\s*=\s*("[^"]*"|'[^']*'|[^\s"'=<>`]+)/g)) {
-      if (!wanted.delete(attr[1].toLowerCase())) continue
-      const quote = /^['"]/.test(attr[2]) ? 1 : 0
+    if (!/^(a|img|audio|video|source|track|span|div)$/.test(name)) return
+    const attrs = new Map<string, { start: number; end: number; value: string }>()
+    // 逐个读取属性，包括无值的卡片标志，排除 data-src、title 内的示例以及重复的属性。
+    for (const attr of tag.matchAll(/\s([\w:.-]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'=<>`]+))?/g)) {
+      const key = attr[1].toLowerCase()
+      if (attrs.has(key)) continue
+      const value = attr[2] ?? ''
+      const quote = /^['"]/.test(value) ? 1 : 0
       const after = offset + attr.index + attr[0].length
-      const start = after - attr[2].length + quote, end = after - quote
-      const url = decode(content.slice(start, end), true)
-      if (url) links.push({ start, end, url })
+      const start = after - value.length + quote, end = after - quote
+      attrs.set(key, { start, end, value: content.slice(start, end) })
+    }
+    function add(key: string, kind?: AssetKind) {
+      const attr = attrs.get(key)
+      if (!attr) return
+      const url = decode(attr.value, true)
+      if (url) links.push({ start: attr.start, end: attr.end, url, kind })
+    }
+    if (name === 'audio' || name === 'video') {
+      if (!tag.endsWith('/>')) media = name
+      add('src', name)
+      if (name === 'video') add('poster', 'image')
+    } else if (name === 'img') add('src', 'image')
+    else if (name === 'source') add('src', media)
+    else if (name === 'track') add('src', media ? 'attachment' : undefined)
+    else if (name === 'a') add('href')
+    else if (attrs.has('data-upload-file-card') && attrs.get('data-name')?.value) {
+      add('data-url', 'attachment')
     }
   }
 
@@ -90,10 +114,17 @@ export function documentLinks(content: string): DocumentLink[] {
         if (dest) {
           const angle = content[dest.from] === '<' ? 1 : 0
           const start = dest.from + angle, end = dest.to - angle
-          const link = { start, end, url: decode(content.slice(start, end), false) }
+          const link: DocumentLink = { start, end, url: decode(content.slice(start, end), false) }
           if (node.name === 'LinkReference') {
             if (key && !definitions.has(key)) definitions.set(key, link)
-          } else if (link.url) links.push(link)
+          } else if (link.url) {
+            const title = node.node.getChild('LinkTitle')
+            if (node.name === 'Image') link.kind = 'image'
+            else if (title && content.slice(title.from + 1, title.to - 1) === 'attachment' && !content.startsWith('[]', node.from)) {
+              link.kind = 'attachment'
+            }
+            links.push(link)
+          }
         } else if (node.name !== 'LinkReference' && content[node.to - 1] === ']') {
           // [标题][标识]、[标识][]、[标识] 共用第一条同名定义。
           const from = node.from + (node.name === 'Image' ? 2 : 1)

@@ -1,7 +1,7 @@
 import { Accessibility, defaultPreset, PointerActivationConstraints, PointerSensor } from '@dnd-kit/dom'
 import { DragDropProvider, DragOverlay, useDraggable, useDroppable, type DragEndEvent, type DragMoveEvent } from '@dnd-kit/react'
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { LuEllipsisVertical, LuEyeOff, LuFilePlus, LuLink2, LuLockKeyhole, LuShield, LuTrash2, LuUpload } from 'react-icons/lu'
+import { LuEllipsisVertical, LuEyeOff, LuFilePlus, LuFiles, LuLink2, LuLockKeyhole, LuShield, LuTrash2, LuUpload } from 'react-icons/lu'
 import { Link, type LinkProps } from 'react-router'
 import { permissionOf, type DocumentNode, type DocumentPlacement, type Permission } from '../../api/wiki'
 import './style.css'
@@ -15,6 +15,7 @@ interface DocumentSidebarProps {
   chapterLink: (node: DocumentNode) => LinkProps
   onInsertChild: (id: number) => void
   onImportChild: (id: number) => void
+  onConvertAssets: () => void
   onRequestDelete: (node: DocumentNode) => void
   onRequestSlugChange: (node: DocumentNode) => void
   onRequestPermission: (node: DocumentNode) => void
@@ -100,6 +101,9 @@ function DocumentBranch({ node, ancestors, inherited = 'public', ...navigation }
             <button disabled={disabled || navigation.moving} onClick={() => onInsertChild(node.id)}><LuFilePlus aria-hidden="true" />插入子文档</button>
             <button disabled={disabled || navigation.moving} onClick={() => onImportChild(node.id)}><LuUpload aria-hidden="true" />导入子文档</button>
             <button disabled={disabled || navigation.moving} onClick={() => onRequestPermission(node)}><LuShield aria-hidden="true" />权限设置</button>
+            {node.id === selectedId && <button disabled={disabled || navigation.moving} onClick={navigation.onConvertAssets}>
+              <LuFiles aria-hidden="true" />将已有引用转为本文资源…
+            </button>}
             <button disabled={disabled || navigation.moving} className="danger" onClick={() => onRequestDelete(node)}><LuTrash2 aria-hidden="true" />删除文档</button>
             <button disabled={disabled || navigation.moving} onClick={() => onRequestSlugChange(node)}><LuLink2 aria-hidden="true" />自定义 Slug</button>
           </div>

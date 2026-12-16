@@ -82,13 +82,13 @@ func checkAssetScopes(t *testing.T, store assetStore, cookie *http.Cookie,
 			t.Fatalf("导出附件应返回原始文件并禁用内联预览和缓存：%v", headers)
 		}
 	}
-	type copiedImage struct {
+	type copiedAsset struct {
 		Source               string `json:"source"`
 		URL                  string `json:"url"`
 		RequiresConfirmation bool   `json:"requiresConfirmation"`
 		SourceState          string `json:"sourceState"`
 	}
-	checkCopies := func(target int, urls []string, want ...copiedImage) int {
+	checkCopies := func(target int, urls []string, want ...copiedAsset) int {
 		t.Helper()
 		input, err := json.Marshal(map[string][]string{"urls": urls})
 		if err != nil {
@@ -96,11 +96,11 @@ func checkAssetScopes(t *testing.T, store assetStore, cookie *http.Cookie,
 		}
 		res := request("POST", fmt.Sprintf("documents/%d/assets/copy", target), string(input), cookie, 200)
 		var out struct {
-			Images       []copiedImage `json:"images"`
+			Assets       []copiedAsset `json:"assets"`
 			MissingCount int           `json:"missingCount"`
 		}
-		if json.Unmarshal(res.Body.Bytes(), &out) != nil || out.Images == nil || !slices.Equal(out.Images, want) {
-			t.Fatalf("预期复制到文档 %d 的图片为 %+v，实际响应 %s", target, want, res.Body)
+		if json.Unmarshal(res.Body.Bytes(), &out) != nil || out.Assets == nil || !slices.Equal(out.Assets, want) {
+			t.Fatalf("预期复制到文档 %d 的资源为 %+v，实际响应 %s", target, want, res.Body)
 		}
 		return out.MissingCount
 	}
@@ -109,17 +109,17 @@ func checkAssetScopes(t *testing.T, store assetStore, cookie *http.Cookie,
 		t.Helper()
 		res := request("POST", "documents/1/assets/copy", `{"urls":["`+source+`"]}`, cookie, 200)
 		var out struct {
-			Images []struct {
+			Assets []struct {
 				SourceTitle, SourceVisibility, SourceState string
 				RequiresConfirmation                       bool
-			}
+			} `json:"assets"`
 		}
-		if err := json.Unmarshal(res.Body.Bytes(), &out); err != nil || len(out.Images) != 1 {
+		if err := json.Unmarshal(res.Body.Bytes(), &out); err != nil || len(out.Assets) != 1 {
 			t.Fatalf("来源文档预检失败：%s", res.Body)
 		}
-		image := out.Images[0]
-		if !image.RequiresConfirmation || image.SourceTitle != "孙文档" || image.SourceVisibility != visibility || image.SourceState != state {
-			t.Fatalf("来源可见性与引用状态应分别返回 %q、%q，得到 %+v", visibility, state, image)
+		asset := out.Assets[0]
+		if !asset.RequiresConfirmation || asset.SourceTitle != "孙文档" || asset.SourceVisibility != visibility || asset.SourceState != state {
+			t.Fatalf("来源可见性与引用状态应分别返回 %q、%q，得到 %+v", visibility, state, asset)
 		}
 	}
 
@@ -219,28 +219,52 @@ func checkAssetScopes(t *testing.T, store assetStore, cookie *http.Cookie,
 	request("POST", "documents/99/assets/copy", copyBody, cookie, 404)
 	other := assetURL(request("GET", "documents/1/assets?hash="+pngHash, "", cookie, 200), "doc-1")
 	// 有云端文件但来源正文没有引用，不允许静默转换。
-	checkCopies(1, []string{doc}, copiedImage{doc, other, true, "removed"})
-	request("PUT", "documents/4", `{"title":"孙文档","content":"![](`+doc+`)","version":1}`, cookie, 200)
-	redirect(doc, nil, image)
-	// 相同图片在两篇文档中同时引用，其中一篇隐藏时只能访问另一篇的链接。
+	checkCopies(1, []string{doc}, copiedAsset{doc, other, true, "removed"})
+	// 一次粘贴中包含图片、音频、视频和文件附件，按首次出现顺序返回各自的站内地址。
+	audio := assetURL(request("POST", "documents/4/assets?filename=audio.mp3", "ID3-test", cookie, 201), "doc-4")
+	video := assetURL(request("POST", "documents/4/assets?filename=video.mp4", "ftyp-test", cookie, 201), "doc-4")
+	file := assetURL(request("GET", "documents/4/assets?hash="+assetHash, "", cookie, 200), "doc-4")
+	mixed := fmt.Sprintf("![](%s)\n<audio src=%q controls></audio>\n<video controls><source src=%q></video>\n[配置](%s \"attachment\")", doc, audio, video, file)
+	request("PUT", "documents/4", fmt.Sprintf(`{"title":"孙文档","content":%q,"version":1}`, mixed), cookie, 200)
+	sources := []string{doc, audio, video, file}
+	contents := []string{image, "ID3-test", "ftyp-test", "{}"}
+	var copies []copiedAsset
+	for i, source := range sources {
+		redirect(source, nil, contents[i])
+		copies = append(copies, copiedAsset{source, strings.Replace(source, "/doc-4/", "/doc-1/", 1), false, ""})
+	}
+	checkCopies(1, append(sources, audio), copies...)
 	deleted := strings.Replace(doc, "doc-4", "doc-99", 1)
 	checkCopies(4, []string{doc})
 	checkCopies(1, []string{doc, doc, category, book, "https://example.com" + doc,
 		strings.Replace(doc, "doc-4", "doc-04", 1), deleted,
-		strings.TrimSuffix(doc, ".png"), doc + "?extra", doc + "%", doc + "/x"}, copiedImage{doc, other, false, ""}, copiedImage{deleted, other, true, "deleted"})
-	request("GET", other, "", nil, 404) // 仅预检，保存前没有访客权限。
-	request("PUT", "documents/1", `{"title":"文档","content":"![](`+other+`)","version":4}`, cookie, 200)
+		strings.TrimSuffix(doc, ".png"), doc + "?extra", doc + "%", doc + "/x"}, copiedAsset{doc, other, false, ""}, copiedAsset{deleted, other, true, "deleted"})
+	// 密码来源的每项资源均须确认。预检不改变来源权限，也不会提前授权给目标文档读者。
+	request("PUT", "documents/4/permission", `{"permission":"password","password":"source-secret"}`, cookie, 200)
+	for i := range copies {
+		copies[i].RequiresConfirmation = true
+	}
+	checkCopies(1, sources, copies...)
+	checkVisibility(file, "password", "")
+	for _, asset := range copies {
+		request("GET", asset.Source, "", nil, 404)
+		request("GET", asset.URL, "", nil, 404)
+	}
+	copied := strings.ReplaceAll(mixed, "/doc-4/", "/doc-1/")
+	request("PUT", "documents/1", fmt.Sprintf(`{"title":"文档","content":%q,"version":4}`, copied), cookie, 200)
 	request("PUT", "documents/4/visibility", `{"visible":false}`, cookie, 200)
 	checkVisibility(doc, "hidden", "")
 	third := strings.Replace(doc, "doc-4", "doc-3", 1)
-	checkCopies(3, []string{other, book, doc, other}, copiedImage{other, third, false, ""}, copiedImage{doc, third, true, ""})
-	request("GET", doc, "", nil, 404)
-	redirect(other, nil, image)
+	checkCopies(3, []string{other, book, doc, other}, copiedAsset{other, third, false, ""}, copiedAsset{doc, third, true, ""})
+	for i, asset := range copies {
+		request("GET", asset.Source, "", nil, 404)
+		redirect(asset.URL, nil, contents[i])
+	}
 	request("PUT", "documents/4/visibility", `{"visible":true}`, cookie, 200)
 	redirect(doc, nil, image)
 	request("PUT", "documents/2/visibility", `{"visible":false}`, cookie, 200)
 	checkVisibility(doc, "ancestorHidden", "")
-	checkCopies(3, []string{doc, deleted}, copiedImage{doc, third, false, ""}, copiedImage{deleted, third, true, "deleted"})
+	checkCopies(3, []string{doc, deleted}, copiedAsset{doc, third, false, ""}, copiedAsset{deleted, third, true, "deleted"})
 	request("GET", doc, "", nil, 404)
 	request("GET", doc+"/download", "", nil, 404)
 	redirect(doc, cookie, image)
@@ -258,10 +282,10 @@ func checkAssetScopes(t *testing.T, store assetStore, cookie *http.Cookie,
 	}
 	path := fmt.Sprintf("documents/%d", target.ID)
 	independent := strings.Replace(doc, "/doc-4/", fmt.Sprintf("/doc-%d/", target.ID), 1)
-	checkCopies(target.ID, []string{doc}, copiedImage{doc, independent, false, ""})
+	checkCopies(target.ID, []string{doc}, copiedAsset{doc, independent, false, ""})
 	request("PUT", path, `{"title":"副本","content":"![](`+independent+`)","version":1}`, cookie, 200)
 	setBook(false)
-	checkCopies(target.ID, []string{doc}, copiedImage{doc, independent, true, ""})
+	checkCopies(target.ID, []string{doc}, copiedAsset{doc, independent, true, ""})
 	redirect(independent, nil, image)
 	request("GET", book, "", nil, 404)
 	request("GET", doc, "", nil, 404)
@@ -284,11 +308,15 @@ func checkAssetScopes(t *testing.T, store assetStore, cookie *http.Cookie,
 	for i, extra := range []string{"more", ".bak", "%20copy.png"} {
 		request("PUT", "documents/4", fmt.Sprintf(`{"title":"孙文档","content":"![](%s%s)","version":%d}`, doc, extra, 3+i), cookie, 200)
 		request("GET", doc, "", nil, 404)
-		checkCopies(1, []string{doc}, copiedImage{doc, other, true, "removed"})
+		checkCopies(1, []string{doc}, copiedAsset{doc, other, true, "removed"})
 	}
 	request("PUT", "documents/4", `{"title":"孙文档","content":"![](`+doc+`)","version":6}`, cookie, 200)
 	request("DELETE", "documents/4", "", cookie, 204)
-	checkCopies(target.ID, []string{doc}, copiedImage{doc, independent, true, "deleted"})
+	for i := range copies {
+		copies[i].SourceState = "deleted"
+	}
+	checkCopies(1, sources, copies...)
+	checkCopies(target.ID, []string{doc}, copiedAsset{doc, independent, true, "deleted"})
 	request("GET", doc, "", nil, 404)
 	redirect(independent, nil, image)
 	request("PUT", path, `{"title":"副本","content":"","version":2}`, cookie, 200)
@@ -297,14 +325,14 @@ func checkAssetScopes(t *testing.T, store assetStore, cookie *http.Cookie,
 	// 从已删除的来源恢复到空文档。仅预检不授权，确认保存后才可从新地址访问。
 	missing := doc + ".lost"
 	if n := checkCopies(target.ID, []string{doc, doc, missing, other},
-		copiedImage{doc, independent, true, "deleted"}, copiedImage{other, independent, false, ""}); n != 1 {
+		copiedAsset{doc, independent, true, "deleted"}, copiedAsset{other, independent, false, ""}); n != 1 {
 		t.Fatalf("多吉云中应只有一个文件缺失，得到 %d", n)
 	}
 	request("GET", independent, "", nil, 404)
 	request("PUT", path, `{"title":"副本","content":"![](`+independent+`)","version":3}`, cookie, 200)
 	redirect(independent, nil, image)
 	request("GET", doc, "", nil, 404)
-	if len(store) != 2 {
-		t.Fatal("恢复图片不能重新上传云端文件")
+	if len(store) != len(sources) {
+		t.Fatal("复制和恢复资源不能重新上传云端文件")
 	}
 }

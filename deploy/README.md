@@ -51,6 +51,12 @@ docker exec -i postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d wiki -c 'GRANT
 
 共用存储空间的实例都升级后再上传站点图片。旧版资源清理无法识别站点图标和横幅。Artalk 继续使用原有的站点标识和可见性策略。
 
+## 已有站点升级文档设置
+
+跨文档粘贴偏好保存在 `wiki_site_settings.reference_assets`。关闭自动迁移的站点请按[站点设置升级步骤](#已有站点升级站点设置)执行新版 [schema.sql](../backend/internal/library/schema.sql)。沿用站点设置表的读写权限即可。
+
+首次启用时默认「复制到本文」。如果旧表已有 `reference_images`，脚本会将它重命名为 `reference_assets`，原先的图片偏好同时适用于音频、视频和附件。已有新列时保留新列的值。管理员可在头像菜单的「文档设置」中切换。共用数据库的实例应一起升级。
+
 ## 已有站点升级资源清理
 
 清理功能仅使用站点设置表中的 `asset_cleanup_enabled` 开关，无需单独的清理表或额外授权。按[站点设置升级步骤](#已有站点升级站点设置)执行新版建表脚本即可。已建好站点设置表的环境也可单独执行以下 SQL，重复执行会保留已保存的开关状态。

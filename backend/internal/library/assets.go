@@ -80,7 +80,7 @@ func assetUnavailable() error {
 	return huma.Error503ServiceUnavailable("文件服务未配置，请检查多吉云存储、加速域名和 CDN 鉴权密钥")
 }
 
-type imageCopy struct {
+type assetCopy struct {
 	Source               string `json:"source"`
 	URL                  string `json:"url"`
 	RequiresConfirmation bool   `json:"requiresConfirmation"`
@@ -90,7 +90,7 @@ type imageCopy struct {
 }
 
 type copyResult struct {
-	Images       []imageCopy `json:"images"`
+	Assets       []assetCopy `json:"assets"`
 	MissingCount int         `json:"missingCount"`
 }
 
@@ -223,11 +223,11 @@ func registerAssets(api, admin huma.API, db *gorm.DB, storage *dogecloud.Client)
 		})
 	}
 
-	type copyImages struct {
+	type copyAssets struct {
 		URLs []string `json:"urls" nullable:"false" minItems:"1" maxItems:"100"`
 	}
-	huma.Post(admin, "/api/documents/{id}/assets/copy", func(ctx context.Context, in *update[copyImages]) (*body[copyResult], error) {
-		result, err := copyImageLinks(ctx, db, storage, in.ID, in.Body.URLs)
+	huma.Post(admin, "/api/documents/{id}/assets/copy", func(ctx context.Context, in *update[copyAssets]) (*body[copyResult], error) {
+		result, err := copyAssetLinks(ctx, db, storage, in.ID, in.Body.URLs)
 		return &body[copyResult]{result}, httpError(err)
 	})
 
@@ -301,7 +301,7 @@ func assetPattern(link string) string {
 }
 
 // 预检不写入目标正文、不签名，也不复制云端对象。
-func copyImageLinks(ctx context.Context, db *gorm.DB, storage *dogecloud.Client, target int64, urls []string) (copyResult, error) {
+func copyAssetLinks(ctx context.Context, db *gorm.DB, storage *dogecloud.Client, target int64, urls []string) (copyResult, error) {
 	targetID := strconv.FormatInt(target, 10)
 	names := make(map[string]string)
 	// 目标排在所有来源之前，一次查询判断两端的访客可见性，并按粘贴顺序返回。
@@ -351,7 +351,7 @@ func copyImageLinks(ctx context.Context, db *gorm.DB, storage *dogecloud.Client,
 		return copyResult{}, gorm.ErrRecordNotFound
 	}
 
-	// 正常引用沿用原流程。只有失去来源的图片才查多吉云，同一对象每批只查一次。
+	// 正常引用沿用原流程。只有失去来源的资源才查多吉云，同一对象每批只查一次。
 	type check struct {
 		exists bool
 		err    error
@@ -377,7 +377,7 @@ func copyImageLinks(ctx context.Context, db *gorm.DB, storage *dogecloud.Client,
 		wg.Wait()
 	}
 
-	result := copyResult{Images: make([]imageCopy, 0, len(rows)-1)}
+	result := copyResult{Assets: make([]assetCopy, 0, len(rows)-1)}
 	// 密码可能不同，不能假设两篇密码文档的读者相同。
 	readableTarget := rows[0].Visibility == "public" || rows[0].Visibility == "password"
 	for _, row := range rows[1:] {
@@ -393,14 +393,14 @@ func copyImageLinks(ctx context.Context, db *gorm.DB, storage *dogecloud.Client,
 				continue
 			}
 		}
-		image := imageCopy{
+		asset := assetCopy{
 			Source: source, URL: assetLink("doc-"+targetID, name), SourceState: row.SourceState,
 			RequiresConfirmation: row.SourceState != "" || (readableTarget && row.Visibility != "public"),
 		}
-		if image.RequiresConfirmation && row.SourceState != "deleted" {
-			image.SourceTitle, image.SourceVisibility = row.Title, row.Visibility
+		if asset.RequiresConfirmation && row.SourceState != "deleted" {
+			asset.SourceTitle, asset.SourceVisibility = row.Title, row.Visibility
 		}
-		result.Images = append(result.Images, image)
+		result.Assets = append(result.Assets, asset)
 	}
 	return result, nil
 }

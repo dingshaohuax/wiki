@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  LuCheck, LuCodeXml, LuEllipsis, LuEye, LuImages, LuImagePlus, LuLink2, LuList, LuPencil, LuSave, LuUpload,
+  LuCodeXml, LuEllipsis, LuEye, LuLink2, LuList, LuPencil, LuSave, LuUpload,
 } from 'react-icons/lu'
 import type { Article } from '../api/wiki'
 import type { SaveState } from '../pages/useDocument'
@@ -27,9 +27,6 @@ type Props = OutlineProps & ExportOptions & {
   onMode: (mode: Mode) => void
   onSave: () => void
   onImport: () => void
-  referenceImages: boolean
-  onReferenceImages: (reference: boolean) => void
-  onConvertImages: () => void
   feedback: string
 }
 
@@ -90,7 +87,7 @@ export function StandaloneTools({ article, restricted, ...outline }: OutlineProp
 }
 
 export default function ReaderTools({ admin, mode, article, book, chapters, restricted, canShare = true, disabled, status, error, onMode, onSave, onImport,
-  referenceImages, onReferenceImages, onConvertImages, outlineOpen, onToggleOutline, feedback }: Props) {
+  outlineOpen, onToggleOutline, feedback }: Props) {
   const [compact, setCompact] = useState(false)
   useEffect(() => {
     const viewport = matchMedia('(max-width: 540px)')
@@ -108,16 +105,6 @@ export default function ReaderTools({ admin, mode, article, book, chapters, rest
   const download = <DownloadButton article={article} book={book} chapters={chapters} restricted={restricted}
     disabled={disabled} collapsed={collapsed} />
   const saveDisabled = status?.state === 'saving' || (status?.state === 'error' && status.needsRefresh)
-  const imageActions = <div className="reader-image-actions">
-    <span>跨文档粘贴图片</span>
-    {[false, true].map(reference =>
-      <button key={String(reference)} disabled={disabled || !article} aria-pressed={referenceImages === reference}
-        onClick={() => onReferenceImages(reference)}>
-        <LuCheck style={{ visibility: referenceImages === reference ? 'visible' : 'hidden' }} />
-        {reference ? '引用原图，跟随来源权限' : '复制到本文，跟随本文权限'}
-      </button>)}
-    <button disabled={disabled || !article} onClick={onConvertImages}><LuImagePlus />将已有引用转为本文图片…</button>
-  </div>
   const editActions = editing && <>
     <button aria-label="保存" title="保存" aria-keyshortcuts="Control+S Meta+S"
       disabled={disabled || saveDisabled || !article} onClick={onSave}><LuSave />{collapsed && '保存'}</button>
@@ -125,14 +112,6 @@ export default function ReaderTools({ admin, mode, article, book, chapters, rest
       disabled={disabled || !article} onClick={() => onMode(source ? 'write' : 'source')}>
       <LuCodeXml />{collapsed && switcher}
     </button>
-    {!collapsed && <>
-      <button aria-label="跨文档图片" title={referenceImages ? '跨文档图片（引用原图）' : '跨文档图片'}
-        disabled={disabled || !article} popoverTarget="reader-images" aria-pressed={referenceImages}><LuImages /></button>
-      <div id="reader-images" className="reader-menu" popover="auto"
-        onClick={e => { if ((e.target as Element).closest('button')) e.currentTarget.hidePopover() }}>
-        {imageActions}
-      </div>
-    </>}
     <button aria-label="导入" title="导入 Markdown 或 ZIP" disabled={disabled} onClick={onImport}>
       <LuUpload />{collapsed && '导入'}
     </button>
@@ -151,7 +130,7 @@ export default function ReaderTools({ admin, mode, article, book, chapters, rest
       <button aria-label="更多操作" title="更多操作" popoverTarget="reader-more"><LuEllipsis /></button>
       <div id="reader-more" className="reader-menu" role="group" aria-label="更多操作" popover="auto"
         onClickCapture={e => { if ((e.target as Element).closest('button:enabled')) e.currentTarget.hidePopover() }}>
-        {editActions}{download}{imageActions}
+        {editActions}{download}
       </div>
     </>}
   </Toolbar>

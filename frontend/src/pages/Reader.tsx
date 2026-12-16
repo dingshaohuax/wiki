@@ -10,8 +10,8 @@ import useAssetAction from '../components/useAssetAction'
 import { replaceAssetLink } from '../components/documentLinks'
 import DocumentDialog, { type DocumentAction } from '../components/DocumentDialog'
 import { BookPermissionButton, PermissionDialog, UnlockForm } from '../components/Permission'
-import ImageCopyDialog, { type ImageConfirmation } from '../components/ImageCopyDialog'
-import { existingRichImages, resolveImages, richImagePaste, type ImageEdit } from '../components/imageCopy'
+import AssetCopyDialog, { type AssetConfirmation } from '../components/AssetCopyDialog'
+import { existingRichAssets, resolveAssets, resolvePastedAssets, richAssetPaste, type AssetEdit } from '../components/assetCopy'
 import Comments from '../components/Comments'
 import DocumentSidebar from '../components/DocumentSidebar'
 import { chapterPath, documentTree, findChapter, flatten, type Move } from './documentTree'
@@ -72,8 +72,7 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
   })
   const [busy, setBusy] = useState(false)
   const [dialog, setDialog] = useState<DocumentAction | PermissionAction | 'reload'>()
-  const [imageConfirmation, setImageConfirmation] = useState<ImageConfirmation>()
-  const [referenceImages, setReferenceImages] = useState(false)
+  const [assetConfirmation, setAssetConfirmation] = useState<AssetConfirmation>()
   const [dialogError, setDialogError] = useState('')
   const [operation, setOperation] = useState<Operation>()
   const [missingLinks, setMissingLinks] = useState<string[]>([])
@@ -144,7 +143,6 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
 
   function show(doc?: Article, waitForEditor = false) {
     open(doc)
-    setReferenceImages(false)
     resetOutline(waitForEditor)
     setRevision(n => n + 1)
     setSourceLoaded(source)
@@ -573,61 +571,63 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
     })
   }
 
-  async function copyImages(id: number, edit: ImageEdit, convert: boolean) {
+  async function copyAssets(id: number, edit: AssetEdit, convert: boolean) {
     function finish(urls?: ReadonlyMap<string, string>, message?: string) {
-      setImageConfirmation(undefined)
+      setAssetConfirmation(undefined)
       setBusy(false)
       if (urls && !edit.apply(urls)) {
         setOperation({ state: 'error', message: '正文已变化，请重新操作。' })
       } else if (message) setOperation({ state: 'feedback', message })
       focusEditor()
     }
-    if (!convert && referenceImages) return finish(new Map())
     setBusy(true)
     setOperation(undefined)
-    let result: Awaited<ReturnType<typeof resolveImages>>
-    const timer = window.setTimeout(() => setOperation({ state: 'feedback', message: '正在核对图片来源…' }), 500)
+    const resolve = convert ? resolveAssets : resolvePastedAssets
+    let result: Awaited<ReturnType<typeof resolve>>
+    const timer = window.setTimeout(() => setOperation({ state: 'feedback', message: '正在处理资源…' }), 500)
     try {
-      result = await resolveImages(id, edit.sources, documents)
+      result = await resolve(id, edit.sources)
     } catch {
-      return convert ? finish(undefined, '暂时无法核实图片来源，请稍后重试。')
-        : finish(new Map(), '暂时无法核实图片来源，已保留原引用。')
+      return convert ? finish(undefined, '暂时无法核实资源来源，请稍后重试。')
+        : finish(new Map(), '暂时无法核实资源来源，已保留原引用。')
     } finally {
       window.clearTimeout(timer)
     }
     setOperation(undefined)
+    if ('reference' in result) return finish(new Map(), result.notice)
     const { replacements, requiresConfirmation, ...details } = result
-    if (convert && !replacements.size) return finish(undefined, details.notice || '没有可转换的图片。')
+    if (convert && !replacements.size) return finish(undefined, details.notice || '没有可转换的资源。')
     if (convert || requiresConfirmation) {
-      setImageConfirmation({
-        count: replacements.size, ...details, convert,
+      setAssetConfirmation({
+        ...details, convert,
         finish: choice => finish(choice === 'copy' ? replacements : choice === 'reference' ? new Map() : undefined),
       })
     } else finish(replacements, details.notice)
   }
 
-  function pasteImages(event: ClipboardEvent) {
+  function pasteAssets(event: ClipboardEvent) {
     if (!article || !editing || locked || composing.current) return
     const editor = instance.current
-    const edit = source ? sourceInput.current?.imageEdit(article.id, event.nativeEvent)
+    const edit = source ? sourceInput.current?.assetEdit(article.id, event.nativeEvent)
       : editor?.isEditable && editor.view.dom.contains(event.target as Node)
-        ? richImagePaste(editor, article.id, event.clipboardData) : undefined
+        ? richAssetPaste(editor, article.id, event.clipboardData) : undefined
     if (!edit?.sources.length) return
     event.preventDefault()
     event.stopPropagation()
-    void copyImages(article.id, edit, false)
+    void copyAssets(article.id, edit, false)
   }
 
-  function convertImages() {
+  function convertAssets() {
     if (!article || !editing || locked) return
+    closePanel()
     const editor = instance.current
-    const edit = source ? sourceInput.current?.imageEdit(article.id)
-      : editor && existingRichImages(editor, article, raw => {
+    const edit = source ? sourceInput.current?.assetEdit(article.id)
+      : editor && existingRichAssets(editor, article, raw => {
         original.current.converted = { raw, rendered: editor.getMarkdown() }
         update({ content: raw })
       })
-    if (!edit?.sources.length) return setOperation({ state: 'feedback', message: '本文没有引用其他文档的图片。' })
-    void copyImages(article.id, edit, true)
+    if (!edit?.sources.length) return setOperation({ state: 'feedback', message: '本文没有引用其他文档的资源。' })
+    void copyAssets(article.id, edit, true)
   }
 
   let toolbarStatus = editing ? saveStatus : failure
@@ -647,8 +647,6 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
     <ReaderTools admin={admin} mode={mode} article={article} book={book} chapters={editing ? documents : undefined}
       restricted={permissionOf(book) !== 'public' || pathToChapter.some(d => permissionOf(d) !== 'public')}
       canShare={book.visible && pathToChapter.every(d => d.visible)} disabled={locked || moving || showSkeleton} status={toolbarStatus}
-      referenceImages={referenceImages} onReferenceImages={value => { setReferenceImages(value); focusEditor() }}
-      onConvertImages={() => finishInput(convertImages)}
       outlineOpen={panel === 'outline'} onToggleOutline={toggleOutline}
       error={failure?.message ?? (operation?.state === 'error' ? operation.message : undefined)}
       feedback={operation?.state === 'feedback' || operation?.state === 'saving' ? operation.message : ''}
@@ -679,6 +677,7 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
       <DocumentSidebar nodes={roots} selectedId={loading?.id ?? selected?.id} editable={editing} disabled={locked} moving={moving}
         chapterLink={chapterLink}
         onInsertChild={id => finishInput(() => void create(id))} onImportChild={pickFile}
+        onConvertAssets={() => finishInput(convertAssets)}
         onRequestDelete={node => ask({ type: 'delete', node })} onRequestSlugChange={node => ask({ type: 'slug', node })}
         onRequestPermission={node => ask({ type: 'permission', node })}
         onMove={move} />
@@ -710,7 +709,7 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
       </div>}
       {article && <>
         <div key={revision} className="reader-document" data-pending={showSkeleton || undefined} inert={locked || showSkeleton}
-          onPasteCapture={pasteImages}>
+          onPasteCapture={pasteAssets}>
           {editing ? <textarea className="reader-title" aria-label="文档标题" rows={1} maxLength={180}
             ref={title} placeholder="请输入标题" value={article.title}
             onCompositionStart={compositionStart} onCompositionEnd={compositionEnd}
@@ -754,7 +753,7 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
     </article>
     {(article || showSkeleton) && !source && <ReaderOutline items={article && !previewBody ? outline : undefined}
       activeId={anchor} mobileOpen={panel === 'outline'} jump={loading || showSkeleton ? undefined : jump} />}
-    {imageConfirmation && <ImageCopyDialog {...imageConfirmation} />}
+    {assetConfirmation && <AssetCopyDialog {...assetConfirmation} />}
     {missingLinks.length > 0 && <EditorDialog form className="chapter-dialog" title="已导入，部分文件缺失"
       confirmLabel="知道了" onConfirm={() => setMissingLinks([])} onDismiss={() => setMissingLinks([])}>
       <p>ZIP 中找不到以下 {missingLinks.length} 个引用的文件，已保留原链接。</p>

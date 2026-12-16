@@ -24,6 +24,24 @@ func checkSiteSettings(t *testing.T, db *gorm.DB, cookie *http.Cookie,
 	check(request("GET", "site-settings", "", nil, 200), library.SiteSettings{
 		Name: "丁的知识库", Brand: "Wiki", Title: "丁的知识库", Subtitle: "记录技术与生活，整理一路上的思考。",
 	})
+	const documents = "admin/document-settings"
+	const reference = `{"referenceAssets":true}`
+	checkDocuments := func(res *httptest.ResponseRecorder, want bool) {
+		t.Helper()
+		var got struct {
+			ReferenceAssets *bool `json:"referenceAssets"`
+		}
+		if json.Unmarshal(res.Body.Bytes(), &got) != nil || got.ReferenceAssets == nil || *got.ReferenceAssets != want || res.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("跨文档粘贴引用原资源应为 %t，得到 %s，缓存设置 %q", want, res.Body, res.Header().Get("Cache-Control"))
+		}
+	}
+	request("GET", documents, "", nil, 401)
+	request("PUT", documents, reference, nil, 401)
+	checkDocuments(request("GET", documents, "", cookie, 200), false)
+	checkDocuments(request("PUT", documents, reference, cookie, 200), true)
+	for _, invalid := range []string{`{}`, `{"referenceAssets":null}`, `{"referenceAssets":"false"}`} {
+		request("PUT", documents, invalid, cookie, 422)
+	}
 	const draft = `{"name":" 站点 ","brand":"导航","title":"开卷","subtitle":" ","icon":"https://example.com/i.png","banner":"https://example.com/b.png"}`
 	request("PUT", "site-settings", draft, nil, 401)
 	saved := library.SiteSettings{Name: "站点", Brand: "导航", Title: "开卷", Icon: "https://example.com/i.png", Banner: "https://example.com/b.png"}
@@ -34,9 +52,24 @@ func checkSiteSettings(t *testing.T, db *gorm.DB, cookie *http.Cookie,
 	} {
 		request("PUT", "site-settings", strings.Replace(draft, from, to, 1), cookie, 422)
 	}
-	// 再次启动和被拒绝的写入都不能覆盖已保存的设置。
+	// 模拟只支持图片的旧站，升级后沿用原来的引用偏好。
+	if err := db.Exec("ALTER TABLE wiki_site_settings RENAME COLUMN reference_assets TO reference_images").Error; err != nil {
+		t.Fatal(err)
+	}
 	if err := library.Init(db); err != nil {
 		t.Fatal(err)
 	}
+	checkDocuments(request("GET", documents, "", cookie, 200), true)
+	public := request("GET", "site-settings", "", nil, 200)
+	check(public, saved)
+	if strings.Contains(public.Body.String(), "referenceAssets") {
+		t.Fatalf("公开站点设置不应包含文档设置：%s", public.Body)
+	}
+	checkDocuments(request("PUT", documents, `{"referenceAssets":false}`, cookie, 200), false)
+	// 再次启动时不能用旧设置覆盖升级后选择的复制模式。
+	if err := library.Init(db); err != nil {
+		t.Fatal(err)
+	}
+	checkDocuments(request("GET", documents, "", cookie, 200), false)
 	check(request("GET", "site-settings", "", nil, 200), saved)
 }

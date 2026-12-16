@@ -8,6 +8,7 @@ import Library from './pages/Library'
 import { finishReaderBoot, syncDocumentPage } from './pages/documentPage'
 import AccountMenu from './components/AccountMenu'
 import AuthDialog from './components/AuthDialog'
+import DocumentSettingsDialog from './components/DocumentSettingsDialog'
 import PasswordDialog from './components/PasswordDialog'
 import ReaderSkeleton from './components/ReaderSkeleton'
 import ReaderTheme, { readTheme } from './components/ReaderTheme'
@@ -46,7 +47,7 @@ function App({ page }: { page: 'recent' | 'books' | 'book' | 'article' | 'guestb
   const [theme, setTheme] = useState(readTheme)
   const [session, setSession] = useState<Session>()
   const [error, setError] = useState('')
-  const [account, setAccount] = useState<'auth' | 'security' | 'saved'>()
+  const [account, setAccount] = useState<'auth' | 'security' | 'documents' | { saved: string }>()
   const brandClicks = useRef({ count: 0, last: 0 })
   const [params, setParams] = useSearchParams()
   const search = params.get('q') ?? ''
@@ -94,7 +95,7 @@ function App({ page }: { page: 'recent' | 'books' | 'book' | 'article' | 'guestb
   }, [])
 
   useEffect(() => {
-    if (account !== 'saved') return
+    if (typeof account !== 'object') return
     const timer = window.setTimeout(() => setAccount(undefined), 2400)
     return () => window.clearTimeout(timer)
   }, [account])
@@ -117,7 +118,8 @@ function App({ page }: { page: 'recent' | 'books' | 'book' | 'article' | 'guestb
         <div className="reader-tools">
           {reading && <div id="reader-controls" />}
           <ReaderTheme theme={theme} onChange={setTheme} />
-          {!standalone && session?.admin && <AccountMenu onSecurity={() => setAccount('security')} onLogout={() => setAccount('auth')} />}
+          {!standalone && session?.admin && <AccountMenu onDocuments={() => setAccount('documents')}
+            onSecurity={() => setAccount('security')} onLogout={() => setAccount('auth')} />}
         </div>
       </div>
     </header>
@@ -132,12 +134,14 @@ function App({ page }: { page: 'recent' | 'books' | 'book' | 'article' | 'guestb
       ? <Suspense fallback={<div className="notice">正在加载…</div>}>{page === 'cleanup' ? <Cleanup /> : <Settings />}</Suspense>
       : <Navigate replace to="/recent" />)}
     {account === 'auth' && session && <AuthDialog session={session} close={() => setAccount(undefined)} />}
+    {account === 'documents' && session?.admin && <DocumentSettingsDialog close={() => setAccount(undefined)}
+      onSaved={() => setAccount({ saved: '文档设置已保存' })} />}
     {account === 'security' && session?.admin && <PasswordDialog session={session} close={() => setAccount(undefined)}
       onSaved={() => {
         setSession({ ...session, passwordEnabled: true, passwordNeedsCode: true })
-        setAccount('saved')
+        setAccount({ saved: '密码已保存' })
       }} />}
-    {account === 'saved' && <div className="password-saved" role="status"><LuCircleCheck />密码已保存</div>}
+    {typeof account === 'object' && <div className="account-saved" role="status"><LuCircleCheck />{account.saved}</div>}
   </>
 }
 

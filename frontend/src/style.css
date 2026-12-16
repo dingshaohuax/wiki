@@ -50,7 +50,7 @@ button, a { -webkit-tap-highlight-color: transparent }
 #account-menu :is(a, button) { padding-inline: 12px; min-height: 40px; gap: 10px }
 .account-avatar:focus-visible, #account-menu :focus-visible { outline: 1px solid var(--accent); outline-offset: -1px }
 #account-menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 8px }
-.password-saved {
+.account-saved {
   position: fixed; z-index: 70; top: 18px; left: 50%; transform: translateX(-50%); pointer-events: none;
   display: flex; align-items: center; gap: 7px; padding: 10px 16px; font-size: 14px;
   border-radius: 10px; background: var(--playground-surface); box-shadow: 0 3px 16px #0002;
@@ -238,8 +238,8 @@ dialog.modal::backdrop { background: #15293155; backdrop-filter: blur(3px) }
 .modal .md-editor-dialog-header { margin: -4px -6px 0 0 }
 .modal .md-editor-dialog-title { font-size: 21px }
 .modal form { gap: 16px }
-.modal label, .cover-selected { font-weight: 530; display: flex; flex-direction: column; gap: 7px; overflow-wrap: anywhere }
-.modal input:not([type=checkbox]), .modal textarea, .category-select button, .path-field {
+.modal :where(label), .cover-selected { font-weight: 530; display: flex; flex-direction: column; gap: 7px; overflow-wrap: anywhere }
+.modal input:not([type=checkbox], [type=radio]), .modal textarea, .category-select button, .path-field {
   width: 100%; font-size: 14px; font-weight: 400; padding: 9px 12px; line-height: 1.5;
   border: 1px solid var(--playground-control-border); background: var(--playground-surface); border-radius: 8px; min-width: 0;
 }

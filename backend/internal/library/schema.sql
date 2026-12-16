@@ -83,8 +83,24 @@ CREATE TABLE IF NOT EXISTS wiki_site_settings (
     icon varchar(2048) NOT NULL DEFAULT '',
     banner varchar(2048) NOT NULL DEFAULT ''
 );
+
+-- 沿用旧站的图片粘贴偏好。已设置通用资源偏好的站点以新列为准。
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM pg_attribute
+        WHERE attrelid = 'wiki_site_settings'::regclass AND attname = 'reference_images' AND NOT attisdropped
+    ) AND NOT EXISTS (
+        SELECT 1 FROM pg_attribute
+        WHERE attrelid = 'wiki_site_settings'::regclass AND attname = 'reference_assets' AND NOT attisdropped
+    ) THEN
+        ALTER TABLE wiki_site_settings RENAME COLUMN reference_images TO reference_assets;
+    END IF;
+END;
+$$;
 ALTER TABLE wiki_site_settings
-    ADD COLUMN IF NOT EXISTS asset_cleanup_enabled boolean NOT NULL DEFAULT true;
+    ADD COLUMN IF NOT EXISTS asset_cleanup_enabled boolean NOT NULL DEFAULT true,
+    ADD COLUMN IF NOT EXISTS reference_assets boolean NOT NULL DEFAULT false;
 INSERT INTO wiki_site_settings DEFAULT VALUES ON CONFLICT DO NOTHING;
 
 -- 单管理员凭据独立保存。旧站点升级时仍只支持邮箱验证码。
