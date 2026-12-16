@@ -102,7 +102,7 @@ export default function Settings() {
   }
 
   return <main className="wrap settings">
-    <Link className="back-link" to={state?.from ?? '/recent'}><LuArrowLeft />返回知识库</Link>
+    <Link className="back-link" to={state?.from ?? '/recent'} state={state?.returnState}><LuArrowLeft />返回知识库</Link>
     <form onSubmit={e => { e.preventDefault(); void submit() }}>
       <header>
         <h1>站点设置</h1>

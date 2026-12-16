@@ -36,9 +36,26 @@ button, a { -webkit-tap-highlight-color: transparent }
 .topbar { height: calc(var(--reader-header) - 1px); gap: 20px }
 .wrap.topbar { --reader-header: 68px; --reader-top: var(--reader-header) }
 .topbar > .reader-tools { flex: none }
-.wrap.topbar .reader-tools > :is(button, .settings-link) { width: 36px; justify-content: center; color: var(--accent) }
-.wrap.topbar .reader-tools > :is(button, .settings-link) svg { font-size: 18px }
-.settings-link:hover { background: var(--playground-hover, #edf4ff) }
+.wrap.topbar .reader-tools > button { width: 36px; justify-content: center; color: var(--accent) }
+.wrap.topbar .reader-tools > button svg { font-size: 18px }
+.topbar .reader-tools > .account-avatar {
+  flex: none; width: 36px; padding: 0; justify-content: center; border-radius: 50%; color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--playground-surface));
+}
+.topbar .reader-tools > .account-avatar:is(:hover, :has(+ :popover-open)) {
+  background: color-mix(in srgb, var(--accent) 20%, var(--playground-surface));
+}
+.topbar .reader-tools > .account-avatar svg { font-size: 20px; stroke-width: 2 }
+#account-menu { position-anchor: auto; min-width: 154px; border-radius: 12px; padding: 5px; margin-top: 4px }
+#account-menu :is(a, button) { padding-inline: 12px; min-height: 40px; gap: 10px }
+.account-avatar:focus-visible, #account-menu :focus-visible { outline: 1px solid var(--accent); outline-offset: -1px }
+#account-menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 8px }
+.password-saved {
+  position: fixed; z-index: 70; top: 18px; left: 50%; transform: translateX(-50%); pointer-events: none;
+  display: flex; align-items: center; gap: 7px; padding: 10px 16px; font-size: 14px;
+  border-radius: 10px; background: var(--playground-surface); box-shadow: 0 3px 16px #0002;
+  border: 1px solid var(--line); color: var(--playground-save-success);
+}
 .brand { margin-right: auto; min-width: 0; font-size: 22px; font-weight: 630; gap: 10px; letter-spacing: -.035em; white-space: nowrap; touch-action: manipulation; user-select: none }
 .brand img { width: 34px; aspect-ratio: 1; object-fit: contain; flex: none }
 .brand span { overflow: hidden; text-overflow: ellipsis }
@@ -228,10 +245,16 @@ dialog.modal::backdrop { background: #15293155; backdrop-filter: blur(3px) }
 }
 .modal textarea { resize: vertical }
 .modal input:focus, .modal textarea:focus { outline: 2px solid var(--accent) }
-.modal:has(.code-field) label {
+.auth-method {
+  display: flex; gap: 4px; padding: 4px; border-radius: 10px;
+  background: color-mix(in srgb, var(--ink) 6%, var(--playground-surface));
+}
+.auth-method button { flex: 1; min-height: 36px; border-radius: 7px; color: var(--muted) }
+.auth-method button:hover:enabled { color: var(--accent) }
+.auth-method button[aria-pressed=true] { background: var(--playground-surface); color: var(--accent); font-weight: 600 }
+.auth-form label {
   display: grid; grid-template-columns: 3em minmax(0, 1fr); gap: 12px; align-items: center;
 }
-.modal:has(.code-field) input:focus { outline: none; border-color: var(--accent) }
 .code-field, .cover-field { display: flex; gap: 10px; align-items: flex-end }
 .code-field label, .cover-field > :first-child { flex: 1; min-width: 0 }
 .code-field .btn { min-width: 7.5em; font-variant-numeric: tabular-nums }
@@ -247,6 +270,7 @@ dialog.modal::backdrop { background: #15293155; backdrop-filter: blur(3px) }
 .category-select svg { flex: none; font-size: 16px; color: var(--accent) }
 .category-select button svg { color: var(--muted); transition: transform .15s }
 .category-select button:hover { border-color: var(--accent) }
+:is(.auth-form, .password-form) input:focus,
 form:has(.cover-field) label > :is(input:not([type=checkbox]):focus, textarea:focus, .path-field:focus-within),
 .category-select button:is(:focus-visible, [aria-expanded=true]) {
   outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
@@ -314,11 +338,10 @@ form:has(.cover-field) label, .cover-selected {
   .brand { gap: 5px; font-size: 18px }
   .brand img { width: 29px }
   .wrap.topbar .brand { max-width: 31% }
-  .wrap.topbar .btn span { display: none }
   .wrap.topbar .reader-tools { gap: 2px }
   .search { min-width: 0; width: 42%; padding-inline: 9px }
   .search kbd { display: none }
-  .topbar .btn { padding-inline: 10px }
+  #account-menu :is(a, button) { min-height: 44px }
   .library { margin-top: 16px }
   .hero { padding: 22px 19px; background-position: 83% center; min-height: 171px; border-radius: 12px }
   .hero::before { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg,#edf6f1ef,#edf6f1be 48%,transparent 90%) }
@@ -354,7 +377,7 @@ form:has(.cover-field) label, .cover-selected {
   .manage .btn { padding-inline: 7px; font-size: 13px; gap: 4px }
 }
 @media (max-width: 500px), (min-width: 600px) and (max-height: 540px) {
-  .modal.book-form, .modal:has(.code-field) { padding: 16px }
+  .modal.book-form, .modal.auth-form { padding: 16px }
   .book-form form { --label-gap: 10px; gap: 11px }
   .code-field, .cover-field { gap: 6px }
   .cover-field .btn { padding-inline: 9px; gap: 4px }

@@ -23,16 +23,16 @@ func main() {
 }
 
 func run() error {
-	admin, err := auth.New()
-	if err != nil {
-		return err
-	}
-	defer admin.Close()
 	db, closeDB, err := database.OpenPostgres()
 	if err != nil {
 		return err
 	}
 	defer closeDB()
+	admin, err := auth.New(db)
+	if err != nil {
+		return err
+	}
+	defer admin.Close()
 	// 线上用单独账号迁移表，Web 进程只需读写业务数据。
 	if os.Getenv("WIKI_AUTO_MIGRATE") != "false" {
 		if err := library.Init(db); err != nil {

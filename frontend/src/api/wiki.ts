@@ -1,4 +1,7 @@
-export type Session = { admin: boolean; loginEnabled: boolean; artalkServer?: string; commentAdmin?: boolean }
+export type Session = {
+  admin: boolean; loginEnabled: boolean; passwordEnabled: boolean; passwordNeedsCode?: boolean
+  artalkServer?: string; commentAdmin?: boolean
+}
 export type SiteSettings = {
   name: string; brand: string; title: string; subtitle: string; icon: string; banner: string
 }

@@ -8,10 +8,9 @@
 .reader-header .brand { order: 1; font-size: 19px; }
 .reader-header .brand img { width: 29px; }
 .reader-header .back-link { padding-right: 16px; border-right: 1px solid var(--line); border-radius: 0; }
-.reader-header .btn, .reader-header .topbar > .reader-tools { order: 2; }
-.reader-header .btn { padding: 0 10px; color: var(--muted); border-color: var(--line); }
+.reader-header .topbar > .reader-tools { order: 2; }
 .reader-tools { display: flex; align-items: center; gap: .5rem; min-width: 0; }
-.reader-tools > button, .reader-menu button {
+.reader-tools > button, .reader-menu :is(button, a) {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -23,8 +22,8 @@
 }
 .reader-tools svg, .reader-menu svg { font-size: 16px; flex: none; }
 .reader-tools > button:hover:enabled, .reader-tools > button[aria-pressed=true],
-.reader-tools > button:has(+ :popover-open), .reader-menu button:hover:enabled,
-.reader-menu button[aria-pressed=true], .reader-chapter:has(:popover-open) > button { color: var(--accent); background: var(--playground-hover, #edf4ff); }
+.reader-tools > button:has(+ :popover-open), .reader-menu :is(button:enabled, a):hover,
+.reader-menu :is(button[aria-pressed=true], a[aria-current=page]), .reader-chapter:has(:popover-open) > button { color: var(--accent); background: var(--playground-hover, #edf4ff); }
 .reader-menu {
   padding: 4px;
   border: 1px solid var(--playground-border, #dfe7f1);
@@ -657,8 +656,8 @@ textarea.reader-title:focus { outline: 0; box-shadow: 0 1px var(--accent); }
 }
 @media (max-width: 680px) {
   .reader-header .topbar { gap: 6px; }
-  .reader-header .btn span, .reader-header .back-link span { display: none; }
-  .reader-header .btn, .reader-header .back-link { border: none; padding-inline: 7px; }
+  .reader-header .back-link span { display: none; }
+  .reader-header .back-link { border: none; padding-inline: 7px; }
   .reader-header .brand { font-size: 17px; }
   .reader-header .brand img { width: 25px; }
   .reader-menu button { min-height: 44px; }

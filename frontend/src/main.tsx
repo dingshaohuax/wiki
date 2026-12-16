@@ -2,11 +2,13 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type Mous
 import { createRoot } from 'react-dom/client'
 import { createBrowserRouter, Link, Navigate, ScrollRestoration, useLocation, useParams, useSearchParams } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
-import { LuArrowLeft, LuLogOut, LuSearch, LuSettings, LuX } from 'react-icons/lu'
+import { LuArrowLeft, LuCircleCheck, LuSearch, LuX } from 'react-icons/lu'
 import { request, type Session } from './api/wiki'
 import Library from './pages/Library'
 import { finishReaderBoot, syncDocumentPage } from './pages/documentPage'
+import AccountMenu from './components/AccountMenu'
 import AuthDialog from './components/AuthDialog'
+import PasswordDialog from './components/PasswordDialog'
 import ReaderSkeleton from './components/ReaderSkeleton'
 import ReaderTheme, { readTheme } from './components/ReaderTheme'
 import { SiteBrand, SiteProvider, useSite } from './components/Site'
@@ -37,14 +39,14 @@ function Home() {
 
 function App({ page }: { page: 'recent' | 'books' | 'book' | 'article' | 'guestbook' | 'cleanup' | 'settings' }) {
   const { path, id } = useParams()
-  const { state, pathname, search: query } = useLocation()
+  const { state } = useLocation()
   const { site, titleSuffix } = useSite()
   const standalone = page === 'article'
   const reading = page === 'book' || standalone
   const [theme, setTheme] = useState(readTheme)
   const [session, setSession] = useState<Session>()
   const [error, setError] = useState('')
-  const [authOpen, setAuthOpen] = useState(false)
+  const [account, setAccount] = useState<'auth' | 'security' | 'saved'>()
   const brandClicks = useRef({ count: 0, last: 0 })
   const [params, setParams] = useSearchParams()
   const search = params.get('q') ?? ''
@@ -59,7 +61,7 @@ function App({ page }: { page: 'recent' | 'books' | 'book' | 'article' | 'guestb
     if (clicks.count > 1) e.preventDefault()
     if (clicks.count === 5) {
       clicks.count = 0
-      setAuthOpen(true)
+      setAccount('auth')
     }
   }
 
@@ -91,6 +93,12 @@ function App({ page }: { page: 'recent' | 'books' | 'book' | 'article' | 'guestb
     return () => window.removeEventListener('keydown', focusSearch)
   }, [])
 
+  useEffect(() => {
+    if (account !== 'saved') return
+    const timer = window.setTimeout(() => setAccount(undefined), 2400)
+    return () => window.clearTimeout(timer)
+  }, [account])
+
   const brand = <SiteBrand icon={site?.icon} name={site?.brand ?? 'Wiki'} />
   return <>
     <ScrollRestoration />
@@ -109,10 +117,8 @@ function App({ page }: { page: 'recent' | 'books' | 'book' | 'article' | 'guestb
         <div className="reader-tools">
           {reading && <div id="reader-controls" />}
           <ReaderTheme theme={theme} onChange={setTheme} />
-          {!reading && session?.admin && page !== 'settings' && <Link to="/admin/settings" className="icon-btn settings-link"
-            state={{ from: pathname + query }} title="站点设置" aria-label="站点设置"><LuSettings /></Link>}
+          {!standalone && session?.admin && <AccountMenu onSecurity={() => setAccount('security')} onLogout={() => setAccount('auth')} />}
         </div>
-        {!standalone && session?.admin && <button className="btn" title="退出登录" aria-label="退出登录" onClick={() => setAuthOpen(true)}><LuLogOut /><span>退出</span></button>}
       </div>
     </header>
     {/* 单篇接口自行校验访问权限。会话配置不可用时仍能阅读，只略过评论。 */}
@@ -125,7 +131,13 @@ function App({ page }: { page: 'recent' | 'books' | 'book' | 'article' | 'guestb
     {(page === 'cleanup' || page === 'settings') && session && (session.admin
       ? <Suspense fallback={<div className="notice">正在加载…</div>}>{page === 'cleanup' ? <Cleanup /> : <Settings />}</Suspense>
       : <Navigate replace to="/recent" />)}
-    {authOpen && session && <AuthDialog admin={session.admin} close={() => setAuthOpen(false)} />}
+    {account === 'auth' && session && <AuthDialog session={session} close={() => setAccount(undefined)} />}
+    {account === 'security' && session?.admin && <PasswordDialog session={session} close={() => setAccount(undefined)}
+      onSaved={() => {
+        setSession({ ...session, passwordEnabled: true, passwordNeedsCode: true })
+        setAccount('saved')
+      }} />}
+    {account === 'saved' && <div className="password-saved" role="status"><LuCircleCheck />密码已保存</div>}
   </>
 }
 

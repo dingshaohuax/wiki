@@ -86,3 +86,14 @@ CREATE TABLE IF NOT EXISTS wiki_site_settings (
 ALTER TABLE wiki_site_settings
     ADD COLUMN IF NOT EXISTS asset_cleanup_enabled boolean NOT NULL DEFAULT true;
 INSERT INTO wiki_site_settings DEFAULT VALUES ON CONFLICT DO NOTHING;
+
+-- 单管理员凭据独立保存。旧站点升级时仍只支持邮箱验证码。
+CREATE TABLE IF NOT EXISTS wiki_admin_auth (
+    singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+    email text NOT NULL DEFAULT '',
+    salt text NOT NULL DEFAULT '',
+    password_hash text NOT NULL DEFAULT '',
+    attempts integer NOT NULL DEFAULT 0,
+    retry_at timestamptz NOT NULL DEFAULT '-infinity'
+);
+INSERT INTO wiki_admin_auth DEFAULT VALUES ON CONFLICT DO NOTHING;

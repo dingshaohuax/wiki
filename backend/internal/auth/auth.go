@@ -20,6 +20,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/dingshaohuax/wiki/backend/internal/artalk"
 	"github.com/redis/go-redis/v9"
+	"gorm.io/gorm"
 )
 
 const (
@@ -28,6 +29,7 @@ const (
 )
 
 type Auth struct {
+	db           *gorm.DB
 	email        string
 	artalkServer string
 	Comments     *artalk.Client
@@ -40,11 +42,12 @@ type Auth struct {
 	sentAt   time.Time
 	tries    int
 	redis    *redis.Client
-	sessions map[string]time.Time
+	sessions map[string]sessionExpiry
 }
 
-func New() (*Auth, error) {
+func New(db *gorm.DB) (*Auth, error) {
 	a := &Auth{
+		db:     db,
 		email:  strings.TrimSpace(os.Getenv("USER_EMAIL")),
 		secure: os.Getenv("COOKIE_SECURE") == "true",
 	}
@@ -102,6 +105,12 @@ func validAddress(s string) bool {
 
 type sessionKey struct{}
 
+type session struct {
+	key           string
+	salt          string
+	verifiedUntil int64
+}
+
 func IsAdmin(ctx context.Context) bool {
 	return ctx.Value(sessionKey{}) != nil
 }
@@ -111,16 +120,15 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			w.Header().Set("Cache-Control", "no-store")
 			if cookie, err := r.Cookie(cookieName); err == nil && cookie.Value != "" && a.send != nil {
-				key := a.sessionKey(cookie.Value)
-				ok, err := a.validSession(r.Context(), key)
+				current, err := a.lookupSession(r.Context(), cookie.Value)
 				if err != nil {
 					w.Header().Set("Content-Type", "application/problem+json")
 					w.WriteHeader(http.StatusServiceUnavailable)
 					json.NewEncoder(w).Encode(huma.Error503ServiceUnavailable("登录服务暂时不可用"))
 					return
 				}
-				if ok {
-					r = r.WithContext(context.WithValue(r.Context(), sessionKey{}, key))
+				if current != nil {
+					r = r.WithContext(context.WithValue(r.Context(), sessionKey{}, current))
 				}
 			}
 		}
@@ -142,24 +150,45 @@ func (a *Auth) cookie(token string, maxAge int) *cookieOutput {
 func (a *Auth) Register(api huma.API) {
 	type sessionOutput struct {
 		Body struct {
-			Admin        bool   `json:"admin"`
-			LoginEnabled bool   `json:"loginEnabled"`
-			ArtalkServer string `json:"artalkServer,omitempty"`
-			CommentAdmin bool   `json:"commentAdmin,omitempty"`
+			Admin             bool   `json:"admin"`
+			LoginEnabled      bool   `json:"loginEnabled"`
+			PasswordEnabled   bool   `json:"passwordEnabled"`
+			PasswordNeedsCode bool   `json:"passwordNeedsCode,omitempty"`
+			ArtalkServer      string `json:"artalkServer,omitempty"`
+			CommentAdmin      bool   `json:"commentAdmin,omitempty"`
 		}
 	}
 	huma.Get(api, "/api/session", func(ctx context.Context, _ *struct{}) (*sessionOutput, error) {
 		out := &sessionOutput{}
 		out.Body.Admin = IsAdmin(ctx)
 		out.Body.LoginEnabled = a.send != nil
+		if current, ok := ctx.Value(sessionKey{}).(*session); ok {
+			out.Body.PasswordEnabled = current.salt != ""
+			out.Body.PasswordNeedsCode = time.Now().Unix() >= current.verifiedUntil
+		} else if out.Body.LoginEnabled {
+			salt, err := a.passwordSalt(ctx)
+			if err != nil {
+				return nil, huma.Error503ServiceUnavailable("登录服务暂时不可用")
+			}
+			out.Body.PasswordEnabled = salt != ""
+		}
 		out.Body.ArtalkServer = a.artalkServer
 		out.Body.CommentAdmin = out.Body.Admin && a.Comments != nil
 		return out, nil
 	})
 	huma.Post(api, "/api/auth/code", a.requestCode)
 	huma.Post(api, "/api/auth/login", a.login)
+	huma.Post(api, "/api/auth/login/password", a.loginPassword)
+	huma.Put(api, "/api/auth/password", a.setPassword)
+	huma.Post(api, "/api/auth/password/code", func(ctx context.Context, _ *struct{}) (*struct{}, error) {
+		if !IsAdmin(ctx) {
+			return nil, huma.Error401Unauthorized("请先登录")
+		}
+		go a.sendCode()
+		return nil, nil
+	})
 	huma.Post(api, "/api/auth/logout", func(ctx context.Context, _ *struct{}) (*cookieOutput, error) {
-		if err := a.replaceSession(ctx, ""); err != nil {
+		if err := a.replaceSession(ctx, "", 0); err != nil {
 			return nil, huma.Error503ServiceUnavailable("登录服务暂时不可用")
 		}
 		return a.cookie("", -1), nil
@@ -223,7 +252,8 @@ func (a *Auth) consumeCode(email, code string) bool {
 	if subtle.ConstantTimeCompare([]byte(code), []byte(a.code)) != 1 {
 		return false
 	}
-	a.code, a.tries = "", 0
+	// 已用掉的验证码无法再次验证，允许刚登录的管理员立即发起下一次验证。
+	a.code, a.tries, a.sentAt = "", 0, time.Time{}
 	return true
 }
 
@@ -231,8 +261,16 @@ func (a *Auth) login(ctx context.Context, in *loginInput) (*cookieOutput, error)
 	if !a.consumeCode(in.Body.Email, in.Body.Code) {
 		return nil, huma.Error401Unauthorized("邮箱或验证码有误，或验证码已失效")
 	}
+	salt, err := a.passwordSalt(ctx)
+	if err != nil {
+		return nil, huma.Error503ServiceUnavailable("登录服务暂时不可用")
+	}
+	return a.startSession(ctx, salt, time.Now().Add(10*time.Minute).Unix())
+}
+
+func (a *Auth) startSession(ctx context.Context, salt string, verifiedUntil int64) (*cookieOutput, error) {
 	token := rand.Text()
-	if err := a.replaceSession(ctx, a.sessionKey(token)); err != nil {
+	if err := a.replaceSession(ctx, a.sessionKey(token, salt), verifiedUntil); err != nil {
 		return nil, huma.Error503ServiceUnavailable("登录服务暂时不可用")
 	}
 	return a.cookie(token, int(sessionTTL.Seconds())), nil

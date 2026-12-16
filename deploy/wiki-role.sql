@@ -5,6 +5,6 @@ BEGIN;
 CREATE ROLE wiki_web LOGIN PASSWORD :'password';
 GRANT USAGE ON SCHEMA public TO wiki_web;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.wiki_books, public.wiki_documents, public.wiki_categories TO wiki_web;
-GRANT SELECT, UPDATE ON public.wiki_site_settings TO wiki_web;
+GRANT SELECT, UPDATE ON public.wiki_site_settings, public.wiki_admin_auth TO wiki_web;
 GRANT USAGE ON SEQUENCE public.wiki_books_id_seq, public.wiki_documents_id_seq, public.wiki_categories_id_seq TO wiki_web;
 COMMIT;

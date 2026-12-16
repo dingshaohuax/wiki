@@ -40,12 +40,14 @@ ALTER TABLE public.wiki_documents ADD COLUMN IF NOT EXISTS html text;
 
 ## 已有站点升级站点设置
 
-生产容器关闭了自动迁移。发布前，备份数据库并用表所有者执行新版 [schema.sql](../backend/internal/library/schema.sql)，然后为运行账号授权。脚本只在首次创建设置时填入默认值，重复执行会保留已保存的名称、图片和标题。
+生产容器关闭了自动迁移。发布前，备份数据库并用表所有者执行新版 [schema.sql](../backend/internal/library/schema.sql)，然后为运行账号授权。即使已有站点设置表，也需要创建管理员登录表 `wiki_admin_auth` 并授权。重复执行会保留站点设置和已保存的密码哈希。
 
 ```sh
 docker exec -i postgres psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d wiki -f - < backend/internal/library/schema.sql
-docker exec -i postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d wiki -c 'GRANT SELECT, UPDATE ON public.wiki_site_settings TO wiki_web;'
+docker exec -i postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d wiki -c 'GRANT SELECT, UPDATE ON public.wiki_site_settings, public.wiki_admin_auth TO wiki_web;'
 ```
+
+原有站点升级后仍使用邮箱验证码登录。所有 Wiki 实例升级后，可以点击右上角头像，进入「账户安全」设置登录密码。保留 `USER_EMAIL` 和 SMTP 配置，忘记密码时可用验证码登录。Wiki 登录密码与 Artalk 管理员密码相互独立。
 
 共用存储空间的实例都升级后再上传站点图片。旧版资源清理无法识别站点图标和横幅。Artalk 继续使用原有的站点标识和可见性策略。
 

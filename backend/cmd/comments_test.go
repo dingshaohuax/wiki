@@ -74,7 +74,7 @@ func TestCommentAdmin(t *testing.T) {
 	t.Setenv("USER_EMAIL", "admin@example.com")
 	t.Setenv("AUTH_LOG_CODE", "true")
 	t.Setenv("REDIS_ADDR", "")
-	admin, err := auth.New()
+	admin, err := auth.New(nil)
 	if err != nil {
 		t.Fatal(err)
 	}

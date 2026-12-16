@@ -3,7 +3,6 @@ package main
 import (
 	"crypto/rand"
 	"encoding/json"
-	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -12,7 +11,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/dingshaohuax/wiki/backend/internal/auth"
 	"github.com/dingshaohuax/wiki/backend/internal/library"
@@ -58,7 +56,7 @@ func TestWiki(t *testing.T) {
 		t.Setenv(key, os.Getenv("TEST_"+key))
 	}
 	newAdmin := func() *auth.Auth {
-		admin, err := auth.New()
+		admin, err := auth.New(tx)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -126,23 +124,7 @@ func TestWiki(t *testing.T) {
 		request("GET", route+"?hash="+assetHash, "", nil, 401)
 		request("POST", route+"?filename=image.png", "x", nil, 401)
 	}
-	codes := make(loginCodes, 1)
-	defer log.SetOutput(log.Writer())
-	log.SetOutput(codes)
-	request("POST", "auth/code", `{"email":"admin@example.com"}`, nil, 204)
-	var cookie *http.Cookie
-	select {
-	case code := <-codes:
-		res := request("POST", "auth/login", `{"email":"admin@example.com","code":"`+code+`"}`, nil, 204)
-		cookies := res.Result().Cookies()
-		if len(cookies) != 1 || !cookies[0].HttpOnly {
-			t.Fatal("未返回 HttpOnly 会话 Cookie")
-		}
-		cookie = cookies[0]
-		log.SetOutput(os.Stderr)
-	case <-time.After(3 * time.Second):
-		t.Fatal("未收到本地验证码")
-	}
+	cookie := loginWithCode(t, request)
 
 	if os.Getenv("REDIS_ADDR") != "" {
 		handler, _ = newHandler(tx, newAdmin())
@@ -317,8 +299,16 @@ func TestWiki(t *testing.T) {
 		checkImportAssets(t, cookie, request, checkHTML)
 		checkCleanup(t, tx, cookie, request)
 	}()
+	// 预期的外键冲突会中止测试事务，回到保存点后继续检查会话。
+	if err := tx.SavePoint("before_delete").Error; err != nil {
+		t.Fatal(err)
+	}
 	request("DELETE", "categories/1", "", cookie, 409)
+	if err := tx.RollbackTo("before_delete").Error; err != nil {
+		t.Fatal(err)
+	}
 	request("POST", "auth/logout", "", cookie, 204)
 	handler = first
 	request("POST", "categories", category, cookie, 401)
+	checkPasswordLogin(t, tx, request, func() { handler, _ = newHandler(tx, newAdmin()) })
 }
