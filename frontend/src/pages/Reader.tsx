@@ -1,24 +1,24 @@
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent } from 'react'
 import { Link, useBlocker, useLocation, useNavigate, useParams } from 'react-router'
-import Editor, { EditorDialog, scrollToAnchor, type EditorOutlineItem, type EditorTheme } from '@dingshaohuax/md-editor'
+import Editor, { EditorDialog, type EditorTheme } from '@dingshaohuax/md-editor'
 import {
-  LuArrowLeft, LuArrowRight, LuBookOpen, LuChevronDown, LuClock3,
-  LuEyeOff, LuFilePlus2, LuMenu, LuThumbsUp,
+  LuArrowLeft, LuArrowRight, LuBookOpen, LuEyeOff, LuFilePlus2, LuMenu,
 } from 'react-icons/lu'
 import { permissionOf, request, type Access, type Article, type Book, type DocumentNode, type DocumentPlacement, type DocumentSummary, type Permission, type Session } from '../api/wiki'
 import { uploadFile } from '../api/upload'
 import DocumentDialog, { type DocumentAction } from '../components/DocumentDialog'
 import { BookPermissionButton, PermissionDialog, UnlockForm } from '../components/Permission'
 import ImageCopyDialog, { type ImageConfirmation } from '../components/ImageCopyDialog'
-import { enableImageCopy, existingRichImages, resolveImages, richImagePaste, type ImageEdit } from '../components/imageCopy'
+import { existingRichImages, resolveImages, richImagePaste, type ImageEdit } from '../components/imageCopy'
 import Comments from '../components/Comments'
 import DocumentSidebar from '../components/DocumentSidebar'
 import { chapterPath, documentTree, findChapter, flatten, type Move } from './documentTree'
-import { finishReaderBoot, syncDocumentPage, takeInitialDocument, waitForPreviews } from './documentPage'
+import { finishReaderBoot, syncDocumentPage, takeInitialDocument } from './documentPage'
 import ReaderTools, { type Mode } from '../components/ReaderTools'
 import type { SourceEditorHandle } from '../components/source'
 import useDocument, { untitled } from './useDocument'
-import ReaderOutline, { OutlineProgress } from '../components/ReaderOutline'
+import ReaderOutline from '../components/ReaderOutline'
+import { ReaderHeading, MobileOutline, useReaderNavigation, type RichEditor } from './readerNavigation'
 import ReaderSkeleton, { DocumentSkeleton } from '../components/ReaderSkeleton'
 
 const SourceEditor = lazy(() => import('../components/source'))
@@ -27,7 +27,6 @@ const unavailable = '这篇文档暂不可见'
 type Manual = { book: Book; documents: DocumentSummary[]; locked?: boolean }
 type PermissionAction = { type: 'permission'; node?: DocumentNode }
 type Operation = { state: 'saving' | 'error' | 'feedback'; message: string } | { state: 'saved'; savedAt: number }
-type RichEditor = Parameters<typeof scrollToAnchor>[0]
 type RichSnapshot = { raw: string; rendered: string }
 
 function getArticle(id: number, editing: boolean) {
@@ -77,16 +76,13 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
   const queue = useRef<Move[]>([])
   const importInput = useRef<HTMLInputElement>(null)
   const importParent = useRef<number | null>(null)
-  const [outline, setOutline] = useState<EditorOutlineItem[]>()
-  const [previewBody, setPreviewBody] = useState<HTMLElement>()
-  const [anchor, setAnchor] = useState<string | null>(null)
-  const [panel, setPanel] = useState('')
+  const { instance, connectEditor, resetOutline, outline, setOutline, anchor, setAnchor, previewBody,
+    panel, setPanel, closePanel, toggleOutline, jump } = useReaderNavigation()
   const [loading, setLoading] = useState<{ id?: number; slow?: boolean }>()
   const prepared = useRef<Article | null>(null)
   const inserted = useRef<{ id: number; focusTitle: boolean } | null>(null)
   const title = useRef<HTMLTextAreaElement>(null)
   const voteButton = useRef<HTMLButtonElement>(null)
-  const instance = useRef<RichEditor | null>(null)
   const original = useRef<RichSnapshot & { converted?: RichSnapshot }>({ raw: '', rendered: '' })
   const sourceInput = useRef<SourceEditorHandle>(null)
   const [sourceLoaded, setSourceLoaded] = useState(false)
@@ -143,12 +139,10 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
   function show(doc?: Article, waitForEditor = false) {
     open(doc)
     setReferenceImages(false)
-    setPreviewBody(undefined)
+    resetOutline(waitForEditor)
     setRevision(n => n + 1)
     setSourceLoaded(source)
     sourceChanged.current = false
-    setOutline(waitForEditor ? undefined : [])
-    setAnchor(null)
     setError('')
     if (!document.getElementById('initial-article')) window.scrollTo(0, 0)
   }
@@ -282,9 +276,6 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
     if (page) document.title = [article && name, page.book.title, '知屿 Wiki'].filter(Boolean).join(' · ')
   }, [name, article?.id, page?.book.title])
 
-  useLayoutEffect(() => {
-    if (previewBody) return waitForPreviews(previewBody, () => setPreviewBody(undefined))
-  }, [previewBody])
   const publicPath = !editing && current && page && permissionOf(page.book) === 'public' &&
     pathToChapter.every(d => permissionOf(d) === 'public') ? href(current) : undefined
   const waitingForEditor = !outline || !!previewBody
@@ -312,7 +303,6 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
   }
 
   const shortcut = useEffectEvent((e: KeyboardEvent) => {
-    if (e.key === 'Escape' && panel && !document.querySelector(':popover-open, dialog[open]')) closePanel()
     if (editing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
       e.preventDefault()
       if (!e.repeat && !locked && !dialog) save()
@@ -322,30 +312,6 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
     window.addEventListener('keydown', shortcut)
     return () => window.removeEventListener('keydown', shortcut)
   }, [])
-  useEffect(() => {
-    if (!panel) return
-    const section = document.getElementById('reader-' + panel)
-    const entry = section?.querySelector<HTMLElement>('[aria-current]') ?? section?.querySelector('a,button')
-    if (entry instanceof HTMLElement) {
-      entry.focus({ preventScroll: true })
-      entry.scrollIntoView({ block: 'nearest' })
-    }
-    const desktop = matchMedia(panel === 'outline' ? '(width > 72rem)' : '(width >= 60rem)')
-    const reset = () => setPanel('')
-    desktop.addEventListener('change', reset)
-    return () => desktop.removeEventListener('change', reset)
-  }, [panel])
-  function closePanel() {
-    setPanel('')
-    if (panel) {
-      const triggers = document.querySelectorAll<HTMLButtonElement>(`[aria-controls="reader-${panel}"]`)
-      Array.from(triggers).find(button => button.offsetWidth)?.focus({ preventScroll: true })
-    }
-  }
-  function toggleOutline() {
-    setPanel(panel === 'outline' ? '' : 'outline')
-  }
-
   const connectSource = useCallback((input: SourceEditorHandle | null) => {
     sourceInput.current = input
     input?.focus()
@@ -356,7 +322,6 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
     : <ReaderSkeleton />
 
   const { book } = page
-  const activeHeading = outline?.find(h => h.id === anchor)?.title
   const showSkeleton = loading?.slow || (!passwordTarget && !error && documents.length > 0 && (!article || waitingForEditor))
   // 读写切换会复用正文，评论和点赞以刚加载的只读目录为准。
   const commentsServer = publicPath && !showSkeleton ? artalkServer : undefined
@@ -642,13 +607,6 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
     void copyImages(article.id, edit, true)
   }
 
-  function jump(id: string | null) {
-    closePanel()
-    requestAnimationFrame(() => {
-      if (instance.current && !instance.current.isDestroyed) scrollToAnchor(instance.current, id)
-    })
-  }
-
   let toolbarStatus = editing ? saveStatus : failure
   if (moving || operation?.state === 'saving') {
     toolbarStatus = { state: 'saving', mode: 'auto' }
@@ -663,7 +621,8 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
   </main>
 
   return <main className="reader-shell" data-panel={panel} data-source={source || undefined}>
-    <ReaderTools admin={admin} mode={mode} article={article} disabled={locked || moving || showSkeleton} status={toolbarStatus}
+    <ReaderTools admin={admin} mode={mode} article={article}
+      canShare={book.visible && pathToChapter.every(d => d.visible)} disabled={locked || moving || showSkeleton} status={toolbarStatus}
       referenceImages={referenceImages} onReferenceImages={value => { setReferenceImages(value); focusEditor() }}
       onConvertImages={() => finishInput(convertImages)}
       outlineOpen={panel === 'outline'} onToggleOutline={toggleOutline}
@@ -680,11 +639,8 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
         onClick={() => setPanel(panel === 'chapters' ? '' : 'chapters')}>
         <LuMenu />菜单
       </button>
-      {article && !source && <button aria-controls="reader-outline" aria-expanded={panel === 'outline'}
-        aria-label={activeHeading ? '本文目录，当前章节 ' + activeHeading : '本文目录'}
-        onClick={toggleOutline}>
-        <span>{activeHeading || '目录'}</span><OutlineProgress /><LuChevronDown />
-      </button>}
+      {article && !source && <MobileOutline open={panel === 'outline'} onToggle={toggleOutline}
+        heading={outline?.find(h => h.id === anchor)?.title} />}
     </nav>
     {panel && <button className="reader-backdrop" aria-label="关闭导航" tabIndex={-1} onClick={closePanel} />}
     <aside className="reader-chapters" id="reader-chapters" inert={panel === 'outline'}>
@@ -741,18 +697,7 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
               e.preventDefault()
               if (source) sourceInput.current?.focus()
               else instance.current?.commands.focus('start')
-            }} /> : <>
-            <h1 className="reader-title">{name}</h1>
-            <div className="reader-meta">
-              <LuClock3 />更新于 {new Date(article.updatedAt).toLocaleDateString('zh-CN')}
-              <span>{article.content.replace(/\s/g, '').length} 字</span>
-              {commentsServer && <button ref={voteButton} type="button" className="artalk-page-vote-up" hidden>
-                <LuThumbsUp aria-hidden="true" />
-                <span className="like">点赞</span><span className="liked">已赞</span>
-                <span className="artalk-page-vote-up-count" aria-live="polite" />
-              </button>}
-            </div>
-          </>}
+            }} /> : <ReaderHeading article={article} voteButton={commentsServer ? voteButton : undefined} />}
           <div className="reader-body" hidden={source} data-empty={editing && !article.content}
             onCompositionStart={compositionStart} onCompositionEnd={() => {
               const editor = instance.current
@@ -761,11 +706,7 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
             <Editor key={visualKey} theme={appearance} defaultValue={article.content} editable={mode === 'write'} scrollMode="page"
               onUpload={admin && mode === 'write' ? (file, signal) => uploadFile(article.id, file, signal) : undefined}
               onCreate={({ editor }) => {
-                if (editor.isDestroyed || !editor.view.dom.isConnected) return
-                instance.current = editor
-                enableImageCopy(editor)
-                if (document.getElementById('initial-article')) setPreviewBody(editor.view.dom)
-                editor.view.dom.setAttribute('aria-label', '文档正文')
+                if (!connectEditor(editor)) return
                 original.current = { raw: article.content, rendered: editor.getMarkdown() }
               }}
               onUpdate={({ editor }) => recordRich(editor)}

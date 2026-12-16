@@ -54,6 +54,12 @@ type Handbook struct {
 	Locked    bool              `json:"locked,omitempty"`
 }
 
+type ArticleView struct {
+	Article *Document `json:"article,omitempty"`
+	Public  bool      `json:"public"`
+	Locked  *ReadLock `json:"locked,omitempty"`
+}
+
 type RecentDocument struct {
 	ID        int64      `json:"id"`
 	Title     string     `json:"title"`
@@ -215,6 +221,23 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) {
 			doc.Excerpt, doc.Image = documentPreview(doc.Excerpt)
 		}
 		return &out, nil
+	})
+
+	// 独立阅读始终排除隐藏内容，解锁前只返回下一步所需的目标。
+	huma.Get(api, "/api/articles/{id}", func(ctx context.Context, in *itemID) (*body[ArticleView], error) {
+		doc, err := loadGuardedDocument(db.WithContext(ctx), in.ID, true)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, huma.Error404NotFound("这篇文档暂不可见")
+		}
+		if err != nil {
+			return nil, httpError(err)
+		}
+		if lock := doc.readLock(ctx, false); lock != nil {
+			return &body[ArticleView]{ArticleView{Locked: lock}}, nil
+		}
+		return &body[ArticleView]{ArticleView{
+			Article: &doc.Document, Public: doc.BookHash == "" && len(doc.Passwords) == 0,
+		}}, nil
 	})
 
 	huma.Get(api, "/api/documents/{id}", func(ctx context.Context, in *readDocument) (*body[Document], error) {

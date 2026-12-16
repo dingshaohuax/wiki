@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -26,6 +27,33 @@ func checkPermissions(t *testing.T, tx *gorm.DB, handler http.Handler, admin *ht
 	const protect = `{"permission":"password","password":"chapter-secret"}`
 	const keep = `{"permission":"password"}`
 	const public = `{"permission":"public"}`
+	checkArticle := func(public bool, locked *library.ReadLock, cookies ...*http.Cookie) {
+		t.Helper()
+		req := httptest.NewRequest("GET", "/api/articles/4", nil)
+		for _, cookie := range cookies {
+			req.AddCookie(cookie)
+		}
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, req)
+		var view library.ArticleView
+		if res.Code != 200 || res.Header().Get("Cache-Control") != "no-store" ||
+			json.Unmarshal(res.Body.Bytes(), &view) != nil || view.Public != public || !reflect.DeepEqual(view.Locked, locked) {
+			t.Fatalf("独立阅读权限有误：%d %s", res.Code, res.Body)
+		}
+		body := res.Body.String()
+		if strings.Contains(body, `"documents"`) || strings.Contains(body, "父文档") || strings.Contains(body, "子文档") ||
+			strings.Contains(body, "chapter-secret") || strings.Contains(body, "$2") {
+			t.Fatalf("独立阅读不应泄露目录或密码：%s", body)
+		}
+		if locked != nil {
+			if view.Article != nil || strings.Contains(body, "私密正文") || strings.Contains(body, "孙文档") {
+				t.Fatalf("未解锁时独立阅读返回了文档内容：%s", body)
+			}
+		} else if view.Article == nil || view.Article.ID != 4 || !strings.Contains(view.Article.Content, "私密正文") {
+			t.Fatalf("独立阅读未返回目标正文：%s", body)
+		}
+	}
+	checkArticle(true, nil)
 	unlock := func(target, password string) *http.Cookie {
 		t.Helper()
 		res := request("POST", target+"/unlock", `{"password":"`+password+`"}`, nil, 204)
@@ -64,6 +92,8 @@ func checkPermissions(t *testing.T, tx *gorm.DB, handler http.Handler, admin *ht
 		}
 	}
 	request("GET", "documents/4", "", admin, 200)
+	checkArticle(false, &library.ReadLock{Scope: "document", ID: 2})
+	checkArticle(false, nil, admin)
 	request("GET", asset, "", nil, 404)
 	request("POST", "documents/2/unlock", `{"password":"wrong"}`, nil, 403)
 	chapter := unlock("documents/2", "chapter-secret")
@@ -80,6 +110,7 @@ func checkPermissions(t *testing.T, tx *gorm.DB, handler http.Handler, admin *ht
 	}
 	request("PUT", parent, keep, admin, 200)
 	request("GET", "documents/4", "", chapter, 200)
+	checkArticle(false, nil, chapter)
 	request("GET", asset, "", chapter, 503) // 已通过权限检查，测试环境未配置文件服务。
 	checkChapters("documents/recent", chapter, 1)
 	req := httptest.NewRequest("GET", "/book/public/4", nil)
@@ -126,16 +157,43 @@ func checkPermissions(t *testing.T, tx *gorm.DB, handler http.Handler, admin *ht
 	if res.Code != 200 || !strings.Contains(res.Body.String(), "私密正文") {
 		t.Fatalf("两级解锁后未获取正文：%d %s", res.Code, res.Body)
 	}
+	// 独立阅读无需手册目录，按手册、上级、本文逐级提示，跳过未设密码的中间章节。
+	const self = "documents/4/permission"
+	request("PUT", self, protect, admin, 200)
+	checkArticle(false, &library.ReadLock{Scope: "book", ID: 1})
+	checkArticle(false, &library.ReadLock{Scope: "document", ID: 2}, handbook)
+	checkArticle(false, &library.ReadLock{Scope: "document", ID: 4}, handbook, chapter)
+	req = httptest.NewRequest("POST", "/api/documents/4/unlock", strings.NewReader(`{"password":"chapter-secret"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(handbook)
+	req.AddCookie(chapter)
+	res = httptest.NewRecorder()
+	handler.ServeHTTP(res, req)
+	if res.Code != 204 || len(res.Result().Cookies()) != 1 {
+		t.Fatalf("多级密码下本文解锁失败：%d %s", res.Code, res.Body)
+	}
+	checkArticle(false, nil, handbook, chapter, res.Result().Cookies()[0])
+	request("PUT", self, public, admin, 200)
+	checkArticle(false, nil, handbook, chapter)
 	request("PUT", book, `{"permission":"hidden"}`, admin, 200)
+	request("GET", "articles/4", "", admin, 404)
+	request("GET", "articles/4", "", handbook, 404)
 	request("GET", "books/public", "", handbook, 404)
 	request("GET", "documents/1", "", handbook, 404)
 	request("PUT", book, public, admin, 200)
 	request("GET", "documents/4", "", nil, 403)
 	request("PUT", parent, `{"permission":"password","password":"changed"}`, admin, 200)
 	request("GET", "documents/4", "", chapter, 403)
+	checkArticle(false, &library.ReadLock{Scope: "document", ID: 2}, chapter)
 	request("GET", asset, "", chapter, 404)
 	request("PUT", parent, public, admin, 200)
 	request("GET", "documents/4", "", nil, 200)
+	for _, target := range []string{parent, self} {
+		request("PUT", target, `{"permission":"hidden"}`, admin, 200)
+		request("GET", "articles/4", "", admin, 404)
+		request("GET", "articles/4", "", nil, 404)
+		request("PUT", target, public, admin, 200)
+	}
 	if err := tx.RollbackTo("permissions").Error; err != nil {
 		t.Fatal(err)
 	}

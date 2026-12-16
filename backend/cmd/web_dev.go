@@ -39,7 +39,9 @@ func registerWeb(mux *http.ServeMux, db *gorm.DB) {
 		}
 		return index
 	}
-	mux.HandleFunc("GET /book/{path}/{id}", func(w http.ResponseWriter, r *http.Request) {
+	document := func(w http.ResponseWriter, r *http.Request) {
 		documentHandler(db, loadIndex(r.Context()))(w, r)
-	})
+	}
+	mux.HandleFunc("GET /book/{path}/{id}", document)
+	mux.HandleFunc("GET /article/{id}", document)
 }

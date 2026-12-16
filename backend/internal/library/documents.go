@@ -100,6 +100,17 @@ func PublicDocumentPage(db *gorm.DB, path, key string) (DocumentPage, error) {
 	return page, err
 }
 
+// 独立阅读只接受稳定的文档 ID，不返回手册标题或路径。
+func PublicArticlePage(db *gorm.DB, key string) (DocumentPage, error) {
+	var page DocumentPage
+	id, err := strconv.ParseInt(key, 10, 64)
+	if err != nil || id < 1 || strconv.FormatInt(id, 10) != key {
+		return page, gorm.ErrRecordNotFound
+	}
+	err = PublicDocuments(db).Select("wiki_documents.*").Where("wiki_documents.id = ?", id).Take(&page).Error
+	return page, err
+}
+
 func (page DocumentPage) Description() string {
 	// 与最近发布一样，只在正文前 16384 个字符中取摘要。
 	text := page.Content

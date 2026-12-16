@@ -99,6 +99,21 @@ func TestDocumentSEO(t *testing.T) {
 			t.Errorf("GET %s 首屏数据未能还原原始文档：%s", path, data)
 		}
 	}
+	// 独立阅读直达页保留分享预览和静态正文，不暴露手册或相邻章节。
+	article := get("/article/1?from=chat")
+	html := article.Body.String()
+	if article.Code != http.StatusOK || article.Header().Get("Cache-Control") != "no-store" ||
+		article.Header().Get("X-Robots-Tag") != "noindex" ||
+		!strings.Contains(html, "<title>Vue &amp; Go · 知屿 Wiki</title>") ||
+		!strings.Contains(html, `rel="canonical" href="https://wiki.example.com/article/1"`) ||
+		!strings.Contains(html, "<strong>公开正文</strong>") {
+		t.Errorf("独立阅读页缺少当前文档信息：%d %s", article.Code, html)
+	}
+	for _, unexpected := range []string{"手册", "/book/vue", "新文档", "内部章节", "initial-document"} {
+		if strings.Contains(html, unexpected) {
+			t.Errorf("独立阅读首屏不应包含 %q", unexpected)
+		}
+	}
 	numbered := get("/book/vue/5?from=recent").Body.String()
 	if !strings.Contains(numbered, `rel="canonical" href="https://wiki.example.com/book/vue/5"`) ||
 		!strings.Contains(numbered, `name="description" content="图片后的第一段"`) {
@@ -128,7 +143,13 @@ func TestDocumentSEO(t *testing.T) {
 	if !strings.Contains(fallback, "<pre>**公开正文**\n\n&lt;script&gt;alert(1)&lt;/script&gt;") || strings.Contains(fallback, "<script>alert") {
 		t.Errorf("HTML 为空字符串时应安全转义 Markdown：%s", fallback)
 	}
-	for _, path := range []string{"/book/vue/hidden", "/book/vue/3", "/book/private/4", "/book/other/1", "/book/vue/missing", "/book/vue/01"} {
+	if err := tx.Exec("UPDATE wiki_documents SET visible = false, view_pwd = 'locked' WHERE id = 5").Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{
+		"/book/vue/hidden", "/book/vue/3", "/book/private/4", "/book/other/1", "/book/vue/missing", "/book/vue/01",
+		"/article/5", "/article/2", "/article/3", "/article/4", "/article/01", "/article/missing", "/article/999",
+	} {
 		res := get(path)
 		body := res.Body.String()
 		if res.Code != http.StatusNotFound || !strings.Contains(res.Header().Get("X-Robots-Tag"), "noindex") ||

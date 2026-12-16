@@ -618,3 +618,25 @@ textarea.reader-title:focus { outline: 0; box-shadow: 0 1px var(--accent); }
   .reader-tools { gap: 0; }
   .topbar { padding-inline: 6px; }
 }
+
+/* 单篇正文居中。首屏的静态正文和预加载骨架也使用同一位置。 */
+body:has(.reader-standalone) .reader-shell {
+  grid-template-columns: minmax(0, 56rem);
+  justify-content: center;
+}
+body:has(.reader-standalone) #initial-reader :is(.reader-chapters, .reader-mobile button:first-child) {
+  display: none;
+}
+@media (width > 72rem) {
+  body:has(.reader-standalone) .reader-shell { grid-template-columns: 12rem minmax(0, 1fr) 12rem; }
+  .reader-standalone .reader-paper, body:has(.reader-standalone) #initial-reader .reader-paper { grid-column: 2; }
+}
+@media (60rem <= width <= 72rem) {
+  #initial-article.reader-standalone .reader-paper { grid-column: 1; }
+  .reader-standalone .reader-paper { padding-inline-end: 1rem; }
+}
+@media (width < 60rem) {
+  .reader-standalone .reader-mobile { justify-content: flex-end; }
+  .reader-standalone .reader-mobile button { flex-shrink: 1; }
+  .reader-standalone .reader-mobile [aria-expanded=true] > svg:last-child { transform: rotate(180deg); }
+}

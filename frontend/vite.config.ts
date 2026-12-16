@@ -13,7 +13,7 @@ export default defineConfig(({ mode }) => {
     '/api': backend,
     '/doc/': backend,
     // 只代理文档页，保留浏览器的 Host。Go 从 /index.html 取得热更新脚本。
-    '^/book/[^/?]+/[^/?]+(?:\\?|$)': { target: backend, changeOrigin: false },
+    '^/(?:book/[^/?]+|article)/[^/?]+(?:\\?|$)': { target: backend, changeOrigin: false },
   }
   if (env.ARTALK_SERVER) {
     proxy['/artalk/'] = {

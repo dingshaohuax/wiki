@@ -1,0 +1,27 @@
+.reader-tools > .reader-article-link {
+  anchor-name: --article-link;
+}
+
+.topbar .reader-copy-notice {
+  max-width: calc(100% - 2rem);
+  padding: .625rem .875rem;
+  font-size: .875rem;
+  top: calc(var(--reader-header) + .25rem);
+
+  @supports (justify-self: anchor-center) {
+    position-anchor: --article-link;
+    inset-inline: 1rem;
+    justify-self: anchor-center;
+  }
+}
+
+.reader-copy-notice input {
+  display: block;
+  margin-top: .5rem;
+  width: 100%;
+  padding: .375rem;
+  background: var(--playground-surface);
+  border: 1px solid var(--playground-control-border);
+  border-radius: 4px;
+  font-size: 1rem;
+}

@@ -44,6 +44,7 @@ type guardedDocument struct {
 	Document
 	BookHash  string           `json:"-"`
 	Passwords map[int64]string `gorm:"serializer:json" json:"-"`
+	Parents   map[int64]int64  `gorm:"serializer:json" json:"-"`
 }
 
 // 正文或附件引用与各级密码在同一个数据库快照内核对，防止移动章节时沿用旧权限。
@@ -51,12 +52,13 @@ func loadGuardedDocument(db *gorm.DB, id int64, content bool) (guardedDocument, 
 	var doc guardedDocument
 	fields := "id, book_id"
 	if content {
-		fields = summaryFields + ", content"
+		fields = summaryFields + ", content, chain.parents"
 	}
 	err := db.Model(&Document{}).Select(fields+", b.book_hash, chain.passwords").
 		Joins("JOIN (SELECT id AS bid, view_pwd AS book_hash FROM wiki_books WHERE "+listed+") b ON b.bid = wiki_documents.book_id").
 		Joins(`JOIN LATERAL (`+ancestors+`
-			SELECT json_object_agg(id, view_pwd) FILTER (WHERE view_pwd <> '') AS passwords
+			SELECT json_object_agg(id, view_pwd) FILTER (WHERE view_pwd <> '') AS passwords,
+				json_object_agg(id, parent_id) FILTER (WHERE parent_id IS NOT NULL) AS parents
 			FROM ancestors HAVING bool_or(parent_id IS NULL)
 		) chain ON true`).
 		Where("wiki_documents.id = ?", id).Take(&doc).Error
@@ -64,18 +66,31 @@ func loadGuardedDocument(db *gorm.DB, id int64, content bool) (guardedDocument, 
 }
 
 func (d guardedDocument) canRead(ctx context.Context, unlocking bool) bool {
+	return d.readLock(ctx, unlocking) == nil
+}
+
+type ReadLock struct {
+	Scope string `json:"scope" enum:"book,document"`
+	ID    int64  `json:"id"`
+}
+
+func (d guardedDocument) readLock(ctx context.Context, unlocking bool) *ReadLock {
 	if !canRead(ctx, "books", d.BookID, d.BookHash) {
-		return false
+		return &ReadLock{"book", d.BookID}
 	}
 	for id, hash := range d.Passwords {
-		if unlocking && id == d.ID {
+		if (unlocking && id == d.ID) || canRead(ctx, "documents", id, hash) {
 			continue
 		}
-		if !canRead(ctx, "documents", id, hash) {
-			return false
+		// 正文请求沿任一未解锁项向上找到最外层密码。附件和解锁请求只需判断是否受限。
+		for parent := d.Parents[id]; parent != 0; parent = d.Parents[parent] {
+			if !canRead(ctx, "documents", parent, d.Passwords[parent]) {
+				id = parent
+			}
 		}
+		return &ReadLock{"document", id}
 	}
-	return true
+	return nil
 }
 
 const readTTL = 24 * time.Hour

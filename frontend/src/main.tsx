@@ -11,6 +11,7 @@ import ReaderSkeleton from './components/ReaderSkeleton'
 import ReaderTheme, { readTheme } from './components/ReaderTheme'
 
 const Reader = lazy(() => import('./pages/Reader'))
+const ArticleReader = lazy(() => import('./pages/ArticleReader'))
 
 function LoadError({ message = '阅读器加载失败' }: { message?: string }) {
   useLayoutEffect(() => {
@@ -31,10 +32,11 @@ function Home() {
   return <Navigate replace to={{ pathname, search: params.toString(), hash }} />
 }
 
-function App({ page }: { page: 'recent' | 'books' | 'book' | 'guestbook' }) {
-  const { path } = useParams()
+function App({ page }: { page: 'recent' | 'books' | 'book' | 'article' | 'guestbook' }) {
+  const { path, id } = useParams()
   const { state } = useLocation()
-  const book = page === 'book'
+  const standalone = page === 'article'
+  const reading = page === 'book' || standalone
   const [theme, setTheme] = useState(readTheme)
   const [session, setSession] = useState<Session>()
   const [error, setError] = useState('')
@@ -66,10 +68,10 @@ function App({ page }: { page: 'recent' | 'books' | 'book' | 'guestbook' }) {
 
   useLayoutEffect(() => {
     if (document.getElementById('initial-article')) {
-      if (book) return
+      if (reading) return
       syncDocumentPage()
     }
-    const title = { recent: '最近发布', books: '全部手册', book: '手册', guestbook: '留言板' }
+    const title = { recent: '最近发布', books: '全部手册', book: '手册', article: '独立阅读', guestbook: '留言板' }
     document.title = title[page] + ' · 知屿 Wiki'
   }, [page])
 
@@ -85,34 +87,35 @@ function App({ page }: { page: 'recent' | 'books' | 'book' | 'guestbook' }) {
     return () => window.removeEventListener('keydown', focusSearch)
   }, [])
 
+  const brand = <><img alt="" src="/logo.svg" />知屿 <span>Wiki</span></>
   return <>
     <ScrollRestoration />
-    <header className={book ? 'site-header reader-header' : 'site-header'}>
-      <div className={book ? 'reader-wrap topbar' : 'wrap topbar'}>
-        <Link to="/recent" className="brand" onClick={handleBrandClick} onBlur={() => { brandClicks.current.count = 0 }}>
-          <img alt="" src="/logo.svg" />知屿 <span>Wiki</span>
-        </Link>
-        {book
-          ? <Link to={state?.from ?? '/recent'} className="back-link" aria-label="返回知识库"><LuArrowLeft /><span>知识库</span></Link>
-          : page !== 'guestbook' && <label className="search">
-              <LuSearch />
-              <input ref={input} placeholder={searchLabel + '…'} aria-label={searchLabel} value={search}
-                onChange={e => setSearch(e.target.value)}
-                onKeyDown={e => { if (e.key === 'Escape') setSearch('') }} />
-              {search ? <button className="icon-btn" aria-label="清空搜索" onClick={() => setSearch('')}><LuX /></button> : <kbd>/</kbd>}
-            </label>}
+    <header className={reading ? 'site-header reader-header' : 'site-header'}>
+      <div className={reading ? 'reader-wrap topbar' : 'wrap topbar'}>
+        {standalone ? <div className="brand">{brand}</div>
+          : <Link to="/recent" className="brand" onClick={handleBrandClick} onBlur={() => { brandClicks.current.count = 0 }}>{brand}</Link>}
+        {page === 'book' && <Link to={state?.from ?? '/recent'} className="back-link" aria-label="返回知识库"><LuArrowLeft /><span>知识库</span></Link>}
+        {!reading && page !== 'guestbook' && <label className="search">
+          <LuSearch />
+          <input ref={input} placeholder={searchLabel + '…'} aria-label={searchLabel} value={search}
+            onChange={e => setSearch(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Escape') setSearch('') }} />
+          {search ? <button className="icon-btn" aria-label="清空搜索" onClick={() => setSearch('')}><LuX /></button> : <kbd>/</kbd>}
+        </label>}
         <div className="reader-tools">
-          {book && <div id="reader-controls" />}
+          {reading && <div id="reader-controls" />}
           <ReaderTheme theme={theme} onChange={setTheme} />
         </div>
-        {session?.admin && <button className="btn" title="退出登录" aria-label="退出登录" onClick={() => setAuthOpen(true)}><LuLogOut /><span>退出</span></button>}
+        {!standalone && session?.admin && <button className="btn" title="退出登录" aria-label="退出登录" onClick={() => setAuthOpen(true)}><LuLogOut /><span>退出</span></button>}
       </div>
     </header>
-    {error && <LoadError message={error} />}
-    {book && path && !error && <Suspense fallback={<ReaderSkeleton />}>
-      <Reader key={path} appearance={theme.appearance} path={path} session={session} />
+    {/* 单篇接口自行校验访问权限。会话配置不可用时仍能阅读，只略过评论。 */}
+    {error && !standalone && <LoadError message={error} />}
+    {reading && (standalone || !error) && <Suspense fallback={<ReaderSkeleton standalone={standalone} />}>
+      {standalone && id && <ArticleReader key={id} id={id} appearance={theme.appearance} session={session} />}
+      {page === 'book' && path && <Reader key={path} appearance={theme.appearance} path={path} session={session} />}
     </Suspense>}
-    {!book && session && <Library session={session} search={search} page={page} dark={theme.appearance === 'dark'} />}
+    {!reading && session && <Library session={session} search={search} page={page} dark={theme.appearance === 'dark'} />}
     {authOpen && session && <AuthDialog admin={session.admin} close={() => setAuthOpen(false)} />}
   </>
 }
@@ -123,6 +126,7 @@ const router = createBrowserRouter([
   { path: '/books', element: <App page="books" /> },
   { path: '/category/:categoryId', element: <App page="books" /> },
   { path: '/book/:path/:docKey?', element: <App page="book" />, errorElement: <LoadError /> },
+  { path: '/article/:id', element: <App page="article" />, errorElement: <LoadError /> },
   { path: '/guestbook', element: <App page="guestbook" /> },
 ], {
   // 慢启动时用户可能已经在阅读静态正文，保留首次挂载时的滚动位置。
