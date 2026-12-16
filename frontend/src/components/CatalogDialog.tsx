@@ -119,10 +119,10 @@ export default function CatalogDialog({ edit, data, selected, close, done }: {
       {!category && <div className="form-pair">
         <label>排序<input type="number" min={-2147483648} max={2147483647} required
           name="position" defaultValue={book?.position ?? Math.min(2147483647, (data.books.at(-1)?.position ?? 0) + 1)} /></label>
-        <small>
-          <span>{book ? `当前权限为「${permissionLabels[permissionOf(book)]}」` : '新手册默认隐藏'}</span>
+        {book && <small>
+          <span>当前权限为「{permissionLabels[permissionOf(book)]}」</span>
           进入编辑模式，点击书名旁的图标设置权限。
-        </small>
+        </small>}
       </div>}
     </> : <label>输入「{name}」确认删除{label}{book ? `及其中 ${book.documentCount} 篇文档` : ''}。此操作无法撤销。
       <input autoFocus required value={confirmName} onChange={e => setConfirmName(e.target.value)} /></label>}
