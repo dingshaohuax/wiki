@@ -1,59 +1,346 @@
-# 知屿和 Artalk 部署
+# 单机部署 Wiki 和 Artalk
 
-本目录对应两个容器。反向代理、PostgreSQL 和 Redis 使用已有服务。两个容器都不向公网发布端口。按主机实际情况调整 [compose.yml](compose.yml) 底部的外部网络名和系统 CA 证书路径。以下命令假设 PostgreSQL 容器叫 `postgres`，库名为 `wiki`，Wiki 和 Artalk 分别使用 `wiki`、`artalk` 两个 schema，数据库管理员为 `postgres`。
+以一台全新的 **Ubuntu Server 24.04 LTS** 为例。Wiki 内嵌网页，Artalk 提供评论、留言和点赞。两者分别由 systemd 管理。Nginx 在本机终止 HTTPS，PostgreSQL 使用独立的数据库角色和 schema。应用端口不对公网开放。
 
-## 构建
+| 对外入口 | Nginx 转发到 | systemd 服务 | PostgreSQL 数据库 `wiki` |
+| --- | --- | --- | --- |
+| `https://wiki.example.com` | `127.0.0.1:18081` | `wiki.service` | `wiki_web` 读写 `wiki` 下的 5 张表 |
+| `https://comments.example.com` | `127.0.0.1:23366` | `artalk.service` | `wiki_artalk` 管理 `artalk.atk_*`，从 `wiki.comment_pages` 读取公开路径 |
 
-本地和 GitHub Actions 共用 [`task build`](../taskfile.yml)。手动准备 Linux 部署包时，在项目根目录执行以下命令，按服务器架构选择 `amd64` 或 `arm64`。
+**首次部署顺序**
 
-```sh
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 task build
-cp dist/wiki deploy/wiki
+[准备发布包](#准备发布包) → [准备服务器](#准备服务器) → [安装 Artalk](#安装-artalk) → [初始化数据库](#初始化数据库) → [创建管理员和设置评论权限](#创建管理员和设置评论权限) → [启动服务](#启动服务) → [配置域名和-https](#配置域名和-https) → [上线验收](#上线验收)
+
+[多吉云上传](#配置多吉云上传和-url-鉴权) · [升级与备份](#升级与备份) · [常见问题](#常见问题) · [已有 Compose 环境](compose.md)
+
+> **新站使用空库。** 以下步骤不搬运 `public` 旧表。新文档从 ID 1 开始，沿用旧评论库可能把同编号文档的评论串到新站。也请隔离旧 Redis 会话和多吉云存储。定时清理默认开启，空站可能误删旧站附件。已有站点请先看[升级与备份](#升级与备份)。
+
+## 准备发布包
+
+已有对应架构的发布包时，直接用 `scp dist/zhiyu-linux-amd64.tar.gz deploy@your-server:~/zhiyu.tar.gz` 上传（ARM 服务器改用 `arm64` 包），然后跳到[准备服务器](#准备服务器)。
+
+**构建机**需要 Go 1.26+、Node.js 22.12+、pnpm 12、[Task](https://taskfile.dev/)。在服务器上用 `uname -m` 查询架构，`x86_64` 对应 `amd64`，`aarch64` 对应 `arm64`。在构建机的仓库根目录执行，按需修改架构和 SSH 地址。
+
+```bash
+ARCH=amd64
+CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" task build
+file dist/wiki
+COPYFILE_DISABLE=1 tar -czf "dist/zhiyu-linux-$ARCH.tar.gz" \
+  dist/wiki backend/internal/library/schema.sql deploy/wiki-role.sql \
+  deploy/artalk/init.sql deploy/artalk/visibility.sql deploy/README.md \
+  deploy/native/*.service deploy/native/*.example
+scp "dist/zhiyu-linux-$ARCH.tar.gz" deploy@your-server:~/zhiyu.tar.gz
 ```
 
-将 `deploy` 目录中的二进制文件、Dockerfile、.dockerignore、Compose 文件和 SQL 文件放到服务器的独立目录，保留 `artalk/` 子目录。另将 [schema.sql](../backend/internal/library/schema.sql) 放到部署目录根部。当前服务器使用 `/opt/zhiyu`。保留服务器已有的配置、备份和数据文件。
+确认 `file` 输出为 Linux ELF 且架构正确。包里只有 Wiki、SQL、本指南和[部署模板](native/)，不包含本地 `.env`、演示数据或评论数据。Artalk 在服务器上单独下载。
+
+## 准备服务器
+
+1. 准备两个域名，A 记录指向服务器。发布 AAAA 记录时也要确认 IPv6 能访问。放行公网 TCP 80、443，保留自己的 SSH 管理通道。数据库、Redis 和两个应用端口只供本机使用。
+2. 准备能收验证码的管理员邮箱和能发信的 SMTP 账号。只读站点可跳过邮件配置。
+3. 从这里开始，在**服务器同一个 Bash 会话**中执行。先 `sudo -i` 进入 root shell，按实际情况修改上传文件路径和两个域名。每一步成功后再继续。
+
+```bash
+export WIKI_HOST=wiki.example.com
+export COMMENTS_HOST=comments.example.com
+apt-get update
+apt-get install -y ca-certificates curl openssl gettext-base postgresql postgresql-client nginx certbot
+systemctl enable --now postgresql nginx
+runuser -u postgres -- pg_isready
+
+useradd --system --user-group --home-dir /nonexistent --shell /usr/sbin/nologin zhiyu-wiki
+useradd --system --user-group --home-dir /var/lib/zhiyu-artalk --shell /usr/sbin/nologin zhiyu-artalk
+install -d -m 0755 /opt/zhiyu /etc/zhiyu
+install -d -m 0750 -o zhiyu-artalk -g zhiyu-artalk /var/lib/zhiyu-artalk
+
+mkdir -p /root/zhiyu-release
+cd /root/zhiyu-release || exit 1
+tar -xzf /home/deploy/zhiyu.tar.gz
+install -m 0755 dist/wiki /opt/zhiyu/wiki
+install -m 0644 deploy/native/{wiki,artalk}.service /etc/systemd/system/
+systemctl daemon-reload
+```
+
+后续命令的相对路径均从 `/root/zhiyu-release` 开始。程序在 `/opt/zhiyu`，配置在 `/etc/zhiyu`，Artalk 运行数据在 `/var/lib/zhiyu-artalk`。两个服务分别使用自己的系统用户。
+
+## 安装 Artalk
+
+版本与 [Wiki 前端](../frontend/package.json) 保持一致。以下命令从 [Artalk v2.10.1 官方发布页](https://github.com/ArtalkJS/Artalk/releases/tag/v2.10.1) 下载对应架构的包，校验发布包的 SHA-256 后再安装。
+
+```bash
+(
+  set -eu
+  case "$(uname -m)" in
+    x86_64)  arch=amd64; sha=4d2555de251a1dc56c9e3d14b70f347d4fd243af81fc33d4c5d26704c155d71f ;;
+    aarch64) arch=arm64; sha=e75c7cba6492dcdde6855208139c905bebb0299ed0e0d588394a22654dcb6a76 ;;
+    *) echo '请在官方发布页选择适合服务器的架构' >&2; exit 1 ;;
+  esac
+  dir="artalk_v2.10.1_linux_$arch"
+  curl -fL --retry 3 -o "$dir.tar.gz" "https://github.com/ArtalkJS/Artalk/releases/download/v2.10.1/$dir.tar.gz"
+  printf '%s  %s\n' "$sha" "$dir.tar.gz" | sha256sum -c -
+  tar -xzf "$dir.tar.gz"
+  install -m 0755 "$dir/artalk" /opt/zhiyu/artalk
+  install -m 0640 -o root -g zhiyu-artalk "$dir/artalk.yml" /etc/zhiyu/artalk.yml
+)
+/opt/zhiyu/artalk -w /var/lib/zhiyu-artalk version
+```
+
+发布包中的 `artalk.yml` 默认使用 SQLite。这里保留这份基础配置，用 [artalk.env](native/artalk.env.example) 覆盖数据库、域名等选项。[Artalk 会读取进程中的 ATK_* 变量](https://github.com/ArtalkJS/Artalk/blob/v2.10.1/internal/config/base.go)。**不要直接执行裸的 `artalk admin`**，否则管理员可能建到另一个数据库。下面的管理命令和服务会加载同一份配置。
 
 ## 初始化数据库
 
-以下命令在服务器部署目录执行。建议为新站准备一个空的 PostgreSQL 数据库。如果 `wiki` 库名已被占用，请另选库名，同时修改下文命令的 `-d wiki`、`PGSQL_PARAMS` 中的 `dbname` 和 Artalk 的 `ATK_DB_NAME`，schema 名保持不变。
+**Wiki 直接运行时默认会建表。** 只要已创建数据库、连接账号有创建 schema 和表的权限，且没有设置 `WIKI_AUTO_MIGRATE=false`，Wiki 就会执行内嵌的 [schema.sql](../backend/internal/library/schema.sql)。单独运行 Wiki 时可以采用这种方式。
 
-生产容器设置了 `WIKI_AUTO_MIGRATE=false`，启动前用数据库管理员执行建表脚本。脚本在 `wiki` 下创建 `categories`、`books`、`documents`、`site_settings` 和 `users`，不读取、迁移或删除 `public` 下的旧表。新站的分类、手册和文档均为空。
+本方案让数据库管理员负责建表，服务日常只用受限账号。因此首次执行一次下列脚本，[wiki.env](native/wiki.env.example) 已设置 `WIKI_AUTO_MIGRATE=false`。不要把 `postgres` 管理员密码交给应用。
 
-```sh
-docker exec -i postgres psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d wiki -f - < schema.sql
+### 建库与配置
+
+下列步骤假设数据库 `wiki` 和两个角色都尚未创建。先检查同名对象，**有结果先核对用途**。已有空库可跳过 `createdb`。若使用专用的旧角色，授权脚本会保留原密码，对应密码用 `read -rsp '密码 ' WIKI_DB_PASSWORD` 或 `read -rsp '密码 ' ATK_DB_PASSWORD` 输入，替代下方随机生成那一行。已有 `artalk` schema 请勿再次执行 `init.sql`。
+
+```bash
+runuser -u postgres -- psql -X -d postgres -c "SELECT datname FROM pg_database WHERE datname='wiki';"
+runuser -u postgres -- psql -X -d postgres -c "SELECT rolname FROM pg_roles WHERE rolname IN ('wiki_web','wiki_artalk');"
+runuser -u postgres -- createdb -E UTF8 wiki
 ```
 
-**新站应与旧站隔离以下数据。**
+生成两组独立的数据库密码和一枚 Artalk 应用密钥。密钥只生成一次，重新部署时保留原配置。命令将模板里的变量替换为当前值，systemd 不会替你展开模板。
 
-- 使用独立的 Artalk 服务和新的 `artalk/data` 目录。评论按 `/doc/{文档 ID}` 关联，复用旧评论库可能让新文档显示同编号旧文档的评论。下方 `artalk/init.sql` 会新建 `artalk` schema，若已存在则中止。
-- 为新站单独配置多吉云存储空间。每天北京时间 03:00 默认自动清理未引用资源，空站可能将旧站 `wiki/assets/` 下的附件当成未引用文件删除。准备好独立空间前先留空存储配置。可在「资源清理」页关闭定时清理，或在启动前执行 `UPDATE wiki.site_settings SET asset_cleanup_enabled = false WHERE singleton;`。
-- 选择独立的 Redis 实例或未占用的 `REDIS_DB`，避免沿用旧站的登录会话。也可留空 `REDIS_ADDR` 使用内存会话。
-
-## 首次部署
-
-1. [初始化数据库](#初始化数据库)后，在部署目录创建权限为 600 的 `.env.wiki` 和 `artalk/.env`。前者参考[项目配置](../README.md#本地运行)填写邮件和 Redis 变量，容器内 Redis 地址为 `redis:6379`。设置 `ARTALK_SERVER=https://comments.example.com`，数据库使用 `PGSQL_PARAMS="host=postgres port=5432 user=wiki_web password=替换为独立密码 dbname=wiki sslmode=disable"`。后者参考[评论配置](artalk/.env.example)，将示例域名替换为站点和评论域名，生成独立的数据库密码和 `ATK_APP_KEY`。启用邮件时设置发件地址、SMTP 主机、端口、账号和密码。不要把数据库管理账号交给任一容器。
-2. 为 Wiki 和 Artalk 分别配置 `wiki_web`、`wiki_artalk` 数据库角色。创建新角色时，将与上述文件一致的密码分别导出为 `WIKI_DB_PASSWORD`、`ATK_DB_PASSWORD` 环境变量。如果当前 PostgreSQL 实例已有这两个专用角色，脚本会沿用原密码，容器配置也要使用对应的原密码。逐条执行以下命令，任一步失败请停止并核对目标库。
-
-```sh
-docker exec -i -e WIKI_DB_PASSWORD postgres psql -X -U postgres -d wiki < wiki-role.sql
-docker exec -i -e ATK_DB_PASSWORD postgres psql -X -U postgres -d wiki < artalk/init.sql
-docker compose up -d zhiyu-artalk
-docker compose logs --tail=20 zhiyu-artalk
+```bash
+WIKI_DB_PASSWORD="$(openssl rand -hex 24)"
+ATK_DB_PASSWORD="$(openssl rand -hex 24)"
+ATK_APP_KEY="$(openssl rand -hex 32)"
+export WIKI_DB_PASSWORD ATK_DB_PASSWORD ATK_APP_KEY
+(
+  set -eu
+  : "${WIKI_HOST:?}" "${COMMENTS_HOST:?}" "${WIKI_DB_PASSWORD:?}" "${ATK_DB_PASSWORD:?}" "${ATK_APP_KEY:?}"
+  umask 077
+  set -C
+  envsubst < deploy/native/wiki.env.example > /etc/zhiyu/wiki.env
+  envsubst < deploy/native/artalk.env.example > /etc/zhiyu/artalk.env
+)
 ```
 
-3. 确认 Artalk 已启动并在新库的 `artalk` schema 建好 `atk_*` 表。**在开放域名之前**执行可见性策略并创建 Artalk 管理员。
+首次生成后，两份文件的所有者应为 root，权限为 `600`。若提示文件已存在，请沿用原值，切勿用另一批随机密码继续授权。若中途断开 SSH，重新进入工作目录，从已生成文件取回相应密码，用上面的 `read -rsp` 方式输入并执行 `export WIKI_DB_PASSWORD ATK_DB_PASSWORD`，无需重新生成密钥。
 
-```sh
-docker exec -i postgres psql -X -U postgres -d wiki < artalk/visibility.sql
-docker compose exec zhiyu-artalk artalk admin
+```bash
+runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 -1 -d wiki -f - < backend/internal/library/schema.sql
+runuser -u postgres -- psql -X -d wiki -f - < deploy/wiki-role.sql
+runuser -u postgres -- psql -X -d wiki -f - < deploy/artalk/init.sql
+unset WIKI_DB_PASSWORD ATK_DB_PASSWORD ATK_APP_KEY
 ```
 
-4. 如需让 Wiki 管理员直接编辑和删除评论，将上一步的昵称、邮箱和密码分别填入 `.env.wiki` 的 `ARTALK_ADMIN_NAME`、`ARTALK_ADMIN_EMAIL`、`ARTALK_ADMIN_PASSWORD`。确认 Wiki 容器可通过 HTTPS 访问 `ARTALK_SERVER`。这些凭证仅供后端使用，切勿放入前端配置或提交到仓库。首次启动执行 `docker compose up -d --build zhiyu-wiki`。
-5. 参考 [Nginx 配置](nginx.conf.example) 替换域名和证书，保留原站点需要的共享配置。示例容器只在内部网络提供服务，开启 `WIKI_TRUST_PROXY=true`，按 Nginx 覆盖的 `X-Real-IP` 区分读者的密码尝试次数。直接对外提供服务时关闭该选项，使用连接来源地址。测试配置通过后再重载。验证首页、`/guestbook`、已公开的 `/doc/{id}` 跳转和评论后台登录。
+- [Wiki 授权脚本](wiki-role.sql) 设置 `wiki_web` 默认的 `search_path=wiki`。首次建表会写入默认站点设置和单管理员记录，`categories`、`books`、`documents` 为空。无需执行 `demo.sql`。
+- [Artalk 初始化脚本](artalk/init.sql) 创建 `artalk` 并为 `wiki_artalk` 设置 `search_path=artalk`，评论表由 Artalk 自己建。上述 `psql` 命令使用宿主机的 PostgreSQL 16 客户端，角色脚本用 `\getenv` 读取密码。
 
-### 管理员登录
+### 邮件、会话与站点配置
 
-Wiki 管理员首次登录使用邮箱验证码。点击右上角头像，进入「账户安全」可修改默认用户名 `admin` 并设置密码，之后可使用用户名和密码登录。保留 `USER_EMAIL` 和 SMTP 配置，忘记用户名或密码时可用验证码登录。Artalk 管理员使用第 3 步创建的邮箱和密码独立登录评论后台。
+用编辑器打开 `/etc/zhiyu/wiki.env`，替换邮件示例值。不要把填好凭据的环境文件放进仓库。
+
+| 配置 | 填写方式 |
+| --- | --- |
+| `USER_EMAIL` | 唯一管理员的收件邮箱 |
+| `EMAIL_SMTP_HOST`、`EMAIL_SMTP_PORT` | 邮件服务商的 SMTP 服务器，587 使用 STARTTLS，465 使用 TLS |
+| `EMAIL_USER`、`EMAIL_PASS`、`EMAIL_FROM` | 发件账号、授权码和发件人。只读站点可将这六个邮件变量全部留空 |
+| `ARTALK_SERVER` | 读者浏览器可访问的 `https://comments.example.com`，无路径。`/artalk/` 仅用于本地 Vite 代理 |
+| `REDIS_ADDR` | 默认留空，重启后需重新登录。要持久化会话可执行 `apt-get install -y redis-server`、`systemctl enable --now redis-server`，再填 `127.0.0.1:6379`、`REDIS_PASSWORD` 和独立的 `REDIS_DB` |
+| `DOGECLOUD_*` | 没有上传需求时全部留空。开通前先看[多吉云配置](#配置多吉云上传和-url-鉴权) |
+
+保留 `AUTH_LOG_CODE=false`、`COOKIE_SECURE=true`，从 HTTPS 域名登录。`WIKI_TRUST_PROXY=true` 仅适合这里由本机 Nginx 覆盖真实 IP 请求头的部署。
+
+核对 `/etc/zhiyu/artalk.env`。`ATK_SITE_DEFAULT` 必须为 **知屿 Wiki**，要与页面及数据库策略一致。`ATK_SITE_URL` 填 Wiki 域名，`ATK_TRUSTED_DOMAINS` 同时包含两个带协议的站点地址，用空格分隔。保留 `ATK_DB_TYPE=pgsql`、`ATK_DB_TABLE_PREFIX=atk_` 和 `ATK_CACHE_ENABLED=false`，让评论可见性随文档权限及时更新。
+
+Artalk 回复通知使用自己的 `ATK_EMAIL_*`，默认关闭。如需邮件通知，填写发件地址、SMTP 主机、端口、用户名和密码后启用 `ATK_EMAIL_ENABLED=true`。若要先审核再展示新评论，设置 `ATK_MODERATOR_PENDING_DEFAULT=true`。
+
+
+## 创建管理员和设置评论权限
+
+**先完成本节，再把评论域名对外开放。** 在真实的交互式终端运行下面的命令，按提示输入昵称、邮箱和两次密码。此处用 [systemd-run](https://manpages.ubuntu.com/manpages/noble/en/man1/systemd-run.1.html) 临时运行 Artalk 的 [admin 命令](https://github.com/ArtalkJS/Artalk/blob/v2.10.1/cmd/admin.go)，保证它与常驻服务使用相同的运行用户、数据目录和数据库配置。
+
+```bash
+systemd-run --wait --collect --pty \
+  --uid=zhiyu-artalk --gid=zhiyu-artalk \
+  --working-directory=/var/lib/zhiyu-artalk \
+  --property=EnvironmentFile=/etc/zhiyu/artalk.env \
+  /opt/zhiyu/artalk -w /var/lib/zhiyu-artalk -c /etc/zhiyu/artalk.yml admin
+```
+
+Artalk 2.10.1 在执行管理命令时也会建表。先确认已在 PostgreSQL 中看到管理员，再执行[评论可见性策略](artalk/visibility.sql)。如果管理员数为 0 或表不存在，请先检查配置，暂不开放评论域名。
+
+```bash
+runuser -u postgres -- psql -X -d wiki -c 'SELECT count(*) AS admins FROM artalk.atk_users WHERE is_admin;'
+runuser -u postgres -- psql -X -d wiki -f - < deploy/artalk/visibility.sql
+runuser -u postgres -- psql -X -d wiki <<'SQL'
+SELECT relname, relrowsecurity, relforcerowsecurity
+FROM pg_class
+WHERE relnamespace = 'artalk'::regnamespace AND relname IN ('atk_comments', 'atk_pages');
+SELECT page_key FROM wiki.comment_pages ORDER BY page_key LIMIT 10;
+SELECT has_table_privilege('wiki_artalk', 'wiki.comment_pages', 'SELECT') AS can_read_paths,
+       has_table_privilege('wiki_artalk', 'wiki.documents', 'SELECT') AS can_read_docs,
+       has_table_privilege('wiki_artalk', 'wiki.users', 'SELECT') AS can_read_users;
+SQL
+```
+
+检查结果应满足三点。
+
+- `atk_pages` 和 `atk_comments` 各有一行，两列行级安全开关均为 `t`。
+- 空站只有 `/guestbook`。公开文档对应 `/doc/{文档 ID}`。手册、文档和全部父文档必须公开且无密码。
+- 最后一行依次为 `t、f、f`。评论服务能查允许评论的路径，不能直接读取正文或管理员凭据。
+
+如需在 Wiki 内编辑和删除评论，将刚才的昵称、邮箱和密码分别写入 `/etc/zhiyu/wiki.env` 中的 `ARTALK_ADMIN_NAME`、`ARTALK_ADMIN_EMAIL` 和 `ARTALK_ADMIN_PASSWORD`。只使用 Artalk 后台管理时三项均留空。Wiki 服务器必须能访问评论域名并验证其 HTTPS 证书。
+
+## 启动服务
+
+[Wiki 服务](native/wiki.service)和 [Artalk 服务](native/artalk.service)分开启动。首次启动只在本机验收，服务正常再配置外网入口。
+
+```bash
+systemd-analyze verify /etc/systemd/system/wiki.service /etc/systemd/system/artalk.service
+systemctl enable --now artalk.service wiki.service
+systemctl is-active artalk.service wiki.service
+curl -fsS http://127.0.0.1:23366/api/v2/version
+curl -fsS http://127.0.0.1:18081/api/library
+curl -fsS http://127.0.0.1:18081/api/session
+```
+
+两项服务均应为 `active`，Artalk 返回 `2.10.1`，新站手册和分类为空。会话接口的 `artalkServer` 应为评论 HTTPS 域名，配置了验证码登录时 `loginEnabled` 应为 `true`。进程刚启动时若连接被拒绝，稍等几秒再试，仍未成功则查[服务日志](#常见问题)。
+
+## 配置域名和 HTTPS
+
+以下按 Nginx 直接面向公网、两个域名共用一张证书编写。若已持有覆盖两个域名的证书，修改 [Nginx 模板](native/nginx.conf.example) 中的两个证书路径，跳到安装正式配置。若先前断开过 SSH，重新设置 `WIKI_HOST`、`COMMENTS_HOST`，并回到 `/root/zhiyu-release`。
+
+**首次签发证书**时，先只为 [Certbot 的 webroot 验证](https://eff-certbot.readthedocs.io/en/stable/using.html#webroot) 开放 HTTP 路径。确认 80 端口可访问、域名没有其他重复的 Nginx 站点配置。
+
+```bash
+install -d -m 0755 /var/www/zhiyu-acme
+cat >/etc/nginx/conf.d/zhiyu.conf <<EOF
+server {
+    listen 80;
+    listen [::]:80;
+    server_name $WIKI_HOST $COMMENTS_HOST;
+    location ^~ /.well-known/acme-challenge/ { root /var/www/zhiyu-acme; }
+    location / { return 404; }
+}
+EOF
+nginx -t && systemctl reload nginx
+certbot certonly --webroot -w /var/www/zhiyu-acme --cert-name zhiyu \
+  -d "$WIKI_HOST" -d "$COMMENTS_HOST"
+```
+
+**安装正式配置**。只替换两个域名变量，保留 Nginx 自身的 `$host`、`$scheme` 和 `$remote_addr`。HTTPS 代理覆盖 `X-Real-IP`，Wiki 限制上传请求为 10 MB。不要给评论、会话或资源签名接口增加代理缓存。
+
+```bash
+envsubst '$WIKI_HOST $COMMENTS_HOST' < deploy/native/nginx.conf.example > /etc/nginx/conf.d/zhiyu.conf
+nginx -t && systemctl reload nginx
+```
+
+使用上述 Certbot 方案时，保留 HTTP 验证目录，配置续签成功后的重载，并检查自动续签。
+
+```bash
+install -d /etc/letsencrypt/renewal-hooks/deploy
+printf '%s\n' '#!/bin/sh' 'nginx -t && systemctl reload nginx' \
+  > /etc/letsencrypt/renewal-hooks/deploy/zhiyu-nginx
+chmod 0755 /etc/letsencrypt/renewal-hooks/deploy/zhiyu-nginx
+systemctl enable --now certbot.timer
+certbot renew --cert-name zhiyu --dry-run
+```
+
+## 上线验收
+
+```bash
+curl -fsS "https://$WIKI_HOST/api/library"
+curl -fsS "https://$WIKI_HOST/api/session"
+curl -fsS "https://$COMMENTS_HOST/api/v2/version"
+curl -fsSiG "https://$COMMENTS_HOST/api/v2/comments" \
+  -H "Origin: https://$WIKI_HOST" \
+  --data-urlencode 'site_name=知屿 Wiki' --data-urlencode 'page_key=/guestbook'
+```
+
+最后一个请求应返回 HTTP 200 和 `Access-Control-Allow-Origin: https://你的主站域名`。然后在浏览器里完成以下检查。
+
+| 检查 | 预期结果 |
+| --- | --- |
+| Wiki 管理员 | 主站左上角图标或顶栏名称连续点 5 次，首次使用邮箱验证码登录。在「账户安全」设置用户名和密码，退出后再次登录 |
+| Artalk 管理员 | 访问 `https://comments.example.com/sidebar/`，用 Artalk 管理员邮箱和密码登录。与 Wiki 管理员是两个账户 |
+| 评论与留言 | 在 `/guestbook` 发表一条测试留言，刷新仍可见。新建公开手册和公开文档，能留言、回复和点赞 |
+| 访问权限 | 公开文档的 `/doc/{ID}` 会跳转到正文。隐藏父文档或为手册设密后，未登录用户不能读取子文档的原评论。重新公开后评论恢复 |
+| Wiki 内管理 | 填了 `ARTALK_ADMIN_*` 时，登录 Wiki 后能编辑测试留言，登出后不再显示管理操作 |
+
+可以将下方的 `123` 换成有测试评论的实际子文档 ID。在公开、隐藏父文档、重新公开后分别请求一次，确认评论服务本身也受限制。隐藏时不能返回原评论内容。
+
+```bash
+curl -sSG "https://$COMMENTS_HOST/api/v2/comments" \
+  --data-urlencode 'site_name=知屿 Wiki' --data-urlencode 'page_key=/doc/123'
+```
+
+## 升级与备份
+
+**现有 [GitHub Actions](../.github/workflows/deploy.yml) 和 [更新脚本](update-wiki.sh) 面向旧 Compose 站点。** 它们不会重启这里的 systemd 服务。新机采用以下手动发布方式，切换发布流程前不要把旧工作流的 SSH 目标改到新机。
+
+### 备份
+
+在低流量时间以 root 执行。需要严格一致的备份时，先暂停写入。新建独立备份目录，用具有完整读取权限的数据库管理员备份整库，包含 `wiki`、`artalk`、视图和行级策略。
+
+```bash
+(
+  set -eu
+  umask 077
+  backup="/var/backups/zhiyu/$(date +%Y%m%d-%H%M%S)"
+  mkdir -p "$backup"
+  runuser -u postgres -- pg_dump -Fc -d wiki > "$backup/wiki.dump"
+  pg_restore --list "$backup/wiki.dump" > "$backup/contents.txt"
+  tar -C / -czf "$backup/files.tar.gz" etc/zhiyu var/lib/zhiyu-artalk \
+    etc/systemd/system/wiki.service etc/systemd/system/artalk.service etc/nginx/conf.d/zhiyu.conf
+  echo "$backup"
+)
+```
+
+备份内含凭据和 `ATK_APP_KEY`，应加密后存放在异机。多吉云文件、DNS 和证书另行备份或重新配置。`pg_dump` 不创建集群角色。异机恢复时，先在隔离服务器准备同名角色及原有密码、空的 `wiki` 库。以下仅用于恢复演练，将路径改为实际的备份目录。
+
+```bash
+backup=/var/backups/zhiyu/20261216-120000
+runuser -u postgres -- pg_restore --exit-on-error -d wiki < "$backup/wiki.dump"
+runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 -d wiki <<'SQL'
+ALTER ROLE wiki_web IN DATABASE wiki SET search_path = wiki;
+ALTER ROLE wiki_artalk IN DATABASE wiki SET search_path = artalk;
+SQL
+```
+
+恢复相同版本的程序，从 `files.tar.gz` 中取回配置和 Artalk 数据，按新机账号核对文件权限。保持测试站与正式环境的存储和邮件隔离，核对授权与评论策略，完成上线验收后再切流。不要在已有评论库上重跑 `artalk/init.sql`。
+
+### 更新服务
+
+在构建机重新生成对应架构的 Wiki，上传为服务器上的 `/home/deploy/wiki.new`。先核对版本是否需要数据库变更。下方命令仅替换 Wiki 可执行文件，不覆盖配置和 Artalk 数据。
+
+```bash
+cp -p /opt/zhiyu/wiki /opt/zhiyu/wiki.previous
+install -m 0755 /home/deploy/wiki.new /opt/zhiyu/wiki.next
+mv -f /opt/zhiyu/wiki.next /opt/zhiyu/wiki
+systemctl restart wiki
+curl --retry 5 --retry-connrefused -fsS http://127.0.0.1:18081/api/library
+```
+
+仅当表结构与旧版兼容且需要回滚时，执行 `cp -p /opt/zhiyu/wiki.previous /opt/zhiyu/wiki.next && mv -f /opt/zhiyu/wiki.next /opt/zhiyu/wiki && systemctl restart wiki`。程序回滚不撤销数据库变更。
+
+- **Artalk 升级**时先备份，核对前端依赖和服务端版本。保留原配置、密钥和工作目录。暂停对外评论入口，替换二进制并重启，检查表结构、重新应用 `visibility.sql` 并复测隐藏文档后再开放。
+- **修改配置**后执行 `systemctl restart wiki` 或 `systemctl restart artalk`。修改 `.service` 文件才需要先执行 `systemctl daemon-reload`。
+- **重置 Artalk 管理员密码**时，使用[首次创建管理员的命令](#创建管理员和设置评论权限)，输入原昵称和邮箱。启用 Wiki 内管理时同步更新 `ARTALK_ADMIN_PASSWORD` 并重启 Wiki。
+
+## 常见问题
+
+```bash
+systemctl status wiki artalk nginx postgresql --no-pager
+journalctl -u wiki -u artalk -n 100 --no-pager
+nginx -t
+ss -ltn | grep -E ':(80|443|18081|23366|5432|6379)\b'
+```
+
+| 现象 | 先检查 |
+| --- | --- |
+| `502 Bad Gateway` | 分别请求两个本机端口。检查二进制架构、服务用户的目录权限和 Nginx 上游地址 |
+| Wiki 提示找不到表或权限不足 | 核对两边数据库名。检查 `wiki.users` 等表、`wiki_web` 授权和 `search_path`，确认没有连到旧库 |
+| 管理员创建成功但登录失败 | 确认管理命令与服务使用同一份 `artalk.env`、`artalk.yml`，在 `artalk.atk_users` 中检查管理员数量 |
+| 评论区不出现或跨域失败 | 看 `/api/session` 的 `artalkServer`，检查 HTTPS 证书和 `ATK_TRUSTED_DOMAINS` 中的协议、域名、端口 |
+| 私密文档评论仍能直读 | 先暂停对外评论入口，确认两张表均启用强制行级安全、评论角色无超级用户或绕过行级安全权限，关闭 Artalk 和代理缓存 |
+| 收不到 Wiki 验证码 | 检查 `loginEnabled`、收件邮箱、发件授权码、TLS 端口、出站网络和垃圾邮件目录。Artalk 的 SMTP 设置不负责 Wiki 登录 |
 
 ## 配置多吉云上传和 URL 鉴权
 
@@ -67,7 +354,7 @@ Wiki 管理员首次登录使用邮箱验证码。点击右上角头像，进入
 
 ### Wiki 服务端
 
-本地在项目根目录 `.env`，线上在 `/opt/zhiyu/.env.wiki` 填写以下配置。本地和线上使用不同的 Wiki 数据库时，请分别使用独立的存储空间和加速域名。GitHub Actions 不同步本地环境文件。
+本地在项目根目录 `.env`，线上在 `/etc/zhiyu/wiki.env` 填写以下配置。本地和线上使用不同的 Wiki 数据库时，请分别使用独立的存储空间和加速域名。GitHub Actions 不同步本地环境文件。
 
 ```dotenv
 DOGECLOUD_ACCESS_KEY=多吉云API的AccessKey
@@ -77,9 +364,9 @@ DOGECLOUD_PUBLIC_URL=https://cdn.example.com
 DOGECLOUD_CDN_AUTH_KEY=该域名的URL鉴权密钥
 ```
 
-API 密钥需能[按前缀列出文件](https://docs.dogecloud.com/oss/api-file-list)和[上传文件](https://docs.dogecloud.com/oss/api-upload-put)。Wiki 后端需要通过 HTTPS 访问 `api.dogecloud.com` 和加速域名，复用已有文件作为封面时会回读校验。读者从 CDN 直接下载。请保持服务器时钟同步，反向代理不要缓存 `/api/assets/` 的权限响应或跳转。[Nginx 示例](nginx.conf.example)中的 `client_max_body_size 10m` 已满足单文件 10 MB 的上限。
+API 密钥需能[按前缀列出文件](https://docs.dogecloud.com/oss/api-file-list)和[上传文件](https://docs.dogecloud.com/oss/api-upload-put)。Wiki 后端需要通过 HTTPS 访问 `api.dogecloud.com` 和加速域名，复用已有文件作为封面时会回读校验。读者从 CDN 直接下载。请保持服务器时钟同步，反向代理不要缓存 `/api/assets/` 的权限响应或跳转。[Nginx 示例](native/nginx.conf.example)中的 `client_max_body_size 10m` 已满足单文件 10 MB 的上限。
 
-更新配置后，本地重启 `task dev`。线上发布新版程序后，在部署目录执行 `docker compose up -d --no-deps --force-recreate zhiyu-wiki` 以重新加载环境文件。缺少任一项配置时上传和签发链接会停用。Wiki 无法通过本地配置判断控制台上的鉴权是否生效，上传敏感内容前请完成下面的验证。
+更新配置后，本地重启 `task dev`。线上执行 `systemctl restart wiki` 以重新加载环境文件。缺少任一项配置时上传和签发链接会停用。Wiki 无法通过本地配置判断控制台上的鉴权是否生效，上传敏感内容前请完成下面的验证。
 
 ### 验证权限
 
@@ -87,17 +374,3 @@ API 密钥需能[按前缀列出文件](https://docs.dogecloud.com/oss/api-file-
 2. 立即从该 CDN 地址删去问号及后面的全部参数，再请求应被拒绝。等待超过 60 秒后，重新请求刚才完整的 CDN 地址也应被拒绝。重新访问公开的站内地址则会得到新的有效签名。
 3. 把手册改为私密并保存。访客再请求原站内地址应得到 404，管理员仍能预览。已签发的 CDN 地址在剩余有效期内仍可用。已下载或已缓存的副本无法收回。
 4. 把同一张图片改名后选为公开手册或分类的封面。检查云端只有一份对象，封面使用独立站内地址，原私密文档的地址仍对访客返回 404。
-
-## GitHub Actions 自动部署
-
-[Build & Deploy Wiki](../.github/workflows/deploy.yml) 在推送到 `main` 时自动运行，也可在 Actions 页面选择 `main` 手动触发。仓库的 Actions Variables 使用 `SERVER_IP` 和 `SERVER_PORT`（默认 22），Actions Secrets 使用 `SERVER_SSH_KEY`。工作流沿用 `root` 账号和已记录的 SSH 主机公钥。更换服务器或主机密钥时需核对并更新工作流中的公钥。
-
-工作流将前端嵌入 Linux amd64 程序，只上传 `dist/wiki`。[更新脚本](update-wiki.sh) 在 `/opt/zhiyu` 校验文件并单独重建 `zhiyu-wiki`，保留现有配置和 Artalk。重建失败或本机 Nginx 持续无法正常返回首页和 `/api/library` 时，脚本会尝试恢复 `backup/wiki.previous` 并将本次发布标记为失败。数据库迁移和配置变更需单独处理。
-
-## 日常维护
-
-- 仅更新 Wiki 时替换二进制文件，必要时先升级数据库，然后在部署目录执行 `docker compose up -d --build --no-deps zhiyu-wiki`。Artalk 客户端和服务端版本应同步升级。升级后确认两张表仍启用强制行级安全策略。
-- 修改 Artalk 管理员密码后同步更新 `.env.wiki`，执行 `docker compose up -d --no-deps zhiyu-wiki` 使凭证生效。移除上述三项即可关闭 Wiki 内的评论管理。
-- `wiki_artalk` 只能通过 `wiki.comment_pages` 获取允许评论的路径。策略检查手册、文档及全部上级文档，缓存保持关闭。隐藏、删除后的评论仍占用存储，管理后台也看不到，彻底清理请先备份并单独核对。备份请使用有完整读取权限的账号，覆盖 `wiki`、`artalk` 两个 schema 和 `artalk/data`。
-- 新评论、回复和留言默认直接公开，图片上传关闭。如需先审后发，在 `compose.yml` 将 `ATK_MODERATOR_PENDING_DEFAULT` 改为 `"true"`，再运行 `docker compose up -d --no-deps zhiyu-artalk`。切换设置不改变已有待审内容，可登录评论站点的 `/sidebar/` 处理。忘记密码可再次运行 `docker compose exec zhiyu-artalk artalk admin`，使用原昵称和邮箱重设。
-- 本次上线保留原 Outline 服务和数据。服务器上的 `/opt/zhiyu/backup` 保存切换前的 Wiki 数据库备份和旧代理配置。需要恢复原站入口时运行 `bash /opt/zhiyu/rollback.sh`，会同时撤下评论域名代理，保留新旧两套数据。

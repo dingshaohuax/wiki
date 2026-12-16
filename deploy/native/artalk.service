@@ -1,0 +1,22 @@
+[Unit]
+Description=Artalk for Zhiyu Wiki
+Wants=network-online.target
+After=network-online.target postgresql.service
+
+[Service]
+User=zhiyu-artalk
+Group=zhiyu-artalk
+WorkingDirectory=/var/lib/zhiyu-artalk
+EnvironmentFile=/etc/zhiyu/artalk.env
+ExecStart=/opt/zhiyu/artalk -w /var/lib/zhiyu-artalk -c /etc/zhiyu/artalk.yml server
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/zhiyu-artalk
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

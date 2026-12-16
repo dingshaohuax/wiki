@@ -10,6 +10,21 @@
 
 未记录创建时间的旧文档排在后面，按编号倒序排列。未修改过的旧文档以首次保存时间显示「发布于」，其余旧文档显示「更新于」。
 
+## 服务器部署
+
+[**从空服务器部署 Wiki 和 Artalk**](deploy/README.md) · [安装 Artalk](deploy/README.md#安装-artalk) · [初始化数据库](deploy/README.md#初始化数据库) · [上线验收](deploy/README.md#上线验收)
+
+推荐在一台 Linux 服务器上用 systemd 运行两个二进制文件，Nginx 负责 HTTPS。Wiki 已内嵌前端。生产机无需安装 Go、Node.js 或 Docker。
+
+| 入口 | 本机服务 | 数据 |
+| --- | --- | --- |
+| `https://wiki.example.com` | Wiki，`127.0.0.1:18081` | PostgreSQL 的 `wiki` schema，包含 `users` 等 5 张表 |
+| `https://comments.example.com` | Artalk 2.10.1，`127.0.0.1:23366` | 同一数据库的 `artalk` schema，保存评论、留言和点赞 |
+
+**是否需要先执行 SQL？** 直接运行 Wiki 时，给它一个已有数据库和有建表权限的账号，默认就会自动建表。[生产部署指南](deploy/README.md)采用受限账号，首次由数据库管理员建表并授权。Artalk 会自行建立评论表，开放评论域名前还需应用[评论可见性策略](deploy/artalk/visibility.sql)。
+
+首次登录 Wiki 需要管理员邮箱和 SMTP。Artalk 管理员通过 `artalk admin` 单独创建。只部署 Wiki 时留空 `ARTALK_SERVER` 和三个 `ARTALK_ADMIN_*` 变量。Redis 用于保留会话，多吉云用于上传文件，均可按需配置。
+
 ## 本地运行
 
 需要 Go 1.26+、Node.js 22.12+、pnpm 12、[Task](https://taskfile.dev/) 和 PostgreSQL。先创建数据库，在项目根目录的 `.env` 中填写配置。文件已经被 Git 忽略。
@@ -162,7 +177,7 @@ Wiki 在每次请求时检查访问权限，通过后返回 302，浏览器直�
 
 新建、导入或保存文档时，后端将 Markdown 和生成的 HTML 一起写入 `wiki.documents.content` 和 `wiki.documents.html`。原生 HTML 和危险链接不会作为可执行内容写入页面。旧文档的 `html` 默认为 `NULL`，静态正文缺少 HTML 时用 `<pre>` 显示转义后的 Markdown。访问页面不会回写数据库。管理员可以在编辑模式下手动保存来补齐 HTML，标题和正文未变化时保留原版本和更新时间。
 
-规范链接优先使用 Slug，没有 Slug 时使用数字 ID，不包含查询参数。反向代理应传递原始 `Host`，并将 `X-Forwarded-Proto` 设为外部请求的协议，见 [Nginx 配置](deploy/nginx.conf.example)。隐藏、需要密码或不存在的文档返回 HTTP 404 和 `X-Robots-Tag: noindex`，页面不含文档数据。阅读器启动后按权限显示解锁表单或正文。
+规范链接优先使用 Slug，没有 Slug 时使用数字 ID，不包含查询参数。反向代理应传递原始 `Host`，并将 `X-Forwarded-Proto` 设为外部请求的协议，见 [Nginx 模板](deploy/native/nginx.conf.example)。隐藏、需要密码或不存在的文档返回 HTTP 404 和 `X-Robots-Tag: noindex`，页面不含文档数据。阅读器启动后按权限显示解锁表单或正文。
 
 ## 文档点赞、评论和留言板
 
@@ -178,7 +193,7 @@ Wiki 在每次请求时检查访问权限，通过后返回 302，浏览器直�
 
 Artalk 使用固定的内部站点标识「知屿 Wiki」，修改站点设置不影响已有评论。评论用 `/doc/{文档 ID}` 关联，通知链接按访客权限临时跳转到当前手册和 Slug。修改手册路径、标题和 Slug 不影响评论。未公开或已删除文档的原评论留在数据库中，部署时必须应用[可见性策略](deploy/artalk/visibility.sql)，以便同时限制评论服务的直接访问。恢复公开后原评论重新可见。不要重用旧文档 ID。
 
-详见 [Docker 部署和数据库权限](deploy/README.md)。
+详见 [Artalk 安装、管理员设置和评论联调](deploy/README.md#安装-artalk)。
 
 ## 构建和验证
 
@@ -188,7 +203,7 @@ task build
 task start
 ```
 
-`task build` 先检查 TypeScript 并构建前端，再把资源嵌入 `dist/wiki`。运行时需要可执行文件、环境变量、PostgreSQL 和已配置的 Redis。用 `task start` 可加载本地配置，直接运行二进制时请由部署环境注入变量。Go 默认监听本机，容器内可用 `HTTP_HOST=0.0.0.0`。远程访问时由反向代理提供 HTTPS，转发原始 Host 和全部请求路径。
+`task build` 先检查 TypeScript 并构建前端，再把资源嵌入 `dist/wiki`。运行时需要可执行文件、环境变量和 PostgreSQL。Redis 可选。用 `task start` 可加载本地配置，直接运行二进制时请由部署环境注入变量。单机部署时设置 `HTTP_HOST=127.0.0.1`，只监听本机。远程访问时由反向代理提供 HTTPS，转发原始 Host 和全部请求路径。
 
 运行 `pnpm --dir frontend test` 验证跨文档资源识别、附件查重、转码和取消。要跑真实接口检查，向当前进程提供独立的 `TEST_PGSQL_PARAMS` 后运行 `go -C backend test -race ./...`。检查会在独立的临时 schema 中建表并回滚事务，未配置时跳过。多吉云请求使用模拟响应，不写入真实存储。另设 `TEST_REDIS_ADDR`、`TEST_REDIS_PASSWORD`、`TEST_REDIS_DB` 可验证跨实例登录和退出。
 

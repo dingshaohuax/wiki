@@ -1,0 +1,43 @@
+# 放在 Nginx 的 http 作用域内。两个域名共用名为 zhiyu 的证书。
+server {
+    listen 80;
+    listen [::]:80;
+    server_name ${WIKI_HOST} ${COMMENTS_HOST};
+    location ^~ /.well-known/acme-challenge/ { root /var/www/zhiyu-acme; }
+    location / { return 301 https://$host$request_uri; }
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name ${WIKI_HOST};
+    ssl_certificate /etc/letsencrypt/live/zhiyu/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/zhiyu/privkey.pem;
+    client_max_body_size 10m;
+
+    location / {
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_cache off;
+        proxy_pass http://127.0.0.1:18081;
+    }
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name ${COMMENTS_HOST};
+    ssl_certificate /etc/letsencrypt/live/zhiyu/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/zhiyu/privkey.pem;
+
+    location / {
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_cache off;
+        proxy_pass http://127.0.0.1:23366;
+    }
+}
