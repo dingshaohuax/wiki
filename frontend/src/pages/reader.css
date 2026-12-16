@@ -556,6 +556,11 @@ textarea.reader-title:focus { outline: 0; box-shadow: 0 1px var(--accent); }
 .reader-meta .artalk-page-vote-up.active .like,
 .reader-meta .artalk-page-vote-up:not(.active) .liked { display: none; }
 .reader-body .md-editor-content[contenteditable=true] { min-height: 52vh; }
+.md-editor-bubble-menu > button.asset-delete { min-inline-size: 2rem; }
+.md-editor-bubble-menu > button.asset-delete > svg { width: 1rem; height: 1rem; }
+@media (pointer: coarse) {
+  .md-editor-bubble-menu > button.asset-delete { min-inline-size: 2.5rem; }
+}
 .reader-body[data-empty=true] .md-editor-content > p:only-child:has(> br:only-child)::before {
   content: '开始写作，或在左侧菜单插入内容…';
   color: var(--muted);

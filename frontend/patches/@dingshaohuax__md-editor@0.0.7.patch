@@ -12,7 +12,7 @@ index 03171762640c7398262dbf9a6066fe71d127125b..4eb68062029830497b5cc0562271272b
  /** Returns the scroll target for a mounted editor. */
  export declare function getEditorScrollTarget(editor: Editor$1): HTMLElement | Window | null;
 diff --git a/dist/index.js b/dist/index.js
-index fb3e5dd9fcbf6554fa564f45da9880cd36dbd850..906be9788625f062340a31f10526b1b27ff2638a 100644
+index fb3e5dd9fcbf6554fa564f45da9880cd36dbd850..80770ee1b2cd15878addc9e7162044973725aea8 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -3822,7 +3822,9 @@ function useFileUpload(editor, editable, onUpload) {
@@ -26,3 +26,11 @@ index fb3e5dd9fcbf6554fa564f45da9880cd36dbd850..906be9788625f062340a31f10526b1b2
  				if (!src) throw new Error(`上传服务未返回有效的${label}地址。`);
  				return {
  					src,
+@@ -6567,1 +6569,3 @@ function MediaMenu({ editor, viewportPaddingTop, portalContainer, dialogOpen, on
+-						/* @__PURE__ */ jsxs("button", {
++						/* @__PURE__ */ jsx("button", {
++							className: "asset-delete",
++							title: `删除${label}`,
+@@ -6576,1 +6580,1 @@ function MediaMenu({ editor, viewportPaddingTop, portalContainer, dialogOpen, on
+-							children: [/* @__PURE__ */ jsx(LuTrash2, { "aria-hidden": "true" }), "删除"]
++							children: /* @__PURE__ */ jsx(LuTrash2, { "aria-hidden": "true" })
