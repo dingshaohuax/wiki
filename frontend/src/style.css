@@ -337,10 +337,6 @@ form:has(.cover-field) label, .cover-selected {
   display: grid; grid-template-columns: 4em minmax(0, 1fr); gap: var(--label-gap, 12px); align-items: center;
 }
 .description-label { align-self: start; padding-top: 10px }
-.form-pair { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px }
-.form-pair label { flex: 1 1 12rem }
-.form-pair small { display: grid; gap: 3px; line-height: 1.4 }
-.form-pair small span { font-size: 14px; color: var(--ink) }
 .modal .path-field { display: flex; padding: 0 }
 .path-field span {
   display: flex; align-items: center; padding: 0 10px; white-space: nowrap; color: var(--muted);

@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS books (
     description varchar(500) NOT NULL DEFAULT '',
     cover varchar(2048) NOT NULL DEFAULT '',
     path varchar(80) NOT NULL UNIQUE CHECK (path ~ '^[a-z0-9]+(-[a-z0-9]+)*$'),
-    visible boolean NOT NULL DEFAULT false,
+    visible boolean NOT NULL DEFAULT true,
     view_pwd text NOT NULL DEFAULT '',
     position integer NOT NULL DEFAULT 0
 );

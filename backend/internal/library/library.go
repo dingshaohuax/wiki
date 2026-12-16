@@ -51,7 +51,7 @@ type BookDraft struct {
 
 type BookInput struct {
 	BookDraft
-	Visible *bool `json:"visible,omitempty"` // 兼容旧版手册表单。省略时不改变权限。
+	Visible *bool `json:"visible,omitempty"` // 兼容旧版手册表单。省略时新建默认公开，编辑保留原权限。
 }
 
 type Access struct {
