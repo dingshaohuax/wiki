@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS wiki_books (
 );
 
 CREATE INDEX IF NOT EXISTS wiki_books_category_idx ON wiki_books(category_id);
+ALTER TABLE wiki_books ADD COLUMN IF NOT EXISTS view_pwd text NOT NULL DEFAULT '';
 
 -- 旧版内置插图已移到 File Hub，海景图留空即可使用。
 UPDATE wiki_categories
@@ -42,8 +43,13 @@ ALTER TABLE wiki_documents
     ADD COLUMN IF NOT EXISTS parent_id bigint CHECK (parent_id <> id),
     ADD COLUMN IF NOT EXISTS slug varchar(80),
     ADD COLUMN IF NOT EXISTS visible boolean NOT NULL DEFAULT true,
+    ADD COLUMN IF NOT EXISTS view_pwd text NOT NULL DEFAULT '',
     ADD COLUMN IF NOT EXISTS html text,
     ADD COLUMN IF NOT EXISTS created_at timestamptz;
+
+-- 旧版 Wiki 和评论视图只识别 visible。保留试用版设置的口令，让旧服务按隐藏处理。
+UPDATE wiki_books SET visible = false WHERE visible AND view_pwd <> '';
+UPDATE wiki_documents SET visible = false WHERE visible AND view_pwd <> '';
 
 -- 先加列再设默认值，避免把升级时间写成旧文档的创建时间。
 ALTER TABLE wiki_documents ALTER COLUMN created_at SET DEFAULT now();

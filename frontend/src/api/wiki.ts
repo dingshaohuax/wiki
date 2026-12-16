@@ -1,17 +1,22 @@
 export type Session = { admin: boolean; loginEnabled: boolean; artalkServer?: string; commentAdmin?: boolean }
 export type Category = { id: number; name: string; description: string; cover: string }
-export type Book = {
+export type Permission = 'public' | 'hidden' | 'password'
+export type Access = { visible: boolean; passwordProtected: boolean }
+export function permissionOf(item: Access): Permission {
+  return !item.visible ? 'hidden' : item.passwordProtected ? 'password' : 'public'
+}
+export type Book = Access & {
   id: number; categoryId: number; title: string; description: string; cover: string
-  path: string; visible: boolean; position: number
+  path: string; position: number
 }
 export type Library = { categories: Category[]; books: (Book & { documentCount: number })[] }
 export type RecentDocument = {
   id: number; title: string; slug: string | null; bookTitle: string; bookPath: string; excerpt: string; image?: string
   createdAt: string | null; updatedAt: string; version: number
 }
-export type DocumentSummary = {
+export type DocumentSummary = Access & {
   id: number; bookId: number; title: string; position: number; updatedAt: string; version: number
-  parentId: number | null; slug: string | null; visible: boolean
+  parentId: number | null; slug: string | null; locked?: boolean
 }
 export type DocumentNode = DocumentSummary & { children: DocumentNode[] }
 export type DocumentPlacement = 'before' | 'after' | 'inside'

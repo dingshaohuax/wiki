@@ -4,9 +4,10 @@ BEGIN;
 CREATE OR REPLACE VIEW public.wiki_comment_pages WITH (security_barrier = true) AS
 WITH RECURSIVE visible(id) AS (
     SELECT d.id FROM public.wiki_documents d JOIN public.wiki_books b ON b.id = d.book_id
-    WHERE b.visible AND d.visible AND d.parent_id IS NULL
+    WHERE b.visible AND b.view_pwd = '' AND d.visible AND d.view_pwd = '' AND d.parent_id IS NULL
     UNION
-    SELECT d.id FROM public.wiki_documents d JOIN visible v ON d.parent_id = v.id WHERE d.visible
+    SELECT d.id FROM public.wiki_documents d JOIN visible v ON d.parent_id = v.id
+    WHERE d.visible AND d.view_pwd = ''
 )
 SELECT '/doc/' || id AS page_key FROM visible
 UNION ALL SELECT '/guestbook';

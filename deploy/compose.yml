@@ -8,6 +8,7 @@ services:
       HTTP_HOST: 0.0.0.0
       HTTP_PORT: "18081"
       WIKI_AUTO_MIGRATE: "false"
+      WIKI_TRUST_PROXY: "true"
       COOKIE_SECURE: "true"
     volumes:
       - /etc/ssl/certs/ca-certificates.crt:/etc/ssl/certs/ca-certificates.crt:ro

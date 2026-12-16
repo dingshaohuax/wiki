@@ -43,13 +43,23 @@ type BookDraft struct {
 	Description string `json:"description" maxLength:"500"`
 	Cover       string `json:"cover" maxLength:"2048"`
 	Path        string `json:"path" maxLength:"80" pattern:"^[a-z0-9]+(-[a-z0-9]+)*$"`
-	Visible     bool   `json:"visible"`
 	Position    int32  `json:"position"`
+}
+
+type BookInput struct {
+	BookDraft
+	Visible *bool `json:"visible,omitempty"` // 兼容旧版手册表单。省略时不改变权限。
+}
+
+type Access struct {
+	Visible           bool `json:"visible"`
+	PasswordProtected bool `json:"passwordProtected" gorm:"->"`
 }
 
 type Book struct {
 	ID int64 `json:"id"`
 	BookDraft
+	Access
 }
 
 func (Book) TableName() string { return "wiki_books" }
@@ -61,11 +71,12 @@ type DocumentDraft struct {
 }
 
 type DocumentSummary struct {
-	ID        int64     `json:"id"`
-	BookID    int64     `json:"bookId"`
-	ParentID  *int64    `json:"parentId"`
-	Slug      *string   `json:"slug"`
-	Visible   bool      `json:"visible"`
+	ID       int64   `json:"id"`
+	BookID   int64   `json:"bookId"`
+	ParentID *int64  `json:"parentId"`
+	Slug     *string `json:"slug"`
+	Access
+	Locked    bool      `json:"locked,omitempty" gorm:"-"`
 	Title     string    `json:"title"`
 	Position  int32     `json:"position"`
 	Version   int64     `json:"version"`

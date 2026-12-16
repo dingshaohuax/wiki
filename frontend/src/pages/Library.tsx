@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react'
 import useInfiniteScroll from 'react-infinite-scroll-hook'
 import { Link, NavLink, useLocation, useNavigate, useParams } from 'react-router'
 import {
-  LuArrowLeft, LuBookOpen, LuBookPlus, LuClock3, LuFileText, LuFolderPlus, LuFolders,
+  LuArrowLeft, LuBookOpen, LuBookPlus, LuClock3, LuEyeOff, LuFileText, LuFolderPlus, LuFolders,
   LuLockKeyhole, LuPencil, LuSearchX,
 } from 'react-icons/lu'
-import { request, type Library as Catalog, type RecentDocument, type Session } from '../api/wiki'
+import { permissionOf, request, type Library as Catalog, type RecentDocument, type Session } from '../api/wiki'
 import CatalogDialog, { type Edit } from '../components/CatalogDialog'
 import Comments from '../components/Comments'
 
@@ -44,11 +44,13 @@ export default function Library({ session, search, page, dark }: {
 
   function renderBook(b: Catalog['books'][number]) {
     const Title = active ? 'h2' : 'h3'
+    const permission = permissionOf(b)
     return <article className="book" key={b.id}>
       <Link to={`/book/${b.path}`} state={{ from }} className="open-book">
         <div className="cover">
           {b.cover && <img alt="" src={b.cover} onError={e => { e.currentTarget.hidden = true }} key={b.cover} />}
-          {!b.visible && <span className="private"><LuLockKeyhole />私密</span>}
+          {permission === 'hidden' && <span className="book-access"><LuEyeOff aria-hidden />隐藏</span>}
+          {permission === 'password' && <span className="book-access"><LuLockKeyhole aria-hidden />密码访问</span>}
         </div>
         <div className="book-info">
           <Title className="book-title">{b.title}</Title>
@@ -110,7 +112,7 @@ export default function Library({ session, search, page, dark }: {
     </section>}
     {page === 'books' && !matches.length && <div className="empty">
       {q ? <LuSearchX /> : <LuBookOpen />}
-      <h2>{q ? '没有找到匹配的手册' : admin ? '还没有手册' : '暂无公开手册'}</h2>
+      <h2>{q ? '没有找到匹配的手册' : admin ? '还没有手册' : '暂无可见手册'}</h2>
       {q ? <p>换个关键词，或在全部手册中搜索。</p> : admin && <p>
         {categoryId ? '请到「全部手册」新建手册。' : categories.length ? '点击「新建手册」开始整理文档。' : '从新建一个分类开始。'}
       </p>}

@@ -1,9 +1,9 @@
 import { Accessibility, defaultPreset, PointerActivationConstraints, PointerSensor } from '@dnd-kit/dom'
 import { DragDropProvider, DragOverlay, useDraggable, useDroppable, type DragEndEvent, type DragMoveEvent } from '@dnd-kit/react'
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { LuEllipsisVertical, LuEye, LuEyeOff, LuFilePlus, LuLink2, LuTrash2, LuUpload } from 'react-icons/lu'
+import { LuEllipsisVertical, LuEyeOff, LuFilePlus, LuLink2, LuLockKeyhole, LuShield, LuTrash2, LuUpload } from 'react-icons/lu'
 import { Link, type LinkProps } from 'react-router'
-import type { DocumentNode, DocumentPlacement } from '../../api/wiki'
+import { permissionOf, type DocumentNode, type DocumentPlacement, type Permission } from '../../api/wiki'
 import './style.css'
 
 interface DocumentSidebarProps {
@@ -17,7 +17,7 @@ interface DocumentSidebarProps {
   onImportChild: (id: number) => void
   onRequestDelete: (node: DocumentNode) => void
   onRequestSlugChange: (node: DocumentNode) => void
-  onRequestVisibilityChange: (node: DocumentNode) => void
+  onRequestPermission: (node: DocumentNode) => void
   onMove: (id: number, targetId: number, placement: DocumentPlacement) => void
 }
 
@@ -25,7 +25,7 @@ type DropTarget = { targetId: number; placement: DocumentPlacement }
 type BranchProps = Omit<DocumentSidebarProps, 'nodes' | 'onMove'> & {
   node: DocumentNode
   ancestors: readonly number[]
-  ancestorHidden?: boolean
+  inherited?: Permission
   dropTarget: DropTarget | null
   onMoveKey: (event: KeyboardEvent<HTMLAnchorElement>, id: number) => void
 }
@@ -50,12 +50,29 @@ function getDropTarget({ source, target }: DragMoveEvent['operation'], point: { 
   return { targetId: target.id, placement }
 }
 
-function DocumentBranch({ node, ancestors, ancestorHidden, ...navigation }: BranchProps) {
+const permissions = {
+  public: null,
+  hidden: { Icon: LuEyeOff, hint: '已隐藏' },
+  password: { Icon: LuLockKeyhole, hint: '需要密码访问' },
+}
+
+function DocumentTitle({ node }: { node: DocumentNode }) {
+  const Icon = permissions[permissionOf(node)]?.Icon
+  return <>{Icon && <Icon className="document-permission" aria-hidden="true" />}{node.title}</>
+}
+
+function DocumentBranch({ node, ancestors, inherited = 'public', ...navigation }: BranchProps) {
   const { selectedId, editable, disabled, dropTarget, onMoveKey, chapterLink,
-    onInsertChild, onImportChild, onRequestDelete, onRequestSlugChange, onRequestVisibilityChange } = navigation
+    onInsertChild, onImportChild, onRequestDelete, onRequestSlugChange, onRequestPermission } = navigation
   const actionsId = useId()
   const canMove = editable && !disabled
-  const hidden = ancestorHidden || !node.visible
+  const permission = permissionOf(node)
+  const effective = inherited === 'hidden' || permission === 'public' ? inherited : permission
+  const hint = (move: string) => [
+    permission !== 'public' && '本文' + permissions[permission].hint,
+    inherited !== 'public' && '上级文档' + permissions[inherited].hint,
+    canMove && move,
+  ].filter(Boolean).join('。') || undefined
   const { ref: branchRef, handleRef, isDragSource } = useDraggable({ id: node.id, data: { node }, disabled: !canMove })
   const { ref: rowRef } = useDroppable({
     id: node.id,
@@ -68,13 +85,12 @@ function DocumentBranch({ node, ancestors, ancestorHidden, ...navigation }: Bran
     <div ref={rowRef} className="document-row" data-document-id={node.id} data-drop-placement={placement}>
       <div className="reader-chapter">
         <Link ref={handleRef} {...chapterLink(node)} aria-current={node.id === selectedId ? 'page' : undefined}
-          aria-description={canMove ? '方向键上下排序、左右调整层级' : undefined}
+          aria-description={hint('方向键上下排序、左右调整层级')}
           aria-keyshortcuts={canMove ? 'ArrowUp ArrowDown ArrowLeft ArrowRight' : undefined}
           draggable={canMove ? false : undefined}
-          title={canMove ? '拖动排序，放到文档中间可设为子文档' : undefined}
+          title={hint('拖动排序，放到文档中间可设为子文档')}
           onKeyDown={canMove ? event => onMoveKey(event, node.id) : undefined}>
-          {node.title}
-          {editable && hidden && <small>{node.visible ? '随上级隐藏' : '已隐藏'}</small>}
+          {editable ? <DocumentTitle node={node} /> : node.title}
         </Link>
         {editable && <>
           <button className="icon-btn" aria-label={node.title + '的操作'} popoverTarget={actionsId} disabled={disabled || navigation.moving}>
@@ -83,10 +99,7 @@ function DocumentBranch({ node, ancestors, ancestorHidden, ...navigation }: Bran
           <div id={actionsId} className="reader-menu" popover="auto" onClickCapture={e => e.currentTarget.hidePopover()}>
             <button disabled={disabled || navigation.moving} onClick={() => onInsertChild(node.id)}><LuFilePlus aria-hidden="true" />插入子文档</button>
             <button disabled={disabled || navigation.moving} onClick={() => onImportChild(node.id)}><LuUpload aria-hidden="true" />导入子文档</button>
-            <button disabled={disabled || navigation.moving} onClick={() => onRequestVisibilityChange(node)}>
-              {node.visible ? <LuEyeOff aria-hidden="true" /> : <LuEye aria-hidden="true" />}
-              {!node.visible ? '取消隐藏' : ancestorHidden ? '单独隐藏' : '隐藏文档'}
-            </button>
+            <button disabled={disabled || navigation.moving} onClick={() => onRequestPermission(node)}><LuShield aria-hidden="true" />权限设置</button>
             <button disabled={disabled || navigation.moving} className="danger" onClick={() => onRequestDelete(node)}><LuTrash2 aria-hidden="true" />删除文档</button>
             <button disabled={disabled || navigation.moving} onClick={() => onRequestSlugChange(node)}><LuLink2 aria-hidden="true" />自定义 Slug</button>
           </div>
@@ -95,7 +108,7 @@ function DocumentBranch({ node, ancestors, ancestorHidden, ...navigation }: Bran
     </div>
     {node.children.length > 0 && <ul className="document-children">
       {node.children.map(child => <DocumentBranch key={child.id} node={child} ancestors={[...ancestors, node.id]}
-        ancestorHidden={hidden} {...navigation} />)}
+        inherited={effective} {...navigation} />)}
     </ul>}
   </li>
 }
@@ -103,7 +116,7 @@ function DocumentBranch({ node, ancestors, ancestorHidden, ...navigation }: Bran
 function DocumentDragPreview({ node, selectedId }: { node: DocumentNode; selectedId?: number }) {
   return <li>
     <div className="reader-chapter">
-      <span className="document-preview-title" aria-current={node.id === selectedId ? 'page' : undefined}>{node.title}</span>
+      <span className="document-preview-title" aria-current={node.id === selectedId ? 'page' : undefined}><DocumentTitle node={node} /></span>
     </div>
     {node.children.length > 0 && <ul className="document-children">
       {node.children.map(child => <DocumentDragPreview key={child.id} node={child} selectedId={selectedId} />)}

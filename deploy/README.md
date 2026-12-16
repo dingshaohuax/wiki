@@ -13,6 +13,23 @@ cp dist/wiki deploy/wiki
 
 将 `deploy` 目录中的二进制文件、Dockerfile、.dockerignore、Compose 文件和 SQL 文件放到服务器的独立目录。当前服务器使用 `/opt/zhiyu`。保留服务器已有的配置、备份和数据文件。
 
+## 已有站点升级访问权限
+
+默认启动迁移会自动执行以下变更。生产容器设置了 `WIKI_AUTO_MIGRATE=false`，发布前请用表所有者执行 [schema.sql](../backend/internal/library/schema.sql)，或单独执行以下 SQL。
+
+```sql
+BEGIN;
+ALTER TABLE public.wiki_books ADD COLUMN IF NOT EXISTS view_pwd text NOT NULL DEFAULT '';
+ALTER TABLE public.wiki_documents ADD COLUMN IF NOT EXISTS view_pwd text NOT NULL DEFAULT '';
+UPDATE public.wiki_books SET visible = false WHERE visible AND view_pwd <> '';
+UPDATE public.wiki_documents SET visible = false WHERE visible AND view_pwd <> '';
+COMMIT;
+```
+
+未设密码的记录保留原有可见性。已设密码的记录保留口令哈希并关闭匿名阅读，旧版服务会将其隐藏。启用 Artalk 的站点同步更新[评论可见性策略](artalk/visibility.sql)。共用同一数据库的 Wiki 实例应统一升级。
+
+示例容器只在内部网络提供服务，开启 `WIKI_TRUST_PROXY=true`，按 Nginx 覆盖的 `X-Real-IP` 区分读者的密码尝试次数。直接对外提供服务时关闭该选项，使用连接来源地址。
+
 ## 已有站点升级文档 SEO
 
 启用 `WIKI_AUTO_MIGRATE=false` 时，发布新版本前由表所有者执行下面的 SQL。已有记录的 `html` 保持空值，静态阅读页会展示转义后的 Markdown。下次保存时会自动生成 HTML，也可以直接手动保存来补齐缓存，无需修改正文。

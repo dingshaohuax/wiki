@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { LuTrash2, LuUpload, LuX } from 'react-icons/lu'
-import { request, type Book, type Category, type Library } from '../api/wiki'
+import { permissionOf, request, type Book, type Category, type Library } from '../api/wiki'
 import { coverTypes, uploadFile } from '../api/upload'
 import CategorySelect from './CategorySelect'
 import Dialog from './Dialog'
 
 export type Edit = { kind: 'category'; item?: Category } | { kind: 'book'; item?: Library['books'][number] }
+
+const permissionLabels = { public: '公开', hidden: '隐藏', password: '密码访问' }
 
 export default function CatalogDialog({ edit, data, selected, close, done }: {
   edit: Edit; data: Library; selected?: number; close: () => void; done: (id: number) => void
@@ -61,7 +63,7 @@ export default function CatalogDialog({ edit, data, selected, close, done }: {
         }
         const common = { description: text('description'), cover: coverUrl }
         const body = category ? { ...common, name: text('name') } : {
-          ...common, title: text('name'), categoryId: Number(text('category')), visible: fields.has('visible'),
+          ...common, title: text('name'), categoryId: Number(text('category')),
           position: Number(text('position')), path: text('path'),
         }
         const result = await request<Category | Book>(url, item ? 'PUT' : 'POST', body)
@@ -117,9 +119,10 @@ export default function CatalogDialog({ edit, data, selected, close, done }: {
       {!category && <div className="form-pair">
         <label>排序<input type="number" min={-2147483648} max={2147483647} required
           name="position" defaultValue={book?.position ?? Math.min(2147483647, (data.books.at(-1)?.position ?? 0) + 1)} /></label>
-        <label className="visibility">公开手册
-          <input type="checkbox" role="switch" name="visible" defaultChecked={book?.visible} />
-        </label>
+        <small>
+          <span>{book ? `当前权限为「${permissionLabels[permissionOf(book)]}」` : '新手册默认隐藏'}</span>
+          进入编辑模式，点击书名旁的图标设置权限。
+        </small>
       </div>}
     </> : <label>输入「{name}」确认删除{label}{book ? `及其中 ${book.documentCount} 篇文档` : ''}。此操作无法撤销。
       <input autoFocus required value={confirmName} onChange={e => setConfirmName(e.target.value)} /></label>}

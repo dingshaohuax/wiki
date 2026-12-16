@@ -51,6 +51,7 @@ type Catalog struct {
 type Handbook struct {
 	Book      Book              `json:"book"`
 	Documents []DocumentSummary `json:"documents"`
+	Locked    bool              `json:"locked,omitempty"`
 }
 
 type RecentDocument struct {
@@ -84,15 +85,18 @@ type EditDocument struct {
 
 // PublicDocuments 始终按访客权限查询，管理员打开公开链接也不例外。
 func PublicDocuments(db *gorm.DB) *gorm.DB {
-	return db.Model(&Document{}).Where(visibleDocument).
-		Joins("JOIN wiki_books b ON b.id = wiki_documents.book_id AND b.visible")
+	return db.Model(&Document{}).Where(publicDocument).
+		Joins("JOIN wiki_books b ON b.id = wiki_documents.book_id AND b.visible AND b.view_pwd = ''")
 }
 
+const bookFields = "id, category_id, title, description, cover, path, position, " + accessFields
+
 func Register(api huma.API, db *gorm.DB, comments *artalk.Client) {
+	api.UseMiddleware(withReader)
 	books := func(ctx context.Context) *gorm.DB {
 		q := db.WithContext(ctx).Model(&Book{})
 		if !auth.IsAdmin(ctx) {
-			q = q.Where("visible")
+			q = q.Where(listed)
 		}
 		return q
 	}
@@ -110,17 +114,27 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) {
 			return nil, httpError(err)
 		}
 		count := documents(ctx, false).Select("count(*)").Where("book_id = wiki_books.id")
-		err := books(ctx).Select("id, category_id, title, description, cover, path, visible, position, (?) AS document_count", count).
+		err := books(ctx).Select(bookFields+", (?) AS document_count", count).
 			Order("position, id").Find(&out.Body.Books).Error
 		return &out, httpError(err)
 	})
 
 	huma.Get(api, "/api/books/{path}", func(ctx context.Context, in *bookPath) (*body[Handbook], error) {
 		var out body[Handbook]
-		if err := books(ctx).Where("path = ?", in.Path).First(&out.Body.Book).Error; err != nil {
+		var row struct {
+			Book
+			ViewPwd string
+		}
+		if err := books(ctx).Select(bookFields+", view_pwd").Where("path = ?", in.Path).Take(&row).Error; err != nil {
 			return nil, httpError(err)
 		}
-		err := listDocuments(documents(ctx, in.ReadOnly), out.Body.Book.ID, &out.Body.Documents)
+		out.Body.Book = row.Book
+		if !canRead(ctx, "books", row.ID, row.ViewPwd) {
+			out.Body.Locked = true
+			out.Body.Documents = []DocumentSummary{}
+			return &out, nil
+		}
+		err := listDocuments(documents(ctx, in.ReadOnly), row.ID, &out.Body.Documents)
 		return &out, httpError(err)
 	})
 
@@ -205,7 +219,17 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) {
 
 	huma.Get(api, "/api/documents/{id}", func(ctx context.Context, in *readDocument) (*body[Document], error) {
 		var out body[Document]
-		err := documents(ctx, in.ReadOnly).Omit("html").Where("book_id IN (?)", books(ctx).Select("id")).First(&out.Body, in.ID).Error
+		var err error
+		if auth.IsAdmin(ctx) {
+			err = documents(ctx, in.ReadOnly).Select(summaryFields+", content").First(&out.Body, in.ID).Error
+		} else {
+			var doc guardedDocument
+			doc, err = loadGuardedDocument(db.WithContext(ctx), in.ID, true)
+			if err == nil && !doc.canRead(ctx, false) {
+				return nil, huma.Error403Forbidden("请输入访问密码")
+			}
+			out.Body = doc.Document
+		}
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, huma.Error404NotFound("这篇文档暂不可见")
 		}
@@ -224,6 +248,7 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) {
 		registerComments(admin, db, comments)
 	}
 	registerAssets(api, admin, db, dogecloud.FromEnv())
+	registerPermissions(api, admin, db)
 
 	huma.Post(admin, "/api/categories", func(ctx context.Context, in *body[CategoryDraft]) (*body[Category], error) {
 		return saveCategory(db.WithContext(ctx), 0, in.Body)
@@ -241,10 +266,10 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) {
 		return nil, affected(result)
 	})
 
-	huma.Post(admin, "/api/books", func(ctx context.Context, in *body[BookDraft]) (*body[Book], error) {
+	huma.Post(admin, "/api/books", func(ctx context.Context, in *body[BookInput]) (*body[Book], error) {
 		return saveBook(db.WithContext(ctx), 0, in.Body)
 	}, created)
-	huma.Put(admin, "/api/books/{id}", func(ctx context.Context, in *update[BookDraft]) (*body[Book], error) {
+	huma.Put(admin, "/api/books/{id}", func(ctx context.Context, in *update[BookInput]) (*body[Book], error) {
 		return saveBook(db.WithContext(ctx), in.ID, in.Body)
 	})
 	huma.Delete(admin, "/api/books/{id}", func(ctx context.Context, in *itemID) (*struct{}, error) {
@@ -296,7 +321,9 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) {
 	})
 	huma.Put(admin, "/api/documents/{id}/visibility", func(ctx context.Context, in *update[DocumentVisibility]) (*body[DocumentSummary], error) {
 		var out body[DocumentSummary]
-		result := db.WithContext(ctx).Raw(`UPDATE wiki_documents SET visible = ? WHERE id = ?`+returningSummary, in.Body.Visible, in.ID).Scan(&out.Body)
+		result := db.WithContext(ctx).Raw(`UPDATE wiki_documents SET visible = ? AND view_pwd = '',
+			view_pwd = CASE WHEN ? THEN view_pwd ELSE '' END WHERE id = ?`+returningSummary,
+			in.Body.Visible, in.Body.Visible, in.ID).Scan(&out.Body)
 		return &out, affected(result)
 	})
 	type deleteDocumentInput struct {
@@ -319,10 +346,16 @@ func saveCategory(db *gorm.DB, id int64, d CategoryDraft) (*body[Category], erro
 		return nil, huma.Error422UnprocessableEntity("封面地址无效")
 	}
 	item := Category{id, d}
-	return save(db, id, &item)
+	var result *gorm.DB
+	if id == 0 {
+		result = db.Create(&item)
+	} else {
+		result = db.Select("*").Omit("ID").Updates(&item)
+	}
+	return &body[Category]{item}, affected(result)
 }
 
-func saveBook(db *gorm.DB, id int64, d BookDraft) (*body[Book], error) {
+func saveBook(db *gorm.DB, id int64, d BookInput) (*body[Book], error) {
 	d.Title = strings.TrimSpace(d.Title)
 	if d.Title == "" {
 		return nil, huma.Error422UnprocessableEntity("请输入手册标题")
@@ -330,19 +363,20 @@ func saveBook(db *gorm.DB, id int64, d BookDraft) (*body[Book], error) {
 	if !validCover(d.Cover, bookCover) {
 		return nil, huma.Error422UnprocessableEntity("封面地址无效")
 	}
-	item := Book{id, d}
-	return save(db, id, &item)
-}
-
-func save[T Category | Book](db *gorm.DB, id int64, item *T) (*body[T], error) {
-	var result *gorm.DB
-	if id == 0 {
-		result = db.Create(item)
-	} else {
-		// 设置为私有、清空封面或把排序改回零时，也要写入零值。
-		result = db.Select("*").Omit("ID").Updates(item)
+	item := Book{ID: id, BookDraft: d.BookDraft}
+	if d.Visible != nil {
+		item.Visible = *d.Visible
 	}
-	return &body[T]{*item}, affected(result)
+	if id == 0 {
+		result := db.Create(&item)
+		return &body[Book]{item}, affected(result)
+	}
+	// 旧表单仍可切换可见性。单独编辑手册信息时不触碰访问权限。
+	result := db.Raw(`UPDATE wiki_books SET category_id = ?, title = ?, description = ?, cover = ?,
+		path = ?, position = ?, visible = coalesce(?, visible) AND view_pwd = '',
+		view_pwd = CASE WHEN ? IS FALSE THEN '' ELSE view_pwd END WHERE id = ? RETURNING `+bookFields,
+		d.CategoryID, d.Title, d.Description, d.Cover, d.Path, d.Position, d.Visible, d.Visible, id).Scan(&item)
+	return &body[Book]{item}, affected(result)
 }
 
 func affected(result *gorm.DB) error {

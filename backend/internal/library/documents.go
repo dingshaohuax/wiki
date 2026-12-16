@@ -50,20 +50,22 @@ type DocumentVisibility struct {
 	Visible bool `json:"visible"`
 }
 
-// 只沿可见的父文档向上查，能到达根节点才允许阅读。UNION 也能终止异常的循环引用。
-const visibleDocument = `wiki_documents.visible AND EXISTS (
-	WITH RECURSIVE ancestors(parent_id) AS (
-		SELECT wiki_documents.parent_id
-		UNION
-		SELECT d.parent_id FROM wiki_documents d JOIN ancestors a ON d.id = a.parent_id
-		WHERE d.visible
-	)
-	SELECT 1 FROM ancestors WHERE parent_id IS NULL
-)`
-
 func listDocuments(db *gorm.DB, bookID int64, docs *[]DocumentSummary) error {
-	return db.Model(&Document{}).Where("book_id = ?", bookID).
-		Order("parent_id NULLS FIRST, position, id").Find(docs).Error
+	var rows []struct {
+		DocumentSummary
+		ViewPwd string
+	}
+	err := db.Model(&Document{}).Select(summaryFields+", view_pwd").Where("book_id = ?", bookID).
+		Order("parent_id NULLS FIRST, position, id").Find(&rows).Error
+	if err != nil {
+		return err
+	}
+	*docs = make([]DocumentSummary, len(rows))
+	for i, row := range rows {
+		row.Locked = !canRead(db.Statement.Context, "documents", row.ID, row.ViewPwd)
+		(*docs)[i] = row.DocumentSummary
+	}
+	return nil
 }
 
 type DocumentPage struct {
@@ -219,7 +221,7 @@ func appendDocuments(db *gorm.DB, bookID int64, parentID *int64, entries []Impor
 		}
 		positions := make(map[int]int32)
 		for i, entry := range entries {
-			s := DocumentSummary{ID: ids[i], BookID: bookID, Title: entry.Title, Visible: true, Version: 1}
+			s := DocumentSummary{ID: ids[i], BookID: bookID, Title: entry.Title, Access: Access{Visible: true}, Version: 1}
 			if p := entry.ParentIndex; p != nil {
 				positions[*p]++
 				s.ParentID, s.Position = &ids[*p], positions[*p]
@@ -307,7 +309,8 @@ func orderSiblings(tx *gorm.DB, parentID int64, ids []int64) error {
 
 var slugPattern = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(-[\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*$`)
 
-const returningSummary = ` RETURNING id, book_id, parent_id, slug, visible, title, position, version, updated_at`
+const summaryFields = `id, book_id, parent_id, slug, title, position, version, updated_at, ` + accessFields
+const returningSummary = ` RETURNING ` + summaryFields
 
 func normalizeSlug(value string) string {
 	clean := norm.NFC.String(strings.TrimSpace(value))

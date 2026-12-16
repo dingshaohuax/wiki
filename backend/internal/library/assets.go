@@ -195,27 +195,55 @@ func registerAssets(api, admin huma.API, db *gorm.DB, storage *dogecloud.Client)
 	}, func(op *huma.Operation) { op.DefaultStatus = http.StatusFound })
 }
 
-// 只为当前仍在引用该链接的公开内容签发下载地址。管理员需要预览尚未保存的文件。
+func assetDocumentID(scope string) (int64, bool) {
+	raw, ok := strings.CutPrefix(scope, "doc-")
+	id, err := strconv.ParseInt(raw, 10, 64)
+	return id, ok && err == nil && id > 0 && raw == strconv.FormatInt(id, 10)
+}
+
+// 按字面量匹配整个文件名，避免将 .png 当作 .png.bak 的有效引用。
+func assetPattern(link string) string {
+	return regexp.QuoteMeta(link) + "([^A-Za-z0-9_.~%-]|$)"
+}
+
+// 只为当前仍在引用该链接且读者有权查看的内容签发下载地址。管理员可以预览未保存的文件。
 func authorizeAsset(db *gorm.DB, scope, ref string, admin bool) error {
 	link := assetPrefix + scope + "/" + dogecloud.EscapeName(ref)
-	var q *gorm.DB
-	switch scope {
-	case categoryCover:
-		q = db.Model(&Category{}).Where("cover = ?", link)
-	case bookCover:
-		q = db.Model(&Book{}).Where("cover = ? AND visible", link)
-	default:
-		raw, ok := strings.CutPrefix(scope, "doc-")
-		id, err := strconv.ParseInt(raw, 10, 64)
-		if !ok || err != nil || id <= 0 || raw != strconv.FormatInt(id, 10) {
+	if admin {
+		if _, ok := assetDocumentID(scope); !ok && !isCover(scope) {
 			return huma.Error404NotFound("资源不存在")
 		}
-		// 按字面量匹配整个文件名，避免将 .png 当作 .png.bak 的有效引用。
-		q = PublicDocuments(db).Where("wiki_documents.id = ? AND wiki_documents.content ~ ?", id, regexp.QuoteMeta(link)+"([^A-Za-z0-9_.~%-]|$)")
-	}
-	if admin {
 		return nil
 	}
-	var found int
-	return affected(q.Select("1").Limit(1).Scan(&found))
+	switch scope {
+	case categoryCover:
+		var found int
+		return affected(db.Model(&Category{}).Where("cover = ?", link).Select("1").Limit(1).Scan(&found))
+	case bookCover:
+		var books []struct {
+			ID      int64
+			ViewPwd string
+		}
+		if err := db.Model(&Book{}).Select("id, view_pwd").Where("cover = ? AND "+listed, link).Find(&books).Error; err != nil {
+			return httpError(err)
+		}
+		for _, book := range books {
+			if canRead(db.Statement.Context, "books", book.ID, book.ViewPwd) {
+				return nil
+			}
+		}
+	default:
+		id, ok := assetDocumentID(scope)
+		if !ok {
+			return huma.Error404NotFound("资源不存在")
+		}
+		doc, err := loadGuardedDocument(db.Where("wiki_documents.content ~ ?", assetPattern(link)), id, false)
+		if err != nil {
+			return httpError(err)
+		}
+		if doc.canRead(db.Statement.Context, false) {
+			return nil
+		}
+	}
+	return huma.Error404NotFound("资源不存在")
 }

@@ -12,6 +12,21 @@ export function findChapter(documents: DocumentSummary[], key?: string) {
   return documents.find(d => String(d.id) === slug || d.slug === slug)
 }
 
+// 从根章节到本文，依次检查还未解锁的密码及上级限制。
+export function chapterPath(documents: DocumentSummary[], chapter?: DocumentSummary) {
+  if (!chapter) return []
+  const path = [chapter]
+  if (chapter.parentId) {
+    const byId = new Map(documents.map(d => [d.id, d]))
+    let parent = byId.get(chapter.parentId)
+    while (parent && path.length < documents.length) {
+      path.push(parent)
+      parent = parent.parentId ? byId.get(parent.parentId) : undefined
+    }
+  }
+  return path.reverse()
+}
+
 export function flatten(nodes: DocumentNode[]) {
   const ordered: DocumentNode[] = []
   function visit(node: DocumentNode) {

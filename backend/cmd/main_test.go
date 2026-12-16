@@ -215,6 +215,7 @@ func TestWiki(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkChapters("documents/recent", nil, 1, 4, 3, 2)
+	checkPermissions(t, tx, handler, cookie, request, checkChapters)
 	const hide, show = `{"visible":false}`, `{"visible":true}`
 	checkChapters("books/public", nil, 1, 2, 3, 4)
 	request("PUT", "documents/2/visibility", hide, nil, 401)
