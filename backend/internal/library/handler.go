@@ -272,6 +272,7 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 	}
 	storage := dogecloud.FromEnv()
 	registerAssets(api, admin, db, storage)
+	registerSiteSettings(api, admin, db)
 	registerPermissions(api, admin, db)
 
 	huma.Post(admin, "/api/categories", func(ctx context.Context, in *body[CategoryDraft]) (*body[Category], error) {

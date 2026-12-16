@@ -67,7 +67,7 @@ func TestScheduledCleanup(t *testing.T) {
 	if err := tx.Exec("INSERT INTO wiki_categories (name, cover) VALUES (?, ?)", "分类", "/api/assets/category-cover/ABC."+cover).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := tx.Exec("UPDATE wiki_site_settings SET icon = ?, banner = ?", "/api/assets/site-icon/ABC."+icon, "/api/assets/site-banner/ABC."+banner).Error; err != nil {
+	if err := tx.Exec("UPDATE wiki_site_settings SET icon = ?, banner = ?", assetLink(siteIcon, icon), assetLink(siteBanner, banner)).Error; err != nil {
 		t.Fatal(err)
 	}
 	http.DefaultTransport = cleanupTransport(func(req *http.Request) (*http.Response, error) {

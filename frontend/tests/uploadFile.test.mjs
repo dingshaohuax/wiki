@@ -146,6 +146,22 @@ test('相同图片作为手册或分类封面时，每次单独取得受保护�
   assert.equal(category.url, '/api/assets/category-cover/3.' + object)
 })
 
+test('站点图标和横幅按各自用途查重，不能互换引用或上传普通附件', async t => {
+  let scope = 'site-icon'
+  const lookup = t.mock.method(globalThis, 'fetch', async url => {
+    assert.equal(url, `/api/assets/${scope}?hash=${hash}`)
+    return Response.json({ ...asset, url: `/api/assets/${scope}/token.${object}` })
+  })
+  for (scope of ['site-icon', 'site-banner']) {
+    await assert.rejects(uploadFile(scope, new File(['test'], 'x.txt'), signal()), /JPG/)
+    const result = await uploadFile(scope, photo('site.jpg'), signal())
+    assert.equal(result.url, `/api/assets/${scope}/token.${object}`)
+  }
+  assert.equal(lookup.mock.callCount(), 2)
+  lookup.mock.mockImplementation(async () => Response.json({ ...asset, url: '/api/assets/site-banner/token.' + object }))
+  await assert.rejects(uploadFile('site-icon', photo('icon.jpg'), signal()), /站内地址/)
+})
+
 test('封面未命中时按用途上传，校验原样保留的图片像素并清理预览地址', async t => {
   let height = 4001
   globalThis.Image = class {

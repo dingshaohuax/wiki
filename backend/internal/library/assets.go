@@ -23,9 +23,13 @@ const (
 	assetPrefix   = "/api/assets/"
 	categoryCover = "category-cover"
 	bookCover     = "book-cover"
+	siteIcon      = "site-icon"
+	siteBanner    = "site-banner"
 )
 
-func isCover(scope string) bool { return scope == categoryCover || scope == bookCover }
+func isCover(scope string) bool {
+	return scope == categoryCover || scope == bookCover || scope == siteIcon || scope == siteBanner
+}
 
 // 同一对象只存一份。各文档引用自己的链接，封面在创建手册之前还没有 ID，
 // 给每次选用分配独立地址，防止另一份公开手册继续使用同图时旧地址也能访问。
@@ -389,6 +393,14 @@ func authorizeAsset(db *gorm.DB, scope, ref string, admin bool) error {
 		return nil
 	}
 	switch scope {
+	case siteIcon, siteBanner:
+		settings, err := LoadSiteSettings(db)
+		if err != nil {
+			return httpError(err)
+		}
+		if scope == siteIcon && settings.Icon == link || scope == siteBanner && settings.Banner == link {
+			return nil
+		}
 	case categoryCover:
 		var found int
 		return affected(db.Model(&Category{}).Where("cover = ?", link).Select("1").Limit(1).Scan(&found))

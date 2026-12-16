@@ -134,6 +134,8 @@ func checkCleanup(t *testing.T, db *gorm.DB, cookie *http.Cookie,
 		t.Fatal(err)
 	}
 	checkEnabled(false)
+	request("PUT", "site-settings", `{"name":"站点","brand":"导航","title":"新标题","subtitle":"","icon":"","banner":""}`, cookie, 200)
+	checkEnabled(false)
 	request("PUT", path, `{"enabled":true,"bucket":"wiki","time":"04:30"}`, cookie, 422)
 	request("PUT", path, `{"enabled":true}`, cookie, 409)
 	request("PUT", path, `{"enabled":true,"bucket":"different"}`, cookie, 409)
@@ -183,6 +185,12 @@ func checkCleanup(t *testing.T, db *gorm.DB, cookie *http.Cookie,
 	request("POST", path+"/run", fmt.Sprintf(`{"bucket":"wiki","names":[%q]}`, other), cookie, 200)
 	if status := get(); !strings.Contains(status, `"failed":1`) || !strings.Contains(status, `"freedBytes":0`) || !strings.Contains(status, `"error"`) {
 		t.Fatalf("未记录删除失败：%s", status)
+	}
+	public := request("GET", "site-settings", "", nil, 200).Body.String()
+	for _, field := range []string{"cleanup", "bucket", "nextrun", "lastrun"} {
+		if strings.Contains(strings.ToLower(public), field) {
+			t.Fatalf("公开站点设置不应包含清理配置或运行记录：%s", public)
+		}
 	}
 	request("PUT", path, `{"enabled":false}`, cookie, 200)
 	checkEnabled(false)

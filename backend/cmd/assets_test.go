@@ -191,6 +191,20 @@ func checkAssetScopes(t *testing.T, store assetStore, cookie *http.Cookie,
 	request("PUT", "categories/1", `{"name":"知识库","description":"","cover":""}`, cookie, 200)
 	request("GET", category, "", nil, 404)
 
+	icon := assetURL(request("POST", "assets/site-icon?filename=icon.png", image, cookie, 201), "site-icon")
+	banner := assetURL(request("GET", "assets/site-banner?hash="+pngHash, "", cookie, 200), "site-banner")
+	request("GET", icon, "", nil, 404)
+	request("GET", banner, "", nil, 404)
+	const settings = `{"name":"站点","brand":"导航","title":"开卷","subtitle":"","icon":%q,"banner":%q}`
+	request("PUT", "site-settings", fmt.Sprintf(settings, book, banner), cookie, 422)
+	request("PUT", "site-settings", fmt.Sprintf(settings, icon, icon), cookie, 422)
+	request("PUT", "site-settings", fmt.Sprintf(settings, icon, banner), cookie, 200)
+	redirect(icon, nil, image)
+	redirect(banner, nil, image)
+	request("PUT", "site-settings", fmt.Sprintf(settings, "", ""), cookie, 200)
+	request("GET", icon, "", nil, 404)
+	request("GET", banner, "", nil, 404)
+
 	const copyRoute = "documents/1/assets/copy"
 	copyBody := `{"urls":["` + doc + `"]}`
 	request("POST", copyRoute, copyBody, nil, 401)

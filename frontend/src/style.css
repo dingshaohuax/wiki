@@ -35,12 +35,13 @@ button, a { -webkit-tap-highlight-color: transparent }
 }
 .topbar { height: calc(var(--reader-header) - 1px); gap: 20px }
 .wrap.topbar { --reader-header: 68px; --reader-top: var(--reader-header) }
-.wrap.topbar .reader-tools { flex: none }
-.wrap.topbar .reader-tools > button { width: 36px; justify-content: center; color: var(--accent) }
-.wrap.topbar .reader-tools > button svg { font-size: 18px }
-.brand { margin-right: auto; font-size: 21px; font-weight: 700; gap: 5px; letter-spacing: .04em; white-space: nowrap; touch-action: manipulation; user-select: none }
-.brand img { width: 34px; margin-right: 5px }
-.brand span { letter-spacing: -.035em; font-size: 22px; font-weight: 630 }
+.topbar > .reader-tools { flex: none }
+.wrap.topbar .reader-tools > :is(button, .settings-link) { width: 36px; justify-content: center; color: var(--accent) }
+.wrap.topbar .reader-tools > :is(button, .settings-link) svg { font-size: 18px }
+.settings-link:hover { background: var(--playground-hover, #edf4ff) }
+.brand { margin-right: auto; min-width: 0; font-size: 22px; font-weight: 630; gap: 10px; letter-spacing: -.035em; white-space: nowrap; touch-action: manipulation; user-select: none }
+.brand img { width: 34px; aspect-ratio: 1; object-fit: contain; flex: none }
+.brand span { overflow: hidden; text-overflow: ellipsis }
 .back-link { color: var(--muted) }
 .search { background: color-mix(in srgb, var(--ink) 4%, var(--playground-surface)); border: 1px solid var(--line); border-radius: 9px; width: 262px; height: 37px; padding: 0 10px 0 13px; color: var(--muted); gap: 9px }
 .search:focus-within { border-color: var(--accent); background: var(--playground-surface) }
@@ -56,8 +57,9 @@ button, a { -webkit-tap-highlight-color: transparent }
 }
 .hero-image { position: absolute; right: 0; inset-block: 0; height: 100%; width: 60%; object-fit: cover; mask-image: linear-gradient(to right, transparent, black 42%) }
 .hero.custom { background: #ecf6f1 }
+.hero.site-banner .hero-image { width: 100%; mask-image: linear-gradient(to right, #0001 8%, #0002 36%, black 74%) }
 .hero-text { position: relative; width: 48%; color: #163f40 }
-.hero h1 {
+.hero :is(h1, strong) {
   font: 500 40px/1.3 'Yuanti SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   letter-spacing: .06em; overflow-wrap: anywhere;
 }
@@ -309,9 +311,11 @@ form:has(.cover-field) label, .cover-selected {
   .topbar { gap: 12px }
 }
 @media (max-width: 640px) {
-  .brand { gap: 2px; font-size: 18px }
-  .brand span { display: none }
-  .brand img { width: 29px; margin-right: 3px }
+  .brand { gap: 5px; font-size: 18px }
+  .brand img { width: 29px }
+  .wrap.topbar .brand { max-width: 31% }
+  .wrap.topbar .btn span { display: none }
+  .wrap.topbar .reader-tools { gap: 2px }
   .search { min-width: 0; width: 42%; padding-inline: 9px }
   .search kbd { display: none }
   .topbar .btn { padding-inline: 10px }
@@ -323,6 +327,7 @@ form:has(.cover-field) label, .cover-selected {
   .hero p { max-width: 70%; font-size: 13px; letter-spacing: 0 }
   .hero-image { width: 40% }
   .hero.custom .hero-text { width: 74% }
+  .hero.site-banner .hero-image { mask-image: linear-gradient(to right, #0001, #0002 57%, #000b) }
   .hero.custom p { max-width: 100% }
   .stats { font-size: 12px; gap: 8px 0 }
   .stats span { gap: 4px }

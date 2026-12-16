@@ -122,7 +122,7 @@ func TestWiki(t *testing.T) {
 	const lookup = "documents/1/assets?hash=" + assetHash
 	request("POST", upload, "{}", nil, 401)
 	request("GET", lookup, "", nil, 401)
-	for _, route := range []string{"assets/book-cover", "assets/category-cover"} {
+	for _, route := range []string{"assets/book-cover", "assets/category-cover", "assets/site-icon", "assets/site-banner"} {
 		request("GET", route+"?hash="+assetHash, "", nil, 401)
 		request("POST", route+"?filename=image.png", "x", nil, 401)
 	}
@@ -147,6 +147,7 @@ func TestWiki(t *testing.T) {
 	if os.Getenv("REDIS_ADDR") != "" {
 		handler, _ = newHandler(tx, newAdmin())
 	}
+	checkSiteSettings(t, tx, cookie, request)
 	checkUnconfiguredCleanup(t, cookie, request)
 	request("POST", "categories", category, cookie, 201)
 	request("PUT", "categories/1", `{"name":"知识库","description":"","cover":"/covers/vue.svg"}`, cookie, 422)

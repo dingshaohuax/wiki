@@ -8,11 +8,14 @@ import {
 import { permissionOf, request, type Library as Catalog, type RecentDocument, type Session } from '../api/wiki'
 import CatalogDialog, { type Edit } from '../components/CatalogDialog'
 import Comments from '../components/Comments'
+import { useSite } from '../components/Site'
+import SiteBanner from '../components/SiteBanner'
 
 export default function Library({ session, search, page, dark }: {
   session: Session; search: string; page: 'recent' | 'books' | 'guestbook'; dark: boolean
 }) {
   const { admin, artalkServer } = session
+  const { site } = useSite()
   const { categoryId } = useParams()
   const location = useLocation()
   const navigate = useNavigate()
@@ -63,18 +66,14 @@ export default function Library({ session, search, page, dark }: {
   }
 
   return <main className="wrap library">
-    <section className={`hero${active?.cover ? ' custom' : ''}`}>
-      {active?.cover && <img alt="" className="hero-image" src={active.cover} />}
-      <div className="hero-text">
-        <h1>{active?.name ?? '丁的知识库'}</h1>
-        <p>{active ? active.description : '记录技术与生活，整理一路上的思考。'}</p>
-        <div className="stats">
-          {!active && <span><LuFolders />{categories.length} 个分类</span>}
-          <span><LuBookOpen />{collection.length} 本手册</span>
-          <span><LuFileText />{total} 篇文档</span>
-        </div>
+    <SiteBanner title={active?.name ?? site?.title ?? '知识库'} subtitle={active?.description ?? site?.subtitle ?? ''}
+      image={active?.cover ?? site?.banner} category={!!active}>
+      <div className="stats">
+        {!active && <span><LuFolders />{categories.length} 个分类</span>}
+        <span><LuBookOpen />{collection.length} 本手册</span>
+        <span><LuFileText />{total} 篇文档</span>
       </div>
-    </section>
+    </SiteBanner>
     {categoryId ? <nav aria-label="分类导航" className="manage">
       <Link className="back-link" to={booksLink()}><LuArrowLeft />返回全部手册</Link>
       {admin && active && <button className="btn" onClick={() => setEdit({ kind: 'category', item: active })}><LuPencil />编辑分类</button>}

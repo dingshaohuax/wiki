@@ -5,8 +5,7 @@
   border-bottom-color: var(--playground-border, #dfe7f1);
 }
 .reader-header .topbar { gap: 16px; }
-.reader-header .brand { order: 1; font-size: 18px; }
-.reader-header .brand span { font-size: 19px; }
+.reader-header .brand { order: 1; font-size: 19px; }
 .reader-header .brand img { width: 29px; }
 .reader-header .back-link { padding-right: 16px; border-right: 1px solid var(--line); border-radius: 0; }
 .reader-header .btn, .reader-header .topbar > .reader-tools { order: 2; }
@@ -658,7 +657,7 @@ textarea.reader-title:focus { outline: 0; box-shadow: 0 1px var(--accent); }
 }
 @media (max-width: 680px) {
   .reader-header .topbar { gap: 6px; }
-  .reader-header .btn span, .reader-header .back-link span, .reader-header .brand span { display: none; }
+  .reader-header .btn span, .reader-header .back-link span { display: none; }
   .reader-header .btn, .reader-header .back-link { border: none; padding-inline: 7px; }
   .reader-header .brand { font-size: 17px; }
   .reader-header .brand img { width: 25px; }

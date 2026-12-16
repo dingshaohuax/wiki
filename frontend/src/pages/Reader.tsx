@@ -20,6 +20,7 @@ import useDocument, { untitled } from './useDocument'
 import ReaderOutline from '../components/ReaderOutline'
 import { ReaderHeading, MobileOutline, useReaderNavigation, type RichEditor } from './readerNavigation'
 import ReaderSkeleton, { DocumentSkeleton } from '../components/ReaderSkeleton'
+import { useSite } from '../components/Site'
 
 const SourceEditor = lazy(() => import('../components/source'))
 const preference = 'wiki:editable'
@@ -55,6 +56,7 @@ export default function Reader({ session, ...props }: ReaderProps & { session?: 
 
 function BookReader({ path, appearance, session }: ReaderProps & { session: Session }) {
   const { admin, artalkServer } = session
+  const { titleSuffix } = useSite()
   const location = useLocation()
   const navigate = useNavigate()
   const { docKey } = useParams()
@@ -274,8 +276,8 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
   }, [current?.id, current?.slug])
 
   useEffect(() => {
-    if (page) document.title = [article && name, page.book.title, '知屿 Wiki'].filter(Boolean).join(' · ')
-  }, [name, article?.id, page?.book.title])
+    if (page) document.title = (article ? name + ' · ' : '') + page.book.title + titleSuffix
+  }, [name, article?.id, page?.book.title, titleSuffix])
 
   const publicPath = !editing && current && page && permissionOf(page.book) === 'public' &&
     pathToChapter.every(d => permissionOf(d) === 'public') ? href(current) : undefined

@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"net/http"
 
+	"github.com/dingshaohuax/wiki/backend/internal/library"
 	"gorm.io/gorm"
 )
 
@@ -22,17 +23,23 @@ func registerWeb(mux *http.ServeMux, db *gorm.DB) {
 	if err != nil {
 		panic(err)
 	}
-	index := func(w http.ResponseWriter, r *http.Request) {
-		http.ServeFileFS(w, r, files, "index.html")
-	}
-	mux.HandleFunc("GET /recent", index)
-	mux.HandleFunc("GET /books", index)
-	mux.HandleFunc("GET /category/{id}", index)
-	mux.HandleFunc("GET /book/{path}", index)
-	document := documentHandler(db, shell)
+	page := parsePage(shell)
+	page.registerIndex(mux, func(r *http.Request) *library.SiteSettings {
+		return siteSettings(db.WithContext(r.Context()))
+	})
+	document := page.documentHandler(db)
 	mux.HandleFunc("GET /book/{path}/{id}", document)
 	mux.HandleFunc("GET /article/{id}", document)
-	mux.HandleFunc("GET /guestbook", index)
-	mux.HandleFunc("GET /admin/cleanup", index)
 	mux.Handle("GET /", http.FileServerFS(files))
+}
+
+func (p pageTemplate) registerIndex(mux *http.ServeMux, load func(*http.Request) *library.SiteSettings) {
+	for path, title := range map[string]string{
+		"/{$}": "最近发布", "/recent": "最近发布", "/books": "全部手册", "/category/{id}": "全部手册",
+		"/book/{path}": "手册", "/guestbook": "留言板", "/admin/cleanup": "资源清理", "/admin/settings": "站点设置",
+	} {
+		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
+			p.render(w, http.StatusOK, pageData{Title: title, Site: load(r)})
+		})
+	}
 }

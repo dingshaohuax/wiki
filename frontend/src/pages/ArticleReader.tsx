@@ -7,6 +7,7 @@ import { UnlockForm } from '../components/Permission'
 import ReaderOutline from '../components/ReaderOutline'
 import ReaderSkeleton, { DocumentSkeleton } from '../components/ReaderSkeleton'
 import { StandaloneTools } from '../components/ReaderTools'
+import { useSite } from '../components/Site'
 import { finishReaderBoot, syncDocumentPage } from './documentPage'
 import { MobileOutline, ReaderHeading, useReaderNavigation } from './readerNavigation'
 
@@ -18,6 +19,7 @@ type ArticleView = {
 type Props = { id: string; appearance: EditorTheme; session?: Session }
 
 export default function ArticleReader({ id, appearance, session }: Props) {
+  const { titleSuffix } = useSite()
   const [view, setView] = useState<ArticleView>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -51,12 +53,14 @@ export default function ArticleReader({ id, appearance, session }: Props) {
   useLayoutEffect(() => {
     if (error || locked) {
       syncDocumentPage()
-      document.title = '独立阅读 · 知屿 Wiki'
     } else if (article && !pending) {
-      document.title = article.title + ' · 知屿 Wiki'
       syncDocumentPage(view.public ? `/article/${article.id}` : undefined, article.title)
     }
   }, [article, pending, error, locked, view])
+  useEffect(() => {
+    if (error || locked) document.title = '独立阅读' + titleSuffix
+    else if (article && !pending) document.title = article.title + titleSuffix
+  }, [article, pending, error, locked, titleSuffix])
   useLayoutEffect(() => () => syncDocumentPage(), [])
 
   async function unlock(password: string) {

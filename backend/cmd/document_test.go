@@ -55,7 +55,7 @@ func TestDocumentSEO(t *testing.T) {
 		if r.URL.Path != "/index.html" || r.Header.Get("Cookie") != "" {
 			t.Errorf("不正确的模板请求 %s", r.URL)
 		}
-		w.Write([]byte(`<html><head><title>Wiki</title><script type="module" src="/@vite/client"></script></head>
+		w.Write([]byte(`<html><head><link rel="icon" href="/logo.svg" /><title>Wiki</title><script type="module" src="/@vite/client"></script></head>
 			<body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>`))
 	}))
 	defer vite.Close()
@@ -79,7 +79,8 @@ func TestDocumentSEO(t *testing.T) {
 			t.Fatalf("GET %s 返回 %d，页面标题异常：%s", path, res.Code, body)
 		}
 		for _, want := range []string{
-			"<title>Vue &amp; Go · 手册 · 知屿 Wiki</title>", `name="description" content="公开正文"`,
+			"<title>Vue &amp; Go · 手册 · 丁的知识库</title>", `name="description" content="公开正文"`,
+			`<link rel="icon" href="/logo.svg">`, `id="site-settings"`,
 			`rel="canonical" href="https://wiki.example.com/book/vue/` + slug + `"`,
 			`<html data-initial-article`, `id="root"`, `type="module"`, "<article", `<h1 class="reader-title">Vue &amp; Go</h1>`,
 			`<div class="initial-body"><p id="cached"><strong>公开正文</strong></p>`,
@@ -104,7 +105,7 @@ func TestDocumentSEO(t *testing.T) {
 	html := article.Body.String()
 	if article.Code != http.StatusOK || article.Header().Get("Cache-Control") != "no-store" ||
 		article.Header().Get("X-Robots-Tag") != "noindex" ||
-		!strings.Contains(html, "<title>Vue &amp; Go · 知屿 Wiki</title>") ||
+		!strings.Contains(html, "<title>Vue &amp; Go · 丁的知识库</title>") ||
 		!strings.Contains(html, `rel="canonical" href="https://wiki.example.com/article/1"`) ||
 		!strings.Contains(html, "<strong>公开正文</strong>") {
 		t.Errorf("独立阅读页缺少当前文档信息：%d %s", article.Code, html)
@@ -121,6 +122,28 @@ func TestDocumentSEO(t *testing.T) {
 	}
 	if !strings.Contains(numbered, "<pre>![](/logo.svg)\n\n图片后的第一段</pre>") {
 		t.Errorf("旧文档缺少 HTML 时应输出原始 Markdown：%s", numbered)
+	}
+	// 确认修改配置无需重启。标题、链接及脚本数据各自按所在的 HTML 上下文转义。
+	site := library.SiteSettings{
+		Name: "丁 & 丙", Brand: "Wiki", Title: "编程", Subtitle: "</script><script>alert(1)</script>",
+		Icon: "https://example.org/icon.png?a=1&b=2", Banner: "https://example.org/banner.jpg",
+	}
+	if err := tx.Where("singleton").Updates(&site).Error; err != nil {
+		t.Fatal(err)
+	}
+	for path, title := range map[string]string{
+		"/book/vue/1": "Vue &amp; Go · 手册", "/article/1": "Vue &amp; Go", "/book/vue/hidden": "手册",
+	} {
+		body := get(path).Body.String()
+		head, _, _ := strings.Cut(body, "</head>")
+		_, script, _ := strings.Cut(head, `<script id="site-settings" type="application/json">`)
+		data, _, _ := strings.Cut(script, "</script>")
+		var got library.SiteSettings
+		if !strings.Contains(head, "<title>"+title+" · 丁 &amp; 丙</title>") ||
+			strings.Count(head, `rel="icon"`) != 1 || !strings.Contains(head, `href="https://example.org/icon.png?a=1&amp;b=2"`) ||
+			strings.Contains(body, site.Subtitle) || json.Unmarshal([]byte(data), &got) != nil || got != site {
+			t.Errorf("GET %s 站点设置渲染错误：%s", path, head)
+		}
 	}
 	// 未取得前端模板时，直接显示静态正文，不进入阅读器的启动流程。
 	static := httptest.NewRecorder()

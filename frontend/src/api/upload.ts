@@ -1,11 +1,11 @@
 import { convertibleImageType, prepareImage, webpName } from './uploadImage.ts'
 
 export const coverTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
-type Target = number | 'import' | 'book-cover' | 'category-cover'
+type Target = number | 'import' | 'book-cover' | 'category-cover' | 'site-icon' | 'site-banner'
 type Asset = { url: string; size: number; contentType: string }
 
 function isCover(target: Target) {
-  return target === 'book-cover' || target === 'category-cover'
+  return typeof target === 'string' && target !== 'import'
 }
 
 function checkSize(target: Target, size: number) {

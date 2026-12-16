@@ -2,17 +2,19 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type Mous
 import { createRoot } from 'react-dom/client'
 import { createBrowserRouter, Link, Navigate, ScrollRestoration, useLocation, useParams, useSearchParams } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
-import { LuArrowLeft, LuLogOut, LuSearch, LuX } from 'react-icons/lu'
+import { LuArrowLeft, LuLogOut, LuSearch, LuSettings, LuX } from 'react-icons/lu'
 import { request, type Session } from './api/wiki'
 import Library from './pages/Library'
 import { finishReaderBoot, syncDocumentPage } from './pages/documentPage'
 import AuthDialog from './components/AuthDialog'
 import ReaderSkeleton from './components/ReaderSkeleton'
 import ReaderTheme, { readTheme } from './components/ReaderTheme'
+import { SiteBrand, SiteProvider, useSite } from './components/Site'
 
 const Reader = lazy(() => import('./pages/Reader'))
 const ArticleReader = lazy(() => import('./pages/ArticleReader'))
 const Cleanup = lazy(() => import('./pages/Cleanup'))
+const Settings = lazy(() => import('./pages/Settings'))
 
 function LoadError({ message = '阅读器加载失败' }: { message?: string }) {
   useLayoutEffect(() => {
@@ -33,9 +35,10 @@ function Home() {
   return <Navigate replace to={{ pathname, search: params.toString(), hash }} />
 }
 
-function App({ page }: { page: 'recent' | 'books' | 'book' | 'article' | 'guestbook' | 'cleanup' }) {
+function App({ page }: { page: 'recent' | 'books' | 'book' | 'article' | 'guestbook' | 'cleanup' | 'settings' }) {
   const { path, id } = useParams()
-  const { state } = useLocation()
+  const { state, pathname, search: query } = useLocation()
+  const { site, titleSuffix } = useSite()
   const standalone = page === 'article'
   const reading = page === 'book' || standalone
   const [theme, setTheme] = useState(readTheme)
@@ -72,9 +75,9 @@ function App({ page }: { page: 'recent' | 'books' | 'book' | 'article' | 'guestb
       if (reading) return
       syncDocumentPage()
     }
-    const title = { recent: '最近发布', books: '全部手册', book: '手册', article: '独立阅读', guestbook: '留言板', cleanup: '资源清理' }
-    document.title = title[page] + ' · 知屿 Wiki'
-  }, [page])
+    const title = { recent: '最近发布', books: '全部手册', book: '手册', article: '独立阅读', guestbook: '留言板', cleanup: '资源清理', settings: '站点设置' }
+    document.title = title[page] + titleSuffix
+  }, [page, titleSuffix])
 
   useEffect(() => {
     request<Session>('/api/session').then(setSession).catch(e => setError(e.message))
@@ -88,7 +91,7 @@ function App({ page }: { page: 'recent' | 'books' | 'book' | 'article' | 'guestb
     return () => window.removeEventListener('keydown', focusSearch)
   }, [])
 
-  const brand = <><img alt="" src="/logo.svg" />知屿 <span>Wiki</span></>
+  const brand = <SiteBrand icon={site?.icon} name={site?.brand ?? 'Wiki'} />
   return <>
     <ScrollRestoration />
     <header className={reading ? 'site-header reader-header' : 'site-header'}>
@@ -106,6 +109,8 @@ function App({ page }: { page: 'recent' | 'books' | 'book' | 'article' | 'guestb
         <div className="reader-tools">
           {reading && <div id="reader-controls" />}
           <ReaderTheme theme={theme} onChange={setTheme} />
+          {!reading && session?.admin && page !== 'settings' && <Link to="/admin/settings" className="icon-btn settings-link"
+            state={{ from: pathname + query }} title="站点设置" aria-label="站点设置"><LuSettings /></Link>}
         </div>
         {!standalone && session?.admin && <button className="btn" title="退出登录" aria-label="退出登录" onClick={() => setAuthOpen(true)}><LuLogOut /><span>退出</span></button>}
       </div>
@@ -116,9 +121,9 @@ function App({ page }: { page: 'recent' | 'books' | 'book' | 'article' | 'guestb
       {standalone && id && <ArticleReader key={id} id={id} appearance={theme.appearance} session={session} />}
       {page === 'book' && path && <Reader key={path} appearance={theme.appearance} path={path} session={session} />}
     </Suspense>}
-    {!reading && page !== 'cleanup' && session && <Library session={session} search={search} page={page} dark={theme.appearance === 'dark'} />}
-    {page === 'cleanup' && session && (session.admin
-      ? <Suspense fallback={<div className="notice">正在加载…</div>}><Cleanup /></Suspense>
+    {!reading && page !== 'cleanup' && page !== 'settings' && session && <Library session={session} search={search} page={page} dark={theme.appearance === 'dark'} />}
+    {(page === 'cleanup' || page === 'settings') && session && (session.admin
+      ? <Suspense fallback={<div className="notice">正在加载…</div>}>{page === 'cleanup' ? <Cleanup /> : <Settings />}</Suspense>
       : <Navigate replace to="/recent" />)}
     {authOpen && session && <AuthDialog admin={session.admin} close={() => setAuthOpen(false)} />}
   </>
@@ -133,9 +138,10 @@ const router = createBrowserRouter([
   { path: '/article/:id', element: <App page="article" />, errorElement: <LoadError /> },
   { path: '/guestbook', element: <App page="guestbook" /> },
   { path: '/admin/cleanup', element: <App page="cleanup" /> },
+  { path: '/admin/settings', element: <App page="settings" /> },
 ], {
   // 慢启动时用户可能已经在阅读静态正文，保留首次挂载时的滚动位置。
   hydrationData: document.getElementById('initial-article') ? {} : undefined,
 })
 
-createRoot(document.getElementById('root')!).render(<RouterProvider router={router} />)
+createRoot(document.getElementById('root')!).render(<SiteProvider><RouterProvider router={router} /></SiteProvider>)

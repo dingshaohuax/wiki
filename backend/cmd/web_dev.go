@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"sync"
 	"time"
 
 	"gorm.io/gorm"
@@ -39,8 +40,21 @@ func registerWeb(mux *http.ServeMux, db *gorm.DB) {
 		}
 		return index
 	}
+	// 模板变更后仍支持热更新，普通请求复用上一次解析结果，不缓存站点配置和正文。
+	var mu sync.Mutex
+	var previous []byte
+	var handler http.HandlerFunc
+	handlerFor := func(index []byte) http.HandlerFunc {
+		mu.Lock()
+		defer mu.Unlock()
+		if handler == nil || !bytes.Equal(index, previous) {
+			handler = documentHandler(db, index)
+			previous = index
+		}
+		return handler
+	}
 	document := func(w http.ResponseWriter, r *http.Request) {
-		documentHandler(db, loadIndex(r.Context()))(w, r)
+		handlerFor(loadIndex(r.Context()))(w, r)
 	}
 	mux.HandleFunc("GET /book/{path}/{id}", document)
 	mux.HandleFunc("GET /article/{id}", document)

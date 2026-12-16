@@ -6,23 +6,38 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"github.com/dingshaohuax/wiki/backend/internal/library"
 )
 
 func TestWebRoutes(t *testing.T) {
 	mux := http.NewServeMux()
-	registerWeb(mux, nil)
 	index, err := assets.ReadFile("dist/index.html")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"/", "/recent?q=go", "/books", "/category/1", "/book/vue", "/guestbook", "/admin/cleanup"} {
+	settings := &library.SiteSettings{Name: "读书 & 旅行", Icon: "https://example.org/icon.png"}
+	parsePage(index).registerIndex(mux, func(*http.Request) *library.SiteSettings { return settings })
+	for path, label := range map[string]string{
+		"/": "最近发布", "/recent?q=go": "最近发布", "/books": "全部手册", "/category/1": "全部手册",
+		"/book/vue": "手册", "/guestbook": "留言板", "/admin/cleanup": "资源清理", "/admin/settings": "站点设置",
+	} {
 		response := httptest.NewRecorder()
 		mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
-		if response.Code != http.StatusOK || !bytes.Equal(response.Body.Bytes(), index) {
-			t.Errorf("GET %s 未返回前端首页，状态码 %d", path, response.Code)
+		html := response.Body.String()
+		if response.Code != http.StatusOK || response.Header().Get("Cache-Control") != "no-store" ||
+			!strings.Contains(html, "<title>"+label+" · 读书 &amp; 旅行</title>") ||
+			!strings.Contains(html, `<link rel="icon" href="https://example.org/icon.png">`) ||
+			strings.Count(html, `rel="icon"`) != 1 || strings.Count(html, `id="site-settings"`) != 1 ||
+			!strings.Contains(html, `id="root"`) || !strings.Contains(html, `type="module"`) ||
+			strings.Contains(html, "<html data-initial-article") {
+			t.Errorf("GET %s 未返回带站点配置的页面，状态码 %d，内容 %s", path, response.Code, html)
 		}
 	}
+	mux = http.NewServeMux()
+	registerWeb(mux, nil)
 	for _, path := range []string{"/assets/missing.js", "/api/missing", "/book/vue/1/extra"} {
 		response := httptest.NewRecorder()
 		mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
