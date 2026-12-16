@@ -33,7 +33,7 @@ func run() error {
 		return err
 	}
 	defer admin.Close()
-	// 线上用单独账号迁移表，Web 进程只需读写业务数据。
+	// 线上由独立账号建表，Web 进程只需读写业务数据。
 	if os.Getenv("WIKI_AUTO_MIGRATE") != "false" {
 		if err := library.Init(db, database.Schema); err != nil {
 			return err

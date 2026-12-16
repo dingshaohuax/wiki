@@ -6,9 +6,11 @@ After=network-online.target postgresql.service redis-server.service
 [Service]
 User=zhiyu-wiki
 Group=zhiyu-wiki
-WorkingDirectory=/opt/zhiyu
-EnvironmentFile=/etc/zhiyu/wiki.env
-ExecStart=/opt/zhiyu/wiki
+WorkingDirectory=/opt/wiki
+Environment=HTTP_HOST=127.0.0.1 HTTP_PORT=18081
+EnvironmentFile=/opt/wiki/.env
+ExecStart=/opt/wiki/wiki
+ExecStartPost=/usr/bin/curl -fsS --noproxy "*" --retry-connrefused --retry 5 --retry-delay 1 --max-time 5 -o /dev/null http://${HTTP_HOST}:${HTTP_PORT}/api/library
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true
