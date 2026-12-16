@@ -44,14 +44,17 @@ export function linkSuffix(raw: string) {
 }
 
 export type AssetKind = 'image' | 'audio' | 'video' | 'attachment'
-// 只有独立的资源地址有 kind。普通链接和可能共用的命名定义只参与导入导出等整篇处理。
-type DocumentLink = { start: number; end: number; url: string; kind?: AssetKind }
+// 只有独立的资源地址有 kind。命名定义可能被普通链接共用，单独标明是否用作图片或附件。
+type DocumentLink = {
+  start: number; end: number; url: string; kind?: AssetKind
+  referencedAsset?: boolean; autolink?: boolean
+}
 
 // 返回原文中可直接替换的地址范围，保留引号、尖括号、附件标题、格式和换行。
-export function documentLinks(content: string): DocumentLink[] {
+export function documentLinks(content: string, { forDuplicate = false } = {}): DocumentLink[] {
   const links: DocumentLink[] = []
   const definitions = new Map<string, DocumentLink>()
-  const used = new Set<string>()
+  const used = new Map<string, boolean>() // 是否有图片使用这条定义
   let literal = ''
   let media: 'audio' | 'video' | undefined
 
@@ -97,6 +100,15 @@ export function documentLinks(content: string): DocumentLink[] {
     else if (attrs.has('data-upload-file-card') && attrs.get('data-name')?.value) {
       add('data-url', 'attachment')
     }
+    const srcset = forDuplicate && (name === 'img' || name === 'source') && attrs.get('srcset')
+    if (srcset) {
+      // 只取每项开头的 URL，保留宽度、像素密度及 data: 地址中的逗号。
+      for (const item of srcset.value.matchAll(/(?:^|,)\s*(\S+?)(?=\s|,(?:\s|$)|$)/g)) {
+        const url = decode(item[1], true)
+        const end = srcset.start + item.index + item[0].length
+        if (url) links.push({ start: end - item[1].length, end, url, kind: 'image' })
+      }
+    }
   }
 
   function label(text: string) {
@@ -107,34 +119,48 @@ export function documentLinks(content: string): DocumentLink[] {
     enter(node) {
       if (node.name === 'HTMLTag') {
         tagLinks(content.slice(node.from, node.to), node.from)
+      } else if (forDuplicate && !literal && node.name === 'URL') {
+        // 尖括号自动链接和 GFM 裸链都有 URL 节点。显式链接的地址由父节点处理。
+        for (let parent = node.node.parent; parent; parent = parent.parent) {
+          if (parent.name === 'Link' || parent.name === 'Image' || parent.name === 'LinkReference') return
+        }
+        const url = content.slice(node.from, node.to)
+        if (/^https?:\/\//i.test(url)) links.push({ start: node.from, end: node.to, url, autolink: true })
       } else if (!literal && (node.name === 'Link' || node.name === 'Image' || node.name === 'LinkReference')) {
-        const dest = node.node.getChild('URL')
+        // [网址](目标) 的标题本身也可能被识别成 URL。
+        const dest = forDuplicate && node.name === 'Link'
+          ? node.node.getChildren('URL').find(child => child.prevSibling && content[child.prevSibling.from] === '(')
+          : node.node.getChild('URL')
         const ref = node.node.getChild('LinkLabel')
         const key = ref && label(content.slice(ref.from + 1, ref.to - 1))
         if (dest) {
           const angle = content[dest.from] === '<' ? 1 : 0
           const start = dest.from + angle, end = dest.to - angle
           const link: DocumentLink = { start, end, url: decode(content.slice(start, end), false) }
+          const title = node.node.getChild('LinkTitle')
+          const attachment = title && content.slice(title.from + 1, title.to - 1) === 'attachment'
           if (node.name === 'LinkReference') {
+            if (attachment) link.referencedAsset = true
             if (key && !definitions.has(key)) definitions.set(key, link)
           } else if (link.url) {
-            const title = node.node.getChild('LinkTitle')
             if (node.name === 'Image') link.kind = 'image'
-            else if (title && content.slice(title.from + 1, title.to - 1) === 'attachment' && !content.startsWith('[]', node.from)) {
-              link.kind = 'attachment'
-            }
+            else if (attachment && !content.startsWith('[]', node.from)) link.kind = 'attachment'
             links.push(link)
           }
         } else if (node.name !== 'LinkReference' && content[node.to - 1] === ']') {
           // [标题][标识]、[标识][]、[标识] 共用第一条同名定义。
           const from = node.from + (node.name === 'Image' ? 2 : 1)
-          used.add(key || label(content.slice(from, (ref?.from ?? node.to) - 1)))
+          const name = key || label(content.slice(from, (ref?.from ?? node.to) - 1))
+          used.set(name, node.name === 'Image' || !!used.get(name))
         }
         if (node.name === 'Image') return false // 替代文本里的标记不再单独渲染。
       }
     },
   })
-  for (const [key, link] of definitions) if (used.has(key) && link.url) links.push(link)
+  for (const [key, link] of definitions) if (used.has(key) && link.url) {
+    if (used.get(key)) link.referencedAsset = true
+    links.push(link)
+  }
   // 链接中可能嵌有图片，语法树的访问顺序与地址在原文中的顺序不同。
   return links.sort((a, b) => a.start - b.start)
 }

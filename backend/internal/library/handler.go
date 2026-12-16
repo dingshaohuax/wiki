@@ -313,6 +313,11 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 		return &body[Document]{Document{docs[0], d.Content}}, nil
 	}, created, allowDocument)
 
+	huma.Post(admin, "/api/documents/{id}/duplicate", func(ctx context.Context, in *update[DuplicateDocument]) (*body[DuplicateResult], error) {
+		result, err := duplicateDocument(db.WithContext(ctx), storage, in.ID, in.Body)
+		return &body[DuplicateResult]{result}, httpError(err)
+	}, created, allowDocument)
+
 	huma.Put(admin, "/api/documents/{id}", func(ctx context.Context, in *update[EditDocument]) (*body[Document], error) {
 		d := in.Body
 		title := strings.TrimSpace(d.Title)

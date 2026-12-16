@@ -306,6 +306,7 @@ func TestWiki(t *testing.T) {
 		checkImportAssets(t, cookie, request, checkHTML)
 		checkCleanup(t, tx, cookie, request)
 	}()
+	checkDuplicateDocument(t, cookie, request, checkHTML)
 	// 预期的外键冲突会中止测试事务，回到保存点后继续检查会话。
 	if err := tx.SavePoint("before_delete").Error; err != nil {
 		t.Fatal(err)

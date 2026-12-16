@@ -276,6 +276,8 @@ html:not([data-reader-booting]) #root:has(~ #initial-article) .reader-shell {
 .chapter-dialog input { min-width: 0; padding: 8px 12px; border: 1px solid var(--playground-control-border); background: var(--playground-surface); border-radius: 6px; }
 .chapter-dialog input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .chapter-dialog .chapter-hint { color: var(--muted); }
+.duplicate-hint > div + div { margin-top: 12px; }
+.duplicate-hint svg { vertical-align: -.14em; margin-inline-end: 6px; font-size: 16px; }
 .chapter-dialog p + p { margin-top: 4px; }
 .chapter-dialog [role=alert] { color: var(--playground-danger-text); }
 .import-missing {

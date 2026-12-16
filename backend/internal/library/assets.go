@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"fmt"
+	"html"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -300,6 +302,79 @@ func assetPattern(link string) string {
 	return regexp.QuoteMeta(link) + "([^A-Za-z0-9_.~%-]|$)"
 }
 
+type assetCheck struct {
+	exists bool
+	err    error
+}
+
+func checkCloudAssets(ctx context.Context, storage *dogecloud.Client, files map[string]*assetCheck, timeout time.Duration) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	var wg sync.WaitGroup
+	limit := make(chan struct{}, 6)
+	for name, result := range files {
+		if err := ctx.Err(); err != nil {
+			result.err = err
+			continue
+		}
+		limit <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-limit }()
+			result.exists, result.err = storage.Exists(ctx, name)
+		})
+	}
+	wg.Wait()
+}
+
+var assetEscapes = regexp.MustCompile(`\\([/_.~%:-])`)
+
+// 编辑器按 Markdown 语法标记完整地址。只改标记内的部分，保留代码示例、锚点和下载后缀。
+func resolveDuplicateAssets(ctx context.Context, storage *dogecloud.Client, targetID int64, content string) (string, error) {
+	if !strings.ContainsRune(content, 0) {
+		return content, nil
+	}
+	scope := "doc-" + strconv.FormatInt(targetID, 10)
+	files := make(map[string]*assetCheck)
+	var out strings.Builder
+	for {
+		before, rest, marked := strings.Cut(content, "\x00")
+		out.WriteString(before)
+		if !marked {
+			break
+		}
+		link, tail, closed := strings.Cut(rest, "\x00")
+		u, err := url.Parse(html.UnescapeString(assetEscapes.ReplaceAllString(link, "$1")))
+		if !closed || err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
+			(u.Scheme != "" && u.Scheme != "http" && u.Scheme != "https") {
+			return "", huma.Error422UnprocessableEntity("站内资源地址无效，请修正后再创建副本")
+		}
+		path, local := strings.CutPrefix(u.EscapedPath(), assetPrefix)
+		from, encoded, _ := strings.Cut(path, "/")
+		_, document := assetDocumentID(from)
+		name, valid := linkedObject(from, encoded)
+		if !local || !document || !valid {
+			return "", huma.Error422UnprocessableEntity(fmt.Sprintf("无法识别站内资源「%.120s」，请修正后再创建副本", link))
+		}
+		files[name] = &assetCheck{}
+		out.WriteString(assetLink(scope, name))
+		content = tail
+	}
+	if storage == nil {
+		return "", assetUnavailable()
+	}
+	// 整篇副本不保留失效的旧地址。原文自己上传和转引的文件都要核实，每个对象只查一次。
+	checkCloudAssets(ctx, storage, files, 30*time.Second)
+	for name, file := range files {
+		if file.err != nil {
+			return "", huma.Error503ServiceUnavailable("暂时无法核实站内资源，未创建副本，请稍后重试")
+		}
+		if !file.exists {
+			return "", huma.Error422UnprocessableEntity("找不到站内文件「" + dogecloud.Filename(name) + "」，请修复原文后再创建副本")
+		}
+	}
+	return out.String(), nil
+}
+
 // 预检不写入目标正文、不签名，也不复制云端对象。
 func copyAssetLinks(ctx context.Context, db *gorm.DB, storage *dogecloud.Client, target int64, urls []string) (copyResult, error) {
 	targetID := strconv.FormatInt(target, 10)
@@ -352,29 +427,14 @@ func copyAssetLinks(ctx context.Context, db *gorm.DB, storage *dogecloud.Client,
 	}
 
 	// 正常引用沿用原流程。只有失去来源的资源才查多吉云，同一对象每批只查一次。
-	type check struct {
-		exists bool
-		err    error
-	}
-	cloud := make(map[string]*check)
+	cloud := make(map[string]*assetCheck)
 	for _, row := range rows[1:] {
 		if row.SourceState != "" {
-			cloud[names[urls[row.Pos]]] = &check{}
+			cloud[names[urls[row.Pos]]] = &assetCheck{}
 		}
 	}
 	if storage != nil && len(cloud) > 0 {
-		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
-		var wg sync.WaitGroup
-		limit := make(chan struct{}, 6)
-		for name, result := range cloud {
-			limit <- struct{}{}
-			wg.Go(func() {
-				defer func() { <-limit }()
-				result.exists, result.err = storage.Exists(ctx, name)
-			})
-		}
-		wg.Wait()
+		checkCloudAssets(ctx, storage, cloud, 10*time.Second)
 	}
 
 	result := copyResult{Assets: make([]assetCopy, 0, len(rows)-1)}

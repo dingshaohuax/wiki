@@ -1,7 +1,7 @@
 import { Accessibility, defaultPreset, PointerActivationConstraints, PointerSensor } from '@dnd-kit/dom'
 import { DragDropProvider, DragOverlay, useDraggable, useDroppable, type DragEndEvent, type DragMoveEvent } from '@dnd-kit/react'
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { LuEllipsisVertical, LuEyeOff, LuFilePlus, LuFiles, LuLink2, LuLockKeyhole, LuShield, LuTrash2, LuUpload } from 'react-icons/lu'
+import { LuCopy, LuEllipsisVertical, LuEyeOff, LuFilePlus, LuFolderInput, LuLink2, LuLockKeyhole, LuShield, LuTrash2, LuUpload } from 'react-icons/lu'
 import { Link, type LinkProps } from 'react-router'
 import { permissionOf, type DocumentNode, type DocumentPlacement, type Permission } from '../../api/wiki'
 import './style.css'
@@ -15,6 +15,7 @@ interface DocumentSidebarProps {
   chapterLink: (node: DocumentNode) => LinkProps
   onInsertChild: (id: number) => void
   onImportChild: (id: number) => void
+  onDuplicate: (node: DocumentNode) => void
   onConvertAssets: () => void
   onRequestDelete: (node: DocumentNode) => void
   onRequestSlugChange: (node: DocumentNode) => void
@@ -67,6 +68,7 @@ function DocumentBranch({ node, ancestors, inherited = 'public', ...navigation }
     onInsertChild, onImportChild, onRequestDelete, onRequestSlugChange, onRequestPermission } = navigation
   const actionsId = useId()
   const canMove = editable && !disabled
+  const actionsDisabled = disabled || navigation.moving
   const permission = permissionOf(node)
   const effective = inherited === 'hidden' || permission === 'public' ? inherited : permission
   const hint = (move: string) => [
@@ -94,18 +96,22 @@ function DocumentBranch({ node, ancestors, inherited = 'public', ...navigation }
           {editable ? <DocumentTitle node={node} /> : node.title}
         </Link>
         {editable && <>
-          <button className="icon-btn" aria-label={node.title + '的操作'} popoverTarget={actionsId} disabled={disabled || navigation.moving}>
+          <button className="icon-btn" aria-label={node.title + '的操作'} popoverTarget={actionsId} disabled={actionsDisabled}>
             <LuEllipsisVertical size={16} aria-hidden="true" />
           </button>
           <div id={actionsId} className="reader-menu" popover="auto" onClickCapture={e => e.currentTarget.hidePopover()}>
-            <button disabled={disabled || navigation.moving} onClick={() => onInsertChild(node.id)}><LuFilePlus aria-hidden="true" />插入子文档</button>
-            <button disabled={disabled || navigation.moving} onClick={() => onImportChild(node.id)}><LuUpload aria-hidden="true" />导入子文档</button>
-            <button disabled={disabled || navigation.moving} onClick={() => onRequestPermission(node)}><LuShield aria-hidden="true" />权限设置</button>
-            {node.id === selectedId && <button disabled={disabled || navigation.moving} onClick={navigation.onConvertAssets}>
-              <LuFiles aria-hidden="true" />将已有引用转为本文资源…
+            <button disabled={actionsDisabled} onClick={() => onInsertChild(node.id)}><LuFilePlus aria-hidden="true" />插入子文档</button>
+            <button disabled={actionsDisabled} onClick={() => onImportChild(node.id)}><LuUpload aria-hidden="true" />导入子文档</button>
+            <button disabled={actionsDisabled} onClick={() => navigation.onDuplicate(node)}><LuCopy aria-hidden="true" />创建副本</button>
+            <hr />
+            <button disabled={actionsDisabled} onClick={() => onRequestPermission(node)}><LuShield aria-hidden="true" />权限设置</button>
+            <button disabled={actionsDisabled} onClick={() => onRequestSlugChange(node)}><LuLink2 aria-hidden="true" />自定义 Slug</button>
+            {node.id === selectedId && <button disabled={actionsDisabled} onClick={navigation.onConvertAssets}
+              title="将引用其他文档的图片、音视频和附件改为跟随本文权限">
+              <LuFolderInput aria-hidden="true" />转为本文资源
             </button>}
-            <button disabled={disabled || navigation.moving} className="danger" onClick={() => onRequestDelete(node)}><LuTrash2 aria-hidden="true" />删除文档</button>
-            <button disabled={disabled || navigation.moving} onClick={() => onRequestSlugChange(node)}><LuLink2 aria-hidden="true" />自定义 Slug</button>
+            <hr />
+            <button disabled={actionsDisabled} className="danger" onClick={() => onRequestDelete(node)}><LuTrash2 aria-hidden="true" />删除文档</button>
           </div>
         </>}
       </div>

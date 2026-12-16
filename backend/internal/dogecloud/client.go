@@ -110,6 +110,14 @@ func ValidObjectName(name string) bool {
 	return valid
 }
 
+// Filename 取出首次上传时的文件名，便于在错误提示里定位资源。
+func Filename(name string) string {
+	if !ValidObjectName(name) {
+		return name
+	}
+	return name[filenameOffset:]
+}
+
 // ObjectTime 校验存储对象名，并取出 Wiki 首次上传时写入的北京时间。
 func ObjectTime(name string) (time.Time, bool) {
 	// 指纹本身可能包含下划线，只在固定位置分隔。
