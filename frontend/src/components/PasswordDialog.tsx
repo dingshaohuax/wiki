@@ -43,16 +43,17 @@ export default function PasswordDialog({ session, close, onSaved }: {
   return <Dialog className="modal password-form" title="账户安全"
     initialFocusRef={input} busy={busy} onDismiss={close} confirmLabel="保存账户设置"
     confirmDisabled={!ready || (needsCode && code.length !== 6)} onConfirm={() => void submit()}>
-    <small>{session.passwordEnabled ? '可用用户名和密码登录，也可使用邮箱验证码登录。' : '当前仅支持邮箱验证码登录。设置密码后可用用户名登录。'}</small>
+    <small>
+      {session.passwordEnabled ? '可用用户名和密码登录，也可使用邮箱验证码登录。' : '当前仅支持邮箱验证码登录，设置密码后可用用户名登录。'}
+      <span>保存后，其他设备需要重新登录。</span>
+    </small>
     <label>用户名<input ref={input} name="username" autoComplete="username" autoCapitalize="none" required
       placeholder="输入用户名" value={username} onChange={e => setUsername(e.target.value)} /></label>
     <label>新密码<input type="password" name="password" autoComplete="new-password"
       placeholder="只改用户名时可留空" value={password} onChange={e => setPassword(e.target.value)} /></label>
-    <label>确认新密码<input type="password" name="confirm" autoComplete="new-password"
+    <label>确认密码<input type="password" name="confirm" autoComplete="new-password"
       placeholder="再次输入新密码" value={confirm} onChange={e => setConfirm(e.target.value)} /></label>
     {needsCode && <CodeField usernameOnly={usernameOnly} busy={busy} code={code} onChange={setCode} onError={setError} />}
-    {error ? <small role="alert">{error}</small> : <small>
-      {needsCode && '请用管理员邮箱接收验证码。'}保存后，其他设备需要重新登录。
-    </small>}
+    {error ? <small role="alert">{error}</small> : needsCode && <small>请用管理员邮箱接收验证码。</small>}
   </Dialog>
 }
