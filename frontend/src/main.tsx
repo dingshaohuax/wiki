@@ -12,6 +12,7 @@ import ReaderTheme, { readTheme } from './components/ReaderTheme'
 
 const Reader = lazy(() => import('./pages/Reader'))
 const ArticleReader = lazy(() => import('./pages/ArticleReader'))
+const Cleanup = lazy(() => import('./pages/Cleanup'))
 
 function LoadError({ message = '阅读器加载失败' }: { message?: string }) {
   useLayoutEffect(() => {
@@ -32,7 +33,7 @@ function Home() {
   return <Navigate replace to={{ pathname, search: params.toString(), hash }} />
 }
 
-function App({ page }: { page: 'recent' | 'books' | 'book' | 'article' | 'guestbook' }) {
+function App({ page }: { page: 'recent' | 'books' | 'book' | 'article' | 'guestbook' | 'cleanup' }) {
   const { path, id } = useParams()
   const { state } = useLocation()
   const standalone = page === 'article'
@@ -71,7 +72,7 @@ function App({ page }: { page: 'recent' | 'books' | 'book' | 'article' | 'guestb
       if (reading) return
       syncDocumentPage()
     }
-    const title = { recent: '最近发布', books: '全部手册', book: '手册', article: '独立阅读', guestbook: '留言板' }
+    const title = { recent: '最近发布', books: '全部手册', book: '手册', article: '独立阅读', guestbook: '留言板', cleanup: '资源清理' }
     document.title = title[page] + ' · 知屿 Wiki'
   }, [page])
 
@@ -95,7 +96,7 @@ function App({ page }: { page: 'recent' | 'books' | 'book' | 'article' | 'guestb
         {standalone ? <div className="brand">{brand}</div>
           : <Link to="/recent" className="brand" onClick={handleBrandClick} onBlur={() => { brandClicks.current.count = 0 }}>{brand}</Link>}
         {page === 'book' && <Link to={state?.from ?? '/recent'} className="back-link" aria-label="返回知识库"><LuArrowLeft /><span>知识库</span></Link>}
-        {!reading && page !== 'guestbook' && <label className="search">
+        {(page === 'recent' || page === 'books') && <label className="search">
           <LuSearch />
           <input ref={input} placeholder={searchLabel + '…'} aria-label={searchLabel} value={search}
             onChange={e => setSearch(e.target.value)}
@@ -115,7 +116,10 @@ function App({ page }: { page: 'recent' | 'books' | 'book' | 'article' | 'guestb
       {standalone && id && <ArticleReader key={id} id={id} appearance={theme.appearance} session={session} />}
       {page === 'book' && path && <Reader key={path} appearance={theme.appearance} path={path} session={session} />}
     </Suspense>}
-    {!reading && session && <Library session={session} search={search} page={page} dark={theme.appearance === 'dark'} />}
+    {!reading && page !== 'cleanup' && session && <Library session={session} search={search} page={page} dark={theme.appearance === 'dark'} />}
+    {page === 'cleanup' && session && (session.admin
+      ? <Suspense fallback={<div className="notice">正在加载…</div>}><Cleanup /></Suspense>
+      : <Navigate replace to="/recent" />)}
     {authOpen && session && <AuthDialog admin={session.admin} close={() => setAuthOpen(false)} />}
   </>
 }
@@ -128,6 +132,7 @@ const router = createBrowserRouter([
   { path: '/book/:path/:docKey?', element: <App page="book" />, errorElement: <LoadError /> },
   { path: '/article/:id', element: <App page="article" />, errorElement: <LoadError /> },
   { path: '/guestbook', element: <App page="guestbook" /> },
+  { path: '/admin/cleanup', element: <App page="cleanup" /> },
 ], {
   // 慢启动时用户可能已经在阅读静态正文，保留首次挂载时的滚动位置。
   hydrationData: document.getElementById('initial-article') ? {} : undefined,

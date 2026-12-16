@@ -63,6 +63,8 @@ func FromEnv() *Client {
 	return c
 }
 
+func (c *Client) Bucket() string { return c.bucket }
+
 var beijing = time.FixedZone("UTC+8", 8*60*60)
 
 const (
@@ -76,10 +78,11 @@ const (
 )
 
 type Asset struct {
-	Name        string `json:"-"`
-	Size        int64  `json:"size,omitempty"`
-	ContentType string `json:"contentType,omitempty"`
-	Reused      bool   `json:"-"`
+	Name        string    `json:"-"`
+	Size        int64     `json:"size,omitempty"`
+	ContentType string    `json:"contentType,omitempty"`
+	Reused      bool      `json:"-"`
+	ModifiedAt  time.Time `json:"-"` // 仅在清理时列举对象使用。
 }
 
 func objectKey(hash string, now time.Time, filename string) string {
@@ -103,14 +106,20 @@ func validFilename(name string) bool {
 }
 
 func ValidObjectName(name string) bool {
+	_, valid := ObjectTime(name)
+	return valid
+}
+
+// ObjectTime 校验存储对象名，并取出 Wiki 首次上传时写入的北京时间。
+func ObjectTime(name string) (time.Time, bool) {
 	// 指纹本身可能包含下划线，只在固定位置分隔。
 	if len(name) <= filenameOffset || len(name) > MaxObjectNameBytes ||
 		name[hashLength] != '_' || name[filenameOffset-1] != '_' ||
 		!validHash(name[:hashLength]) || !validFilename(name[filenameOffset:]) {
-		return false
+		return time.Time{}, false
 	}
-	_, err := time.Parse(timeFormat, name[hashLength+1:filenameOffset-1])
-	return err == nil
+	uploaded, err := time.ParseInLocation(timeFormat, name[hashLength+1:filenameOffset-1], beijing)
+	return uploaded, err == nil
 }
 
 // EscapeName 将文件名放入单个 URL 路径段，避免空格、括号等破坏 Markdown 链接。
@@ -128,9 +137,10 @@ type response struct {
 }
 
 type fileInfo struct {
-	Key, MimeType string
-	Fsize         int64
-	Status        int
+	Key, MimeType, Type string
+	Fsize               int64
+	Status              int
+	PutTime             int64
 }
 
 func (f fileInfo) check() error {
@@ -143,10 +153,11 @@ func (f fileInfo) check() error {
 	return nil
 }
 
-func (c *Client) do(req *http.Request) (*response, error) {
-	// GET 没有请求体，简单上传 PUT 的文件内容也不参与签名。
+func (c *Client) do(req *http.Request, signedBody []byte) (*response, error) {
+	// 删除请求签名包含原始 JSON。GET 和简单上传 PUT 的签名不含请求体。
 	mac := hmac.New(sha1.New, []byte(c.secretKey))
 	io.WriteString(mac, req.URL.RequestURI()+"\n")
+	mac.Write(signedBody)
 	req.Header.Set("Authorization", "TOKEN "+c.accessKey+":"+hex.EncodeToString(mac.Sum(nil)))
 	res, err := c.http.Do(req)
 	if err != nil {
@@ -154,14 +165,15 @@ func (c *Client) do(req *http.Request) (*response, error) {
 	}
 	defer res.Body.Close()
 	var result response
-	if res.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&result) != nil || result.Code != 200 {
+	// 列表每页可包含 1000 个文件名，JSON 可能对非 ASCII 字符逐个转义。
+	if res.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(res.Body, 8<<20)).Decode(&result) != nil || result.Code != 200 {
 		return nil, huma.Error502BadGateway("多吉云请求失败，请检查存储配置或稍后重试")
 	}
 	return &result, nil
 }
 
-func (c *Client) list(ctx context.Context, prefix, after string) (*response, error) {
-	query := url.Values{"bucket": {c.bucket}, "prefix": {prefix}, "limit": {"1"}}
+func (c *Client) list(ctx context.Context, prefix, after string, limit int) (*response, error) {
+	query := url.Values{"bucket": {c.bucket}, "prefix": {prefix}, "limit": {strconv.Itoa(limit)}}
 	if after != "" {
 		query.Set("continue", after)
 	}
@@ -169,12 +181,15 @@ func (c *Client) list(ctx context.Context, prefix, after string) (*response, err
 	if err != nil {
 		return nil, err
 	}
-	result, err := c.do(req)
+	result, err := c.do(req, nil)
 	if err != nil {
 		return nil, err
 	}
 	if result.Data.Files == nil {
 		return nil, huma.Error502BadGateway("多吉云未返回文件列表")
+	}
+	if next := result.Data.Continue; next != "" && (next <= after || !strings.HasPrefix(next, prefix)) {
+		return nil, huma.Error502BadGateway("多吉云返回的分页信息无效")
 	}
 	return result, nil
 }
@@ -187,7 +202,7 @@ func (c *Client) Exists(ctx context.Context, name string) (bool, error) {
 	key := directory + name
 	after := ""
 	for {
-		result, err := c.list(ctx, key, after)
+		result, err := c.list(ctx, key, after, 1)
 		if err != nil {
 			return false, err
 		}
@@ -203,9 +218,6 @@ func (c *Client) Exists(ctx context.Context, name string) (bool, error) {
 		if next == "" {
 			return false, nil
 		}
-		if next <= after || !strings.HasPrefix(next, key) {
-			return false, huma.Error502BadGateway("多吉云返回的分页信息无效")
-		}
 		after = next
 	}
 }
@@ -216,7 +228,7 @@ func (c *Client) Find(ctx context.Context, hash string) (Asset, error) {
 		return Asset{}, huma.Error422UnprocessableEntity("文件指纹无效")
 	}
 	prefix := directory + hash + "_"
-	result, err := c.list(ctx, prefix, "")
+	result, err := c.list(ctx, prefix, "", 1)
 	if err != nil {
 		return Asset{}, err
 	}
@@ -323,7 +335,7 @@ func (c *Client) put(ctx context.Context, key, filename, mediaType string, data 
 	req.Header.Set("Content-Type", mediaType)
 	req.Header.Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": filename}))
 
-	result, err := c.do(req)
+	result, err := c.do(req, nil)
 	if err != nil {
 		return Asset{}, err
 	}

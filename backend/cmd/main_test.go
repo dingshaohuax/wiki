@@ -112,6 +112,12 @@ func TestWiki(t *testing.T) {
 	}
 	const category = `{"name":"知识库","description":"","cover":""}`
 	request("POST", "categories", category, nil, 401)
+	for _, op := range []struct{ method, path string }{
+		{"GET", "admin/cleanup"}, {"PUT", "admin/cleanup"},
+		{"POST", "admin/cleanup/scan"}, {"POST", "admin/cleanup/run"},
+	} {
+		request(op.method, op.path, "", nil, 401)
+	}
 	const upload = "documents/1/assets?filename=demo.json"
 	const lookup = "documents/1/assets?hash=" + assetHash
 	request("POST", upload, "{}", nil, 401)
@@ -141,6 +147,8 @@ func TestWiki(t *testing.T) {
 	if os.Getenv("REDIS_ADDR") != "" {
 		handler = newHandler(tx, newAdmin())
 	}
+	request("POST", "admin/cleanup/scan", "", cookie, 503)
+	request("PUT", "admin/cleanup", `{"enabled":true,"time":"00:00"}`, cookie, 503)
 	request("POST", "categories", category, cookie, 201)
 	request("PUT", "categories/1", `{"name":"知识库","description":"","cover":"/covers/vue.svg"}`, cookie, 422)
 	const cover = "https://example.com/vue.svg"
@@ -307,6 +315,7 @@ func TestWiki(t *testing.T) {
 		handler = newHandler(tx, admin)
 		checkAssetScopes(t, store, cookie, request)
 		checkImportAssets(t, cookie, request, checkHTML)
+		checkCleanup(t, tx, cookie, request)
 	}()
 	request("DELETE", "categories/1", "", cookie, 409)
 	request("POST", "auth/logout", "", cookie, 204)

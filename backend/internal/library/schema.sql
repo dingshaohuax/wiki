@@ -72,3 +72,13 @@ BEGIN
     END IF;
 END;
 $$;
+
+-- 只有一份清理计划。next_run 为空表示关闭，启用时绑定当前存储空间。
+CREATE TABLE IF NOT EXISTS wiki_asset_cleanup (
+    singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+    run_time text NOT NULL DEFAULT '03:00' CHECK (run_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+    bucket text NOT NULL DEFAULT '',
+    next_run timestamptz,
+    last_run jsonb
+);
+INSERT INTO wiki_asset_cleanup DEFAULT VALUES ON CONFLICT DO NOTHING;

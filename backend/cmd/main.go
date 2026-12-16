@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"log"
 	"net/http"
 	"os"
@@ -39,6 +40,9 @@ func run() error {
 		}
 	}
 
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go library.ScheduleAssetCleanup(ctx, db)
 	server := &http.Server{
 		Addr:              cmp.Or(os.Getenv("HTTP_HOST"), "localhost") + ":" + cmp.Or(os.Getenv("HTTP_PORT"), "18081"),
 		Handler:           newHandler(db, admin),

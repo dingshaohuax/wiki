@@ -82,6 +82,7 @@ export default function Library({ session, search, page, dark }: {
       <NavLink className="tab" to={page === 'recent' ? from : '/recent'}>最近发布</NavLink>
       <NavLink className="tab" to={booksLink()}>全部手册</NavLink>
       {(artalkServer || page === 'guestbook') && <NavLink className="tab" to="/guestbook">留言板</NavLink>}
+      {admin && <NavLink className="tab" to="/admin/cleanup" state={{ from }}>资源清理</NavLink>}
     </nav>}
     {admin && page === 'books' && !categoryId && <div className="manage">
       <button className="btn" onClick={() => setEdit({ kind: 'category' })}><LuFolderPlus />新建分类</button>

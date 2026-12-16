@@ -38,6 +38,19 @@ COMMIT;
 ALTER TABLE public.wiki_documents ADD COLUMN IF NOT EXISTS html text;
 ```
 
+## 已有站点升级资源清理
+
+生产容器使用 `WIKI_AUTO_MIGRATE=false`，GitHub Actions 仅更新二进制文件。发布前，备份数据库，用表所有者执行新版 [schema.sql](../backend/internal/library/schema.sql)，再为现有运行账号增加以下权限。以下示例在有仓库文件的 PostgreSQL 宿主机上从仓库根目录执行，使用上文的容器和账号名。
+
+```sh
+docker exec -i postgres psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d wiki -f - < backend/internal/library/schema.sql
+docker exec -i postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d wiki <<'SQL'
+GRANT SELECT, UPDATE ON public.wiki_asset_cleanup TO wiki_web;
+SQL
+```
+
+新安装默认关闭定时清理，重复执行建表脚本会保留已有计划。若试用过按天保留文件的版本，请在升级前复核计划。新版清理会处理所有未引用的文件，包括刚上传的文件。所有 Wiki 实例应使用同一数据库和存储空间。清理前请确认 `wiki/assets/` 目录由当前站点独占，并为多吉云 API 密钥授予[删除文件](https://docs.dogecloud.com/oss/api-file-delete)权限。切换存储空间前先关闭计划，核对新空间后再启用。到期时若检测到空间名变化，服务会停用原计划。切换数据库、还原备份或复制生产库到测试环境前，也应关闭计划并隔离存储，避免旧数据库误删线上资源。
+
 ## 首次部署
 
 1. 备份 Wiki 数据库。空库或需升级时，先用表所有者执行 [schema.sql](../backend/internal/library/schema.sql)。生产容器设置了 `WIKI_AUTO_MIGRATE=false`，运行账号只读写业务数据。

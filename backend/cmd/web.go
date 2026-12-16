@@ -33,5 +33,6 @@ func registerWeb(mux *http.ServeMux, db *gorm.DB) {
 	mux.HandleFunc("GET /book/{path}/{id}", document)
 	mux.HandleFunc("GET /article/{id}", document)
 	mux.HandleFunc("GET /guestbook", index)
+	mux.HandleFunc("GET /admin/cleanup", index)
 	mux.Handle("GET /", http.FileServerFS(files))
 }

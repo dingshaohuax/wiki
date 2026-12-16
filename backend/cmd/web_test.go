@@ -16,7 +16,7 @@ func TestWebRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"/", "/recent?q=go", "/books", "/category/1", "/book/vue", "/guestbook"} {
+	for _, path := range []string{"/", "/recent?q=go", "/books", "/category/1", "/book/vue", "/guestbook", "/admin/cleanup"} {
 		response := httptest.NewRecorder()
 		mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
 		if response.Code != http.StatusOK || !bytes.Equal(response.Body.Bytes(), index) {
