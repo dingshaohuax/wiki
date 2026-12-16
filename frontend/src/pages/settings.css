@@ -1,0 +1,81 @@
+.settings {
+  max-width: 1100px; padding-block: 30px 64px; font-size: 14px; line-height: 1.5;
+  --settings-space: clamp(24px, 4vw, 56px);
+  --settings-tint: color-mix(in srgb, var(--ink) 5%, var(--playground-surface));
+}
+.settings :is(header, h2, [role=status], .settings-image, .preview-tabs, .preview-tabs div) {
+  display: flex; align-items: center; gap: 9px;
+}
+.settings header {
+  position: sticky; z-index: 1; top: 0; padding-block: 16px 20px; background: var(--playground-surface);
+  border-bottom: 1px solid var(--line); flex-wrap: wrap;
+}
+.settings h1 { margin-right: auto; font-size: 28px; line-height: 1.4; font-weight: 650 }
+.settings h2 { font-size: 18px; font-weight: 630 }
+.settings h2 svg { font-size: 20px; color: var(--accent) }
+.settings [role=status] { color: var(--playground-save-success); margin-right: 6px; gap: 5px }
+.settings [role=alert] { flex-basis: 100%; color: var(--playground-danger-text); overflow-wrap: anywhere }
+.settings-layout {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--settings-space); align-items: start; margin-top: 26px;
+}
+.settings fieldset { margin: 0; padding: 0; border: none; min-width: 0 }
+.settings fieldset section + section { border-top: 1px solid var(--line); margin-top: 24px; padding-top: 24px }
+.settings-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px }
+.settings-field { display: grid; min-width: 0; margin-top: 16px; gap: 7px; font-weight: 550 }
+.settings small { display: block; font-size: 13px; font-weight: 400; color: var(--muted) }
+.settings-field + small { margin-top: 6px }
+.settings fieldset > small { margin-top: 16px }
+.settings-field :is(input:not([type=file]), textarea) {
+  min-width: 0; width: 100%; font-weight: 400; border: 1px solid var(--playground-control-border);
+  padding: 9px 12px; background: var(--playground-surface); border-radius: 8px;
+}
+.settings-field :is(input, textarea):focus {
+  outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.settings-field textarea { resize: vertical; min-height: 62px }
+.settings-image > div { position: relative; flex: 1; min-width: 0 }
+.settings-image .icon-btn { position: absolute; inset: 50% 5px auto auto; transform: translateY(-50%) }
+.settings-image input:not([type=file]) { padding-right: 38px; text-overflow: ellipsis }
+.settings-image .btn { align-self: stretch }
+.settings aside { position: sticky; top: 100px }
+.settings-preview {
+  margin-top: 20px; border-radius: 13px; border: 1px solid var(--line);
+  overflow: hidden; box-shadow: 0 5px 24px #10273d0a;
+}
+.preview-tabs { background: var(--settings-tint); padding: 9px 20px 0; font-size: 12px; color: var(--playground-nav-text) }
+.preview-tabs i { margin: 0 23px 8px 10px; width: 7px; height: 7px; border-radius: 50%; background: var(--line); box-shadow: -11px 0 var(--line), 11px 0 var(--line) }
+.preview-tabs div { min-width: 0; border-radius: 8px 8px 0 0; padding: 7px 16px; background: var(--playground-surface) }
+.preview-tabs img { width: 15px; height: 15px; object-fit: contain }
+.preview-tabs span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.preview-header { padding: 13px 20px; border-bottom: 1px solid var(--line) }
+.preview-header .brand { font-size: 16px; gap: 7px }
+.preview-header .brand img { width: 24px }
+.settings-preview .hero { margin: 18px; min-height: 130px; padding: 22px; border-radius: 9px; background-position: 68% center }
+.settings-preview .hero:not(.custom)::before {
+  content: ''; position: absolute; inset: 0; background: linear-gradient(to right, #ecf6f1df, #ecf6f1aa 42%, transparent 75%);
+}
+.settings-preview .hero-text { width: 67% }
+.settings-preview .hero strong { display: block; font-size: 23px }
+.settings-preview .hero p { margin-top: 6px; font-size: 12px; max-width: none }
+@media (max-width: 860px) {
+  .settings { max-width: 580px; padding-block: 18px 42px }
+  .settings h1 { font-size: 23px }
+  .settings header { padding-block: 12px }
+  .settings h2 { font-size: 16px }
+  .settings-layout { grid-template-columns: minmax(0, 1fr); margin-top: 18px }
+  .settings aside { position: static; grid-row: 1 }
+  .settings-preview { margin-top: 12px }
+  .settings-preview .hero { margin: 12px; min-height: 105px; padding: 16px }
+  .settings-preview .hero-text, .settings-preview .hero.custom .hero-text { width: 78% }
+  .settings-preview .hero strong { font-size: 20px }
+  .settings .btn { padding-inline: 10px }
+  .settings-field :is(input, textarea) { font-size: 16px }
+}
+@media (max-width: 480px) {
+  .settings-pair { display: block }
+  .settings header { gap: 6px }
+  .settings header .btn { padding-inline: 8px; font-size: 13px }
+  .settings header .btn svg { display: none }
+  .settings-image input::placeholder { font-size: 13px }
+}

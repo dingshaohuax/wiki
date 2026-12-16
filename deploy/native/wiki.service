@@ -1,0 +1,21 @@
+[Unit]
+Description=Zhiyu Wiki
+Wants=network-online.target
+After=network-online.target postgresql.service redis-server.service
+
+[Service]
+User=zhiyu-wiki
+Group=zhiyu-wiki
+WorkingDirectory=/opt/zhiyu
+EnvironmentFile=/etc/zhiyu/wiki.env
+ExecStart=/opt/zhiyu/wiki
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

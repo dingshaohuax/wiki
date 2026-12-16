@@ -9,20 +9,20 @@ export function DocumentSkeleton() {
   </div>
 }
 
-export default function ReaderSkeleton() {
-  return <main className="reader-shell" aria-busy="true">
+export default function ReaderSkeleton({ standalone = false }: { standalone?: boolean }) {
+  return <main className={standalone ? 'reader-shell reader-standalone' : 'reader-shell'} aria-busy="true">
     <div className="reader-mobile" aria-hidden="true">
-      <button disabled><LuMenu />菜单</button>
+      {!standalone && <button disabled><LuMenu />菜单</button>}
       <button disabled>目录<OutlineProgress /><LuChevronDown /></button>
     </div>
-    <aside className="reader-chapters" aria-hidden="true">
+    {!standalone && <aside className="reader-chapters" aria-hidden="true">
       <div className="reader-navigation-skeleton">
         <span style={{ width: '68%' }} />
         <span style={{ marginInlineStart: '.75rem', width: '49%' }} />
         <span style={{ marginInlineStart: '.75rem', width: '57%' }} />
         <span style={{ width: '61%' }} />
       </div>
-    </aside>
+    </aside>}
     <div className="reader-paper" data-md-editor-layout="readonly">
       <DocumentSkeleton />
     </div>

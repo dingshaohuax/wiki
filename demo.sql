@@ -1,24 +1,24 @@
 BEGIN;
 
-LOCK TABLE wiki_categories, wiki_books, wiki_documents IN SHARE ROW EXCLUSIVE MODE;
+LOCK TABLE wiki.categories, wiki.books, wiki.documents IN SHARE ROW EXCLUSIVE MODE;
 DO $guard$
 BEGIN
-    IF EXISTS (SELECT 1 FROM wiki_categories)
-        OR EXISTS (SELECT 1 FROM wiki_books)
-        OR EXISTS (SELECT 1 FROM wiki_documents) THEN
+    IF EXISTS (SELECT 1 FROM wiki.categories)
+        OR EXISTS (SELECT 1 FROM wiki.books)
+        OR EXISTS (SELECT 1 FROM wiki.documents) THEN
         RAISE EXCEPTION '知识库已有内容，已取消导入示例';
     END IF;
 END;
 $guard$;
 
-INSERT INTO wiki_categories (name, description, cover) VALUES
+INSERT INTO wiki.categories (name, description, cover) VALUES
     ('前端开发', '浏览器里的交互、组件与界面细节', 'https://file-hub.dingshaohua.com/wiki/covers/vue.svg'),
     ('后端开发', '服务端编程、数据建模与查询', 'https://file-hub.dingshaohua.com/wiki/covers/go.svg'),
     ('运维部署', '从本地构建到服务上线', 'https://file-hub.dingshaohua.com/wiki/covers/docker.svg'),
     ('生活随笔', '留心日常，记录值得再试一次的小事', 'https://file-hub.dingshaohua.com/wiki/covers/coffee.svg'),
     ('旅行游记', '山间小径与城市散步的路线笔记', 'https://file-hub.dingshaohua.com/wiki/covers/alps.svg');
 
-INSERT INTO wiki_books (category_id, title, description, cover, path, visible, position)
+INSERT INTO wiki.books (category_id, title, description, cover, path, visible, position)
 SELECT c.id, b.title, b.description, 'https://file-hub.dingshaohua.com/wiki/covers/' || b.slug || '.svg', b.slug, true, b.pos
 FROM (VALUES
     ('前端开发', 10, 'vue', 'Vue 3 实战指南', '从一张交互书单开始，掌握响应式数据、计算属性与组件通信'),
@@ -30,10 +30,10 @@ FROM (VALUES
     ('旅行游记', 70, 'alps', '山野徒步日记', '把山路上的光线、声音和地形整理成一本自然观察手记'),
     ('旅行游记', 80, 'kyoto', '京都漫游指南', '沿着鸭川和街巷慢慢走，寻找适合停留与拍照的角落')
 ) AS b(category, pos, slug, title, description)
-JOIN wiki_categories c ON c.name = b.category
+JOIN wiki.categories c ON c.name = b.category
 ORDER BY b.pos;
 
-INSERT INTO wiki_documents (book_id, position, title, content)
+INSERT INTO wiki.documents (book_id, position, title, content)
 SELECT b.id, d.pos, d.title, d.content
 FROM (VALUES
 ('vue', 10, '从一张可搜索的书单开始', $md$打开书单，输入「山」，只留下《山茶文具店》。清空搜索框，三本书都应该回来。这个小交互很适合用来理解 Vue 3 的响应式系统。
@@ -277,8 +277,8 @@ func firstLine(path string) (string, error) {
 
 ```sql
 SELECT b.title, count(d.id) AS document_count
-FROM wiki_books AS b
-LEFT JOIN wiki_documents AS d ON d.book_id = b.id
+FROM wiki.books AS b
+LEFT JOIN wiki.documents AS d ON d.book_id = b.id
 WHERE b.visible
 GROUP BY b.id
 ORDER BY b.position, b.id;
@@ -301,8 +301,8 @@ ORDER BY b.position, b.id;
 ```sql
 EXPLAIN (ANALYZE, BUFFERS)
 SELECT id, title
-FROM wiki_documents
-WHERE book_id = (SELECT id FROM wiki_books WHERE path = 'vue')
+FROM wiki.documents
+WHERE book_id = (SELECT id FROM wiki.books WHERE path = 'vue')
 ORDER BY position, id
 LIMIT 20;
 ```
@@ -456,7 +456,7 @@ docker port wiki-demo
 
 拍照前看看现场的提示，遇到禁拍标志就改用文字或速写记录。$md$)
 ) AS d(slug, pos, title, content)
-JOIN wiki_books b ON b.path = d.slug
+JOIN wiki.books b ON b.path = d.slug
 ORDER BY b.position, d.pos;
 
 COMMIT;

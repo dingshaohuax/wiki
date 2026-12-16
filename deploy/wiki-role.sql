@@ -1,9 +1,14 @@
--- 仅在生产环境首次创建受限运行账号时执行。按需单独执行 schema.sql 升级。
+-- 在 schema.sql 之后执行。只在首次创建运行账号时读取密码。
 \set ON_ERROR_STOP on
-\getenv password WIKI_DB_PASSWORD
 BEGIN;
-CREATE ROLE wiki_web LOGIN PASSWORD :'password';
-GRANT USAGE ON SCHEMA public TO wiki_web;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.wiki_books, public.wiki_documents, public.wiki_categories TO wiki_web;
-GRANT USAGE ON SEQUENCE public.wiki_books_id_seq, public.wiki_documents_id_seq, public.wiki_categories_id_seq TO wiki_web;
+SELECT NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'wiki_web') AS create_role \gset
+\if :create_role
+    \getenv password WIKI_DB_PASSWORD
+    CREATE ROLE wiki_web LOGIN PASSWORD :'password';
+\endif
+ALTER ROLE wiki_web IN DATABASE :"DBNAME" SET search_path = wiki;
+GRANT USAGE ON SCHEMA wiki TO wiki_web;
+GRANT SELECT, INSERT, UPDATE, DELETE ON wiki.books, wiki.documents, wiki.categories TO wiki_web;
+GRANT SELECT, UPDATE ON wiki.site_settings, wiki.users TO wiki_web;
+GRANT USAGE ON SEQUENCE wiki.books_id_seq, wiki.documents_id_seq, wiki.categories_id_seq TO wiki_web;
 COMMIT;

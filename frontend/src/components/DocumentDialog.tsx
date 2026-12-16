@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import type { DocumentNode } from '../api/wiki'
 import { normalizeSlug } from '../pages/documentTree'
 
-export type DocumentAction = { type: 'delete' | 'slug' | 'visibility'; node: DocumentNode }
+export type DocumentAction = { type: 'delete' | 'slug'; node: DocumentNode }
 
 export default function DocumentDialog({ action, base, busy, error, onConfirm, onCancel }: {
   action: DocumentAction; base: string; busy: boolean; error: string
@@ -12,8 +12,7 @@ export default function DocumentDialog({ action, base, busy, error, onConfirm, o
   const { node, type } = action
   const deleting = type === 'delete'
   const nested = node.children.length > 0
-  const confirmLabel = deleting ? (nested ? '一起删除' : '确认删除')
-    : type === 'visibility' ? (node.visible ? '确认隐藏' : '确认恢复') : '保存'
+  const confirmLabel = deleting ? (nested ? '一起删除' : '确认删除') : '保存'
   const input = useRef<HTMLInputElement>(null)
   const cancel = useRef<HTMLButtonElement>(null)
   const [value, setValue] = useState(node.slug ?? '')
@@ -31,11 +30,6 @@ export default function DocumentDialog({ action, base, busy, error, onConfirm, o
     {deleting ? <div id="chapter-hint">
       <p>{nested ? '当前文档下存在子文档，是否一起删除？' : `确定删除「${node.title}」吗？`}</p>
       <p className="chapter-hint">{nested ? `删除后，「${node.title}」及其全部子文档无法恢复。` : '删除后无法恢复。'}</p>
-    </div> : type === 'visibility' ? <div id="chapter-hint">
-      <p>{node.visible
-        ? `隐藏后，读者即使有链接也无法查看本文${nested ? '及所有下级文档' : ''}。`
-        : '取消隐藏后，只有手册已公开且所有上级文档均可见时，读者才能查看本文。'}</p>
-      {nested && <p className="chapter-hint">下级文档会保留各自的可见性设置。</p>}
     </div> : <>
       <input ref={input} type="text" value={value} placeholder="例如 getting-started"
         autoComplete="off" autoCapitalize="none" spellCheck={false} disabled={busy}

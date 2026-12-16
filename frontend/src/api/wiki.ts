@@ -1,25 +1,36 @@
-export type Session = { admin: boolean; loginEnabled: boolean; artalkServer?: string; commentAdmin?: boolean }
+export type Session = {
+  admin: boolean; username?: string; loginEnabled: boolean; passwordEnabled: boolean; passwordNeedsCode?: boolean
+  artalkServer?: string; commentAdmin?: boolean
+}
+export type SiteSettings = {
+  name: string; brand: string; title: string; subtitle: string; icon: string; banner: string
+}
 export type Category = { id: number; name: string; description: string; cover: string }
-export type Book = {
+export type Permission = 'public' | 'hidden' | 'password'
+export type Access = { visible: boolean; passwordProtected: boolean }
+export function permissionOf(item: Access): Permission {
+  return !item.visible ? 'hidden' : item.passwordProtected ? 'password' : 'public'
+}
+export type Book = Access & {
   id: number; categoryId: number; title: string; description: string; cover: string
-  path: string; visible: boolean; position: number
+  path: string; position: number
 }
 export type Library = { categories: Category[]; books: (Book & { documentCount: number })[] }
 export type RecentDocument = {
   id: number; title: string; slug: string | null; bookTitle: string; bookPath: string; excerpt: string; image?: string
   createdAt: string | null; updatedAt: string; version: number
 }
-export type DocumentSummary = {
+export type DocumentSummary = Access & {
   id: number; bookId: number; title: string; position: number; updatedAt: string; version: number
-  parentId: number | null; slug: string | null; visible: boolean
+  parentId: number | null; slug: string | null; locked?: boolean
 }
 export type DocumentNode = DocumentSummary & { children: DocumentNode[] }
 export type DocumentPlacement = 'before' | 'after' | 'inside'
 export type Article = DocumentSummary & { content: string }
 
-export async function request<T>(url: string, method = 'GET', body?: unknown): Promise<T> {
+export async function request<T>(url: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
   const res = await fetch(url, {
-    method,
+    method, signal,
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
@@ -28,25 +39,4 @@ export async function request<T>(url: string, method = 'GET', body?: unknown): P
     throw Object.assign(new Error(error?.detail || '请求失败，请稍后重试'), { status: res.status })
   }
   return res.status === 204 ? undefined as T : res.json()
-}
-
-export async function uploadFile(id: number, file: File, signal: AbortSignal) {
-  if (!file.size) throw new Error('请选择非空文件。')
-  if (file.size > 50 * 1024 * 1024) throw new Error('文件大小不能超过 50 MiB。')
-  const extension = file.name.match(/\.[a-z0-9]{1,10}$/i)?.[0].toLowerCase() ?? ''
-  const params = new URLSearchParams({ folder: `documents/${id}`, filename: file.name, extension })
-  const res = await fetch(`https://editor.dingshaohua.com/api/documents/assets?${params}`, {
-    method: 'POST',
-    credentials: 'omit',
-    headers: {
-      // md-editor Playground 的公开上传标识。
-      Authorization: 'Bearer md-editor-playground-save',
-      'Content-Type': file.type || 'application/octet-stream',
-    },
-    body: file,
-    signal,
-  })
-  const data = await res.json().catch(() => null)
-  if (!res.ok || !data?.url) throw new Error(data?.error || '附件上传失败，请稍后重试。')
-  return data.url
 }

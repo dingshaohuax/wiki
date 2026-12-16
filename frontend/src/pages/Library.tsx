@@ -2,17 +2,20 @@ import { useEffect, useState } from 'react'
 import useInfiniteScroll from 'react-infinite-scroll-hook'
 import { Link, NavLink, useLocation, useNavigate, useParams } from 'react-router'
 import {
-  LuArrowLeft, LuBookOpen, LuBookPlus, LuClock3, LuFileText, LuFolderPlus, LuFolders,
+  LuArrowLeft, LuBookOpen, LuBookPlus, LuClock3, LuEyeOff, LuFileText, LuFolderPlus, LuFolders,
   LuLockKeyhole, LuPencil, LuSearchX,
 } from 'react-icons/lu'
-import { request, type Library as Catalog, type RecentDocument, type Session } from '../api/wiki'
+import { permissionOf, request, type Library as Catalog, type RecentDocument, type Session } from '../api/wiki'
 import CatalogDialog, { type Edit } from '../components/CatalogDialog'
 import Comments from '../components/Comments'
+import { useSite } from '../components/Site'
+import SiteBanner from '../components/SiteBanner'
 
 export default function Library({ session, search, page, dark }: {
   session: Session; search: string; page: 'recent' | 'books' | 'guestbook'; dark: boolean
 }) {
   const { admin, artalkServer } = session
+  const { site } = useSite()
   const { categoryId } = useParams()
   const location = useLocation()
   const navigate = useNavigate()
@@ -44,11 +47,13 @@ export default function Library({ session, search, page, dark }: {
 
   function renderBook(b: Catalog['books'][number]) {
     const Title = active ? 'h2' : 'h3'
+    const permission = permissionOf(b)
     return <article className="book" key={b.id}>
       <Link to={`/book/${b.path}`} state={{ from }} className="open-book">
         <div className="cover">
           {b.cover && <img alt="" src={b.cover} onError={e => { e.currentTarget.hidden = true }} key={b.cover} />}
-          {!b.visible && <span className="private"><LuLockKeyhole />私密</span>}
+          {permission === 'hidden' && <span className="book-access"><LuEyeOff aria-hidden />隐藏</span>}
+          {permission === 'password' && <span className="book-access"><LuLockKeyhole aria-hidden />密码访问</span>}
         </div>
         <div className="book-info">
           <Title className="book-title">{b.title}</Title>
@@ -61,18 +66,14 @@ export default function Library({ session, search, page, dark }: {
   }
 
   return <main className="wrap library">
-    <section className={`hero${active?.cover ? ' custom' : ''}`}>
-      {active?.cover && <img alt="" className="hero-image" src={active.cover} />}
-      <div className="hero-text">
-        <h1>{active?.name ?? '丁的知识库'}</h1>
-        <p>{active ? active.description : '记录技术与生活，整理一路上的思考。'}</p>
-        <div className="stats">
-          {!active && <span><LuFolders />{categories.length} 个分类</span>}
-          <span><LuBookOpen />{collection.length} 本手册</span>
-          <span><LuFileText />{total} 篇文档</span>
-        </div>
+    <SiteBanner title={active?.name ?? site?.title ?? '知识库'} subtitle={active?.description ?? site?.subtitle ?? ''}
+      image={active?.cover ?? site?.banner} category={!!active}>
+      <div className="stats">
+        {!active && <span><LuFolders />{categories.length} 个分类</span>}
+        <span><LuBookOpen />{collection.length} 本手册</span>
+        <span><LuFileText />{total} 篇文档</span>
       </div>
-    </section>
+    </SiteBanner>
     {categoryId ? <nav aria-label="分类导航" className="manage">
       <Link className="back-link" to={booksLink()}><LuArrowLeft />返回全部手册</Link>
       {admin && active && <button className="btn" onClick={() => setEdit({ kind: 'category', item: active })}><LuPencil />编辑分类</button>}
@@ -80,6 +81,7 @@ export default function Library({ session, search, page, dark }: {
       <NavLink className="tab" to={page === 'recent' ? from : '/recent'}>最近发布</NavLink>
       <NavLink className="tab" to={booksLink()}>全部手册</NavLink>
       {(artalkServer || page === 'guestbook') && <NavLink className="tab" to="/guestbook">留言板</NavLink>}
+      {admin && <NavLink className="tab" to="/admin/cleanup" state={{ from }}>资源清理</NavLink>}
     </nav>}
     {admin && page === 'books' && !categoryId && <div className="manage">
       <button className="btn" onClick={() => setEdit({ kind: 'category' })}><LuFolderPlus />新建分类</button>
@@ -110,7 +112,7 @@ export default function Library({ session, search, page, dark }: {
     </section>}
     {page === 'books' && !matches.length && <div className="empty">
       {q ? <LuSearchX /> : <LuBookOpen />}
-      <h2>{q ? '没有找到匹配的手册' : admin ? '还没有手册' : '暂无公开手册'}</h2>
+      <h2>{q ? '没有找到匹配的手册' : admin ? '还没有手册' : '暂无可见手册'}</h2>
       {q ? <p>换个关键词，或在全部手册中搜索。</p> : admin && <p>
         {categoryId ? '请到「全部手册」新建手册。' : categories.length ? '点击「新建手册」开始整理文档。' : '从新建一个分类开始。'}
       </p>}

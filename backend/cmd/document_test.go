@@ -29,24 +29,20 @@ func TestDocumentSEO(t *testing.T) {
 	defer closeDB()
 	tx := db.Begin()
 	defer tx.Rollback()
-	schema := "wiki_test_" + rand.Text()
-	if err := tx.Exec("CREATE SCHEMA " + schema + "; SET LOCAL search_path TO " + schema).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := library.Init(tx); err != nil {
+	if err := library.Init(tx, "wiki_test_"+rand.Text()); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Exec(`
-		INSERT INTO wiki_categories(name) VALUES ('开发');
-		INSERT INTO wiki_books(category_id, title, path, visible) VALUES
+		INSERT INTO categories(name) VALUES ('开发');
+		INSERT INTO books(category_id, title, path, visible) VALUES
 			(1, '手册', 'vue', true), (1, '内部手册', 'private', false), (1, '其他', 'other', true);
-		INSERT INTO wiki_documents(book_id, parent_id, slug, title, content, visible) VALUES
+		INSERT INTO documents(book_id, parent_id, slug, title, content, visible) VALUES
 			(1, NULL, '入门', 'Vue & Go', E'**公开正文**\n\n<script>alert(1)</script>\n\n[链接](javascript:alert(1))', true),
 			(1, NULL, 'hidden', '内部章节', '内部正文', false),
 			(1, 2, NULL, '内部子章节', '内部正文', true),
 			(2, NULL, NULL, '内部草稿', '内部正文', true),
 			(1, NULL, NULL, '新文档', E'![](/logo.svg)\n\n图片后的第一段', true);
-		UPDATE wiki_documents SET html = '<p id="cached"><strong>公开正文</strong></p>' WHERE id = 1`).Error; err != nil {
+		UPDATE documents SET html = '<p id="cached"><strong>公开正文</strong></p>' WHERE id = 1`).Error; err != nil {
 		t.Fatal(err)
 	}
 
@@ -55,7 +51,7 @@ func TestDocumentSEO(t *testing.T) {
 		if r.URL.Path != "/index.html" || r.Header.Get("Cookie") != "" {
 			t.Errorf("不正确的模板请求 %s", r.URL)
 		}
-		w.Write([]byte(`<html><head><title>Wiki</title><script type="module" src="/@vite/client"></script></head>
+		w.Write([]byte(`<html><head><link rel="icon" href="/logo.svg" /><title>Wiki</title><script type="module" src="/@vite/client"></script></head>
 			<body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>`))
 	}))
 	defer vite.Close()
@@ -79,7 +75,8 @@ func TestDocumentSEO(t *testing.T) {
 			t.Fatalf("GET %s 返回 %d，页面标题异常：%s", path, res.Code, body)
 		}
 		for _, want := range []string{
-			"<title>Vue &amp; Go · 手册 · 知屿 Wiki</title>", `name="description" content="公开正文"`,
+			"<title>Vue &amp; Go · 手册 · 丁的知识库</title>", `name="description" content="公开正文"`,
+			`<link rel="icon" href="/logo.svg">`, `id="site-settings"`,
 			`rel="canonical" href="https://wiki.example.com/book/vue/` + slug + `"`,
 			`<html data-initial-article`, `id="root"`, `type="module"`, "<article", `<h1 class="reader-title">Vue &amp; Go</h1>`,
 			`<div class="initial-body"><p id="cached"><strong>公开正文</strong></p>`,
@@ -99,6 +96,21 @@ func TestDocumentSEO(t *testing.T) {
 			t.Errorf("GET %s 首屏数据未能还原原始文档：%s", path, data)
 		}
 	}
+	// 独立阅读直达页保留分享预览和静态正文，不暴露手册或相邻章节。
+	article := get("/article/1?from=chat")
+	html := article.Body.String()
+	if article.Code != http.StatusOK || article.Header().Get("Cache-Control") != "no-store" ||
+		article.Header().Get("X-Robots-Tag") != "noindex" ||
+		!strings.Contains(html, "<title>Vue &amp; Go · 丁的知识库</title>") ||
+		!strings.Contains(html, `rel="canonical" href="https://wiki.example.com/article/1"`) ||
+		!strings.Contains(html, "<strong>公开正文</strong>") {
+		t.Errorf("独立阅读页缺少当前文档信息：%d %s", article.Code, html)
+	}
+	for _, unexpected := range []string{"手册", "/book/vue", "新文档", "内部章节", "initial-document"} {
+		if strings.Contains(html, unexpected) {
+			t.Errorf("独立阅读首屏不应包含 %q", unexpected)
+		}
+	}
 	numbered := get("/book/vue/5?from=recent").Body.String()
 	if !strings.Contains(numbered, `rel="canonical" href="https://wiki.example.com/book/vue/5"`) ||
 		!strings.Contains(numbered, `name="description" content="图片后的第一段"`) {
@@ -106,6 +118,28 @@ func TestDocumentSEO(t *testing.T) {
 	}
 	if !strings.Contains(numbered, "<pre>![](/logo.svg)\n\n图片后的第一段</pre>") {
 		t.Errorf("旧文档缺少 HTML 时应输出原始 Markdown：%s", numbered)
+	}
+	// 确认修改配置无需重启。标题、链接及脚本数据各自按所在的 HTML 上下文转义。
+	site := library.SiteSettings{
+		Name: "丁 & 丙", Brand: "Wiki", Title: "编程", Subtitle: "</script><script>alert(1)</script>",
+		Icon: "https://example.org/icon.png?a=1&b=2", Banner: "https://example.org/banner.jpg",
+	}
+	if err := tx.Where("singleton").Updates(&site).Error; err != nil {
+		t.Fatal(err)
+	}
+	for path, title := range map[string]string{
+		"/book/vue/1": "Vue &amp; Go · 手册", "/article/1": "Vue &amp; Go", "/book/vue/hidden": "手册",
+	} {
+		body := get(path).Body.String()
+		head, _, _ := strings.Cut(body, "</head>")
+		_, script, _ := strings.Cut(head, `<script id="site-settings" type="application/json">`)
+		data, _, _ := strings.Cut(script, "</script>")
+		var got library.SiteSettings
+		if !strings.Contains(head, "<title>"+title+" · 丁 &amp; 丙</title>") ||
+			strings.Count(head, `rel="icon"`) != 1 || !strings.Contains(head, `href="https://example.org/icon.png?a=1&amp;b=2"`) ||
+			strings.Contains(body, site.Subtitle) || json.Unmarshal([]byte(data), &got) != nil || got != site {
+			t.Errorf("GET %s 站点设置渲染错误：%s", path, head)
+		}
 	}
 	// 未取得前端模板时，直接显示静态正文，不进入阅读器的启动流程。
 	static := httptest.NewRecorder()
@@ -118,17 +152,23 @@ func TestDocumentSEO(t *testing.T) {
 		t.Errorf("独立阅读页异常：%s", body)
 	}
 	var untouched bool
-	if err := tx.Raw("SELECT html IS NULL AND version = 1 FROM wiki_documents WHERE id = 5").Scan(&untouched).Error; err != nil || !untouched {
+	if err := tx.Raw("SELECT html IS NULL AND version = 1 FROM documents WHERE id = 5").Scan(&untouched).Error; err != nil || !untouched {
 		t.Fatalf("访问文档不应回写数据库：%v", err)
 	}
-	if err := tx.Exec("UPDATE wiki_documents SET html = '' WHERE id = 1").Error; err != nil {
+	if err := tx.Exec("UPDATE documents SET html = '' WHERE id = 1").Error; err != nil {
 		t.Fatal(err)
 	}
 	fallback := get("/book/vue/1").Body.String()
 	if !strings.Contains(fallback, "<pre>**公开正文**\n\n&lt;script&gt;alert(1)&lt;/script&gt;") || strings.Contains(fallback, "<script>alert") {
 		t.Errorf("HTML 为空字符串时应安全转义 Markdown：%s", fallback)
 	}
-	for _, path := range []string{"/book/vue/hidden", "/book/vue/3", "/book/private/4", "/book/other/1", "/book/vue/missing", "/book/vue/01"} {
+	if err := tx.Exec("UPDATE documents SET visible = false, view_pwd = 'locked' WHERE id = 5").Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{
+		"/book/vue/hidden", "/book/vue/3", "/book/private/4", "/book/other/1", "/book/vue/missing", "/book/vue/01",
+		"/article/5", "/article/2", "/article/3", "/article/4", "/article/01", "/article/missing", "/article/999",
+	} {
 		res := get(path)
 		body := res.Body.String()
 		if res.Code != http.StatusNotFound || !strings.Contains(res.Header().Get("X-Robots-Tag"), "noindex") ||

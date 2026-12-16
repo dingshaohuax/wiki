@@ -74,12 +74,12 @@ func TestCommentAdmin(t *testing.T) {
 	t.Setenv("USER_EMAIL", "admin@example.com")
 	t.Setenv("AUTH_LOG_CODE", "true")
 	t.Setenv("REDIS_ADDR", "")
-	admin, err := auth.New()
+	admin, err := auth.New(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer admin.Close()
-	handler := newHandler(nil, admin)
+	handler, _ := newHandler(nil, admin)
 	var cookie *http.Cookie
 	request := func(method, path, body string, status int) *httptest.ResponseRecorder {
 		t.Helper()

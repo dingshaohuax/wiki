@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"log"
 	"net/http"
 	"os"
@@ -22,33 +23,37 @@ func main() {
 }
 
 func run() error {
-	admin, err := auth.New()
-	if err != nil {
-		return err
-	}
-	defer admin.Close()
 	db, closeDB, err := database.OpenPostgres()
 	if err != nil {
 		return err
 	}
 	defer closeDB()
+	admin, err := auth.New(db)
+	if err != nil {
+		return err
+	}
+	defer admin.Close()
 	// 线上用单独账号迁移表，Web 进程只需读写业务数据。
 	if os.Getenv("WIKI_AUTO_MIGRATE") != "false" {
-		if err := library.Init(db); err != nil {
+		if err := library.Init(db, database.Schema); err != nil {
 			return err
 		}
 	}
 
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	handler, cleanup := newHandler(db, admin)
+	go cleanup.Schedule(ctx)
 	server := &http.Server{
 		Addr:              cmp.Or(os.Getenv("HTTP_HOST"), "localhost") + ":" + cmp.Or(os.Getenv("HTTP_PORT"), "18081"),
-		Handler:           newHandler(db, admin),
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	log.Printf("知屿 Wiki  http://%s", server.Addr)
 	return server.ListenAndServe()
 }
 
-func newHandler(db *gorm.DB, admin *auth.Auth) http.Handler {
+func newHandler(db *gorm.DB, admin *auth.Auth) (http.Handler, *library.AssetCleanup) {
 	mux := http.NewServeMux()
 	config := huma.DefaultConfig("知屿 Wiki", "1.0.0")
 	config.DocsPath = "/api/docs"
@@ -56,7 +61,7 @@ func newHandler(db *gorm.DB, admin *auth.Auth) http.Handler {
 	config.CreateHooks = nil
 	api := humago.New(mux, config)
 	admin.Register(api)
-	library.Register(api, db, admin.Comments)
+	cleanup := library.Register(api, db, admin.Comments)
 	registerWeb(mux, db)
-	return http.NewCrossOriginProtection().Handler(admin.Middleware(mux))
+	return http.NewCrossOriginProtection().Handler(admin.Middleware(mux)), cleanup
 }

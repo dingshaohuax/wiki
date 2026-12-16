@@ -35,12 +35,30 @@ button, a { -webkit-tap-highlight-color: transparent }
 }
 .topbar { height: calc(var(--reader-header) - 1px); gap: 20px }
 .wrap.topbar { --reader-header: 68px; --reader-top: var(--reader-header) }
-.wrap.topbar .reader-tools { flex: none }
+.topbar > .reader-tools { flex: none }
 .wrap.topbar .reader-tools > button { width: 36px; justify-content: center; color: var(--accent) }
 .wrap.topbar .reader-tools > button svg { font-size: 18px }
-.brand { margin-right: auto; font-size: 21px; font-weight: 700; gap: 5px; letter-spacing: .04em; white-space: nowrap; touch-action: manipulation; user-select: none }
-.brand img { width: 34px; margin-right: 5px }
-.brand span { letter-spacing: -.035em; font-size: 22px; font-weight: 630 }
+.topbar .reader-tools > .account-avatar {
+  flex: none; width: 36px; padding: 0; justify-content: center; border-radius: 50%; color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--playground-surface));
+}
+.topbar .reader-tools > .account-avatar:is(:hover, :has(+ :popover-open)) {
+  background: color-mix(in srgb, var(--accent) 20%, var(--playground-surface));
+}
+.topbar .reader-tools > .account-avatar svg { font-size: 20px; stroke-width: 2 }
+#account-menu { position-anchor: auto; min-width: 154px; border-radius: 12px; padding: 5px; margin-top: 4px }
+#account-menu :is(a, button) { padding-inline: 12px; min-height: 40px; gap: 10px }
+.account-avatar:focus-visible, #account-menu :focus-visible { outline: 1px solid var(--accent); outline-offset: -1px }
+#account-menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 8px }
+.account-saved {
+  position: fixed; z-index: 70; top: 18px; left: 50%; transform: translateX(-50%); pointer-events: none;
+  display: flex; align-items: center; gap: 7px; padding: 10px 16px; font-size: 14px;
+  border-radius: 10px; background: var(--playground-surface); box-shadow: 0 3px 16px #0002;
+  border: 1px solid var(--line); color: var(--playground-save-success);
+}
+.brand { margin-right: auto; min-width: 0; font-size: 22px; font-weight: 630; gap: 10px; letter-spacing: -.035em; white-space: nowrap; touch-action: manipulation; user-select: none }
+.brand img { width: 34px; aspect-ratio: 1; object-fit: contain; flex: none }
+.brand span { overflow: hidden; text-overflow: ellipsis }
 .back-link { color: var(--muted) }
 .search { background: color-mix(in srgb, var(--ink) 4%, var(--playground-surface)); border: 1px solid var(--line); border-radius: 9px; width: 262px; height: 37px; padding: 0 10px 0 13px; color: var(--muted); gap: 9px }
 .search:focus-within { border-color: var(--accent); background: var(--playground-surface) }
@@ -56,8 +74,9 @@ button, a { -webkit-tap-highlight-color: transparent }
 }
 .hero-image { position: absolute; right: 0; inset-block: 0; height: 100%; width: 60%; object-fit: cover; mask-image: linear-gradient(to right, transparent, black 42%) }
 .hero.custom { background: #ecf6f1 }
+.hero.site-banner .hero-image { width: 100%; mask-image: linear-gradient(to right, #0001 8%, #0002 36%, black 74%) }
 .hero-text { position: relative; width: 48%; color: #163f40 }
-.hero h1 {
+.hero :is(h1, strong) {
   font: 500 40px/1.3 'Yuanti SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   letter-spacing: .06em; overflow-wrap: anywhere;
 }
@@ -168,11 +187,11 @@ html[data-vizel-theme="dark"] .hero :is(p, .stats, .stats svg) { color: #c5dcdb 
 .open-book:focus-visible .book-title { text-decoration: underline; text-underline-offset: 3px }
 .cover { position: relative; aspect-ratio: 2/1; overflow: hidden; background: #e6efee url(/covers/sea.svg) 86% center/cover no-repeat }
 .cover img { width: 100%; height: 100%; object-fit: cover }
-.edit-book, .private { position: absolute; inset: 10px 10px auto auto; background: var(--playground-surface); color: var(--ink); box-shadow: 0 2px 9px #173b481c }
+.edit-book, .book-access { position: absolute; inset: 10px 10px auto auto; background: var(--playground-surface); color: var(--ink); box-shadow: 0 2px 9px #173b481c }
 @media (hover: hover) {
   .book:not(:hover) .edit-book:not(:focus-visible) { opacity: 0; pointer-events: none }
 }
-.private { display: inline-flex; align-items: center; gap: 4px; left: 10px; right: auto; border-radius: 6px; font-size: 12px; padding: 5px 7px }
+.book-access { display: inline-flex; align-items: center; gap: 4px; left: 10px; right: auto; border-radius: 6px; font-size: 12px; padding: 5px 7px }
 .book-info { position: relative; padding: 12px 19px }
 .book-info:has(p:empty) { padding-block: 0 }
 .book-title {
@@ -219,13 +238,23 @@ dialog.modal::backdrop { background: #15293155; backdrop-filter: blur(3px) }
 .modal .md-editor-dialog-header { margin: -4px -6px 0 0 }
 .modal .md-editor-dialog-title { font-size: 21px }
 .modal form { gap: 16px }
-.modal label, .cover-selected { font-weight: 530; display: flex; flex-direction: column; gap: 7px; overflow-wrap: anywhere }
-.modal input:not([type=checkbox]), .modal textarea, .category-select button, .path-field {
+.modal :where(label), .cover-selected { font-weight: 530; display: flex; flex-direction: column; gap: 7px; overflow-wrap: anywhere }
+.modal input:not([type=checkbox], [type=radio]), .modal textarea, .category-select button, .path-field {
   width: 100%; font-size: 14px; font-weight: 400; padding: 9px 12px; line-height: 1.5;
   border: 1px solid var(--playground-control-border); background: var(--playground-surface); border-radius: 8px; min-width: 0;
 }
 .modal textarea { resize: vertical }
 .modal input:focus, .modal textarea:focus { outline: 2px solid var(--accent) }
+.auth-method {
+  display: flex; gap: 4px; padding: 4px; border-radius: 10px;
+  background: color-mix(in srgb, var(--ink) 6%, var(--playground-surface));
+}
+.auth-method button { flex: 1; min-height: 36px; border-radius: 7px; color: var(--muted) }
+.auth-method button:hover:enabled { color: var(--accent) }
+.auth-method button[aria-pressed=true] { background: var(--playground-surface); color: var(--accent); font-weight: 600 }
+.auth-form label {
+  display: grid; grid-template-columns: 3em minmax(0, 1fr); gap: 12px; align-items: center;
+}
 .code-field, .cover-field { display: flex; gap: 10px; align-items: flex-end }
 .code-field label, .cover-field > :first-child { flex: 1; min-width: 0 }
 .code-field .btn { min-width: 7.5em; font-variant-numeric: tabular-nums }
@@ -241,6 +270,7 @@ dialog.modal::backdrop { background: #15293155; backdrop-filter: blur(3px) }
 .category-select svg { flex: none; font-size: 16px; color: var(--accent) }
 .category-select button svg { color: var(--muted); transition: transform .15s }
 .category-select button:hover { border-color: var(--accent) }
+:is(.auth-form, .password-form) input:focus,
 form:has(.cover-field) label > :is(input:not([type=checkbox]):focus, textarea:focus, .path-field:focus-within),
 .category-select button:is(:focus-visible, [aria-expanded=true]) {
   outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
@@ -280,28 +310,16 @@ form:has(.cover-field) label, .cover-selected {
   display: grid; grid-template-columns: 4em minmax(0, 1fr); gap: var(--label-gap, 12px); align-items: center;
 }
 .description-label { align-self: start; padding-top: 10px }
-.form-pair { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 18px }
+.form-pair { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px }
+.form-pair label { flex: 1 1 12rem }
+.form-pair small { display: grid; gap: 3px; line-height: 1.4 }
+.form-pair small span { font-size: 14px; color: var(--ink) }
 .modal .path-field { display: flex; padding: 0 }
 .path-field span {
   display: flex; align-items: center; padding: 0 10px; white-space: nowrap; color: var(--muted);
   border-right: 1px solid var(--line); border-radius: 7px 0 0 7px; background: color-mix(in srgb, var(--ink) 4%, transparent);
 }
 .modal .path-field input { border: 0; padding-left: 10px; outline: none }
-.book-form .visibility { grid-template-columns: 4em auto; cursor: pointer }
-.visibility input {
-  appearance: none; width: 42px; height: 24px; margin: 0; padding: 3px; border: 0;
-  border-radius: 12px; background: #829397; cursor: pointer; transition: background-color .15s;
-}
-.visibility input::before {
-  content: ''; display: block; width: 18px; height: 18px; border-radius: 50%;
-  background: white; transition: transform .15s;
-}
-.visibility input:checked { background: var(--playground-primary) }
-.visibility input:checked::before { transform: translateX(18px) }
-@media (forced-colors: active) {
-  .visibility input { border: 1px solid; padding: 2px }
-  .visibility input::before { background: ButtonText }
-}
 @media (max-width: 1120px) {
   .books { grid-template-columns: repeat(3, minmax(0, 1fr)) }
   .hero { min-height: 205px; background-position: 56% center }
@@ -317,12 +335,13 @@ form:has(.cover-field) label, .cover-selected {
   .topbar { gap: 12px }
 }
 @media (max-width: 640px) {
-  .brand { gap: 2px; font-size: 18px }
-  .brand span { display: none }
-  .brand img { width: 29px; margin-right: 3px }
+  .brand { gap: 5px; font-size: 18px }
+  .brand img { width: 29px }
+  .wrap.topbar .brand { max-width: 31% }
+  .wrap.topbar .reader-tools { gap: 2px }
   .search { min-width: 0; width: 42%; padding-inline: 9px }
   .search kbd { display: none }
-  .topbar .btn { padding-inline: 10px }
+  #account-menu :is(a, button) { min-height: 44px }
   .library { margin-top: 16px }
   .hero { padding: 22px 19px; background-position: 83% center; min-height: 171px; border-radius: 12px }
   .hero::before { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg,#edf6f1ef,#edf6f1be 48%,transparent 90%) }
@@ -331,6 +350,7 @@ form:has(.cover-field) label, .cover-selected {
   .hero p { max-width: 70%; font-size: 13px; letter-spacing: 0 }
   .hero-image { width: 40% }
   .hero.custom .hero-text { width: 74% }
+  .hero.site-banner .hero-image { mask-image: linear-gradient(to right, #0001, #0002 57%, #000b) }
   .hero.custom p { max-width: 100% }
   .stats { font-size: 12px; gap: 8px 0 }
   .stats span { gap: 4px }
@@ -357,10 +377,9 @@ form:has(.cover-field) label, .cover-selected {
   .manage .btn { padding-inline: 7px; font-size: 13px; gap: 4px }
 }
 @media (max-width: 500px), (min-width: 600px) and (max-height: 540px) {
-  .modal.book-form { padding: 16px }
+  .modal.book-form, .modal.auth-form { padding: 16px }
   .book-form form { --label-gap: 10px; gap: 11px }
-  .form-pair { gap: 12px }
-  .cover-field { gap: 6px }
+  .code-field, .cover-field { gap: 6px }
   .cover-field .btn { padding-inline: 9px; gap: 4px }
   .cover-preview { gap: 5px }
   .cover-preview img { width: 44px }
