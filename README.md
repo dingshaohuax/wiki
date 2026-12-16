@@ -12,7 +12,7 @@
 
 ## 服务器部署
 
-[安装 Wiki](deploy/README.md#安装-wiki) · [自动发布](deploy/README.md#自动发布) · [全新建站](deploy/README.md#全新建站)
+[自动发布](deploy/README.md#自动发布) · [手动安装 Wiki](deploy/README.md#安装-wiki) · [全新建站](deploy/README.md#全新建站)
 
 Wiki 的网页和后端打包成一个程序。生产环境由 systemd 在 `/opt/wiki` 下运行 `wiki`，每次启动读取同目录的 `.env`。本地和服务器共用[配置模板](.env.example)，分别填写各自的连接地址和凭据。安装和发布只更新 Wiki，已有的 Artalk 服务独立维护。
 
@@ -24,7 +24,7 @@ Wiki 的网页和后端打包成一个程序。生产环境由 systemd 在 `/opt
 | 查看状态 | `systemctl status wiki` |
 | 查看实时日志 | `sudo journalctl -u wiki -f` |
 
-完成首次安装并确认域名可访问后，推送到 `main` 自动发布。发布只上传编译好的程序，不会上传本地 `.env`。
+现有服务器只需提前填好 `/opt/wiki/.env`。合入 `main` 后，GitHub Actions 会自动安装或更新 Wiki，首次发布会在 Nginx UI 中拆分 `wiki` 和 `artalk` 两个站点。发布包不含本地 `.env`。
 
 ## 本地运行
 

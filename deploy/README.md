@@ -10,7 +10,7 @@ Wiki 的程序和配置放在同一个目录。服务器只需要 Linux、system
 
 ## 安装 Wiki
 
-已有数据库和评论服务时只需本节。全新的空服务器可参考下方的[全新建站](#全新建站)。安装脚本只处理 Wiki，不执行 SQL，不修改反向代理或评论服务。
+现有服务器走[自动发布](#自动发布)，跳过本节。以下为手动安装步骤，适用于已有数据库和反向代理的其他服务器。全新的空服务器可参考下方的[全新建站](#全新建站)。手动安装不修改反向代理或评论服务。
 
 1. 在仓库根目录执行 `task package`，将 `dist/wiki-linux-amd64.tar.gz` 上传到服务器的 `/root/`。ARM64 服务器改用 `task package GOARCH=arm64` 和对应架构的文件。包里只带 [.env.example](../.env.example)，不包含任何实际配置。
 2. 在服务器以 root 执行以下命令。首次运行会生成仅 root 可读写的 `/opt/wiki/.env`，等待填写配置。已有该文件时会直接沿用它。
@@ -29,9 +29,22 @@ bash deploy/install-wiki.sh
 
 ## 自动发布
 
-首次安装并确认 Wiki 对外可用后，再将部署改动合入 `main`。此后每次推送到 `main`，或在 Actions 页面手动运行 [Build & Deploy Wiki](../.github/workflows/deploy.yml)，都会编译并上传单个 `dist/wiki`。[更新脚本](update-wiki.sh) 校验 SHA-256、替换程序并重启 Wiki。若启动失败或经本机 Nginx 访问首页和 `/api/library` 失败，脚本会尝试恢复上一版程序并将本次发布标记为失败。配置和数据库独立维护。
+**现有服务器只需填好 `/opt/wiki/.env`，然后合入 `main`。** 无需提前上传程序或创建服务。保留 Nginx UI 中已启用的 `Zhiyu`，首次发布前不要手动创建同名新站。
 
-原服务器沿用 Actions Variables 的 `SERVER_IP`、`SERVER_PORT`（默认 22）和 Secret `SERVER_SSH_KEY`。若更换服务器，需核对工作流中的 SSH 主机公钥、root 登录方式、CPU 架构以及更新脚本中的站点域名。
+1. [GitHub Actions](../.github/workflows/deploy.yml) 构建并上传 Wiki、服务模板和发布脚本。[安装脚本](install-wiki.sh) 校验生产配置，将权限设为 `root:root 0600`，保留文件内容，安装并启动 `wiki.service`。默认不开启自动建表。
+2. [站点脚本](nginx_ui.py) 复用现有证书、续签规则和评论代理，先在 Nginx UI 内部用 HTTPS 检查 Wiki 首页、`/api/library`、评论管理页和 `/api/v2/version`。全部通过后启用下表中的两个站点，停用 `Zhiyu`，再通过正式域名复查。整个过程无需重启 Artalk。
+3. **发布成功后，可以在 Nginx UI 中手动删除已停用的 `Zhiyu` 站点**。保留共用证书和 Artalk 的程序、配置及数据。此后发布只更新并验证 Wiki，保留面板里的站点修改。
+
+| Nginx UI 站点 | 域名 | 后端 |
+| --- | --- | --- |
+| `wiki` | `wiki.dingshaohua.com` | 宿主机上的 `wiki.service` |
+| `artalk` | `comments.dingshaohua.com` | 已有的 Artalk |
+
+如果旧配置被改过或新站已存在，脚本会停止拆分。若站点验证失败，脚本会尝试恢复旧站。若安装或发布失败，脚本会尝试恢复上一版 Wiki 程序和服务配置。用 `journalctl -u wiki -n 50` 查看启动错误，修复后可在 Actions 的 `main` 分支重新运行 **Build & Deploy Wiki**。
+
+当前服务器的 Nginx UI 有独立网络。发布时自动获取 `nginx_default` 的宿主机网关作为 Wiki 的监听地址，覆盖 `HTTP_HOST`，不改写 `.env`。`HTTP_PORT` 默认 18081，首次拆分后如需更改端口，请同步修改 Nginx UI 的 `wiki` 上游地址。只有管理现有 Nginx UI 时才用到容器命令。站点检查使用服务器上的 Python 3、nsenter 和 curl。
+
+工作流沿用 Actions Variables 的 `SERVER_IP`、`SERVER_PORT`（默认 22）和 Secret `SERVER_SSH_KEY`。若更换服务器，需核对 SSH 主机公钥、root 登录方式、CPU 架构和站点域名。
 
 ## 全新建站
 
