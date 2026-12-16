@@ -65,6 +65,7 @@ export default function Comments({ server, dark, article, voteButton, canManage 
   const [action, setAction] = useState<CommentAction>()
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
+  const [listReady, setListReady] = useState(false)
   const pageKey = article ? '/doc/' + article.id : '/guestbook'
   const pageTitle = article?.title ?? '留言板'
   const currentDark = useEffectEvent(() => dark)
@@ -105,10 +106,13 @@ export default function Comments({ server, dark, article, voteButton, canManage 
           node.getRender().$actions.append(button)
         }
       })
-      // 未登记的页面 ID 为 0，Artalk 无法投票。仅首次阅读时登记一次，再取回页面 ID。
       let registering = false
-      if (vote) widget.on('list-fetched', async ({ data }) => {
-        if (!active || !data?.page) return
+      widget.on('list-fetched', async ({ data }) => {
+        if (!active) return
+        // 首次取回列表后才知道评论是否开放，后续刷新不再收起编辑器。
+        setListReady(true)
+        if (!vote || !data?.page) return
+        // 未登记的页面 ID 为 0，Artalk 无法投票。仅首次阅读时登记一次，再取回页面 ID。
         vote.hidden = !data.page.id
         if (data.page.id || registering) return
         registering = true
@@ -161,6 +165,7 @@ export default function Comments({ server, dark, article, voteButton, canManage 
   useEffect(() => { instance.current?.setDarkMode(dark) }, [dark])
 
   return <section className="wiki-comments" aria-label={article ? '文档评论' : '公开留言'}>
+    {!listReady && !failed && <progress className="library-progress" aria-label={article ? '正在加载评论' : '正在加载留言'} />}
     <div ref={root} />
     {ui && createPortal(
       <button type="button" className="roll-name" title="随机换个昵称" aria-label="随机换个昵称"
@@ -173,7 +178,11 @@ export default function Comments({ server, dark, article, voteButton, canManage 
       else instance.current?.ctx.getData().updateComment({ ...action.comment, content })
     }} />}
     <p role="alert" className="notice" hidden={!failed}>
-      评论暂时无法加载。 <button className="btn" onClick={() => { setFailed(false); setAttempt(n => n + 1) }}>重试</button>
+      评论暂时无法加载。 <button className="btn" onClick={() => {
+        setFailed(false)
+        setListReady(false)
+        setAttempt(n => n + 1)
+      }}>重试</button>
     </p>
   </section>
 }

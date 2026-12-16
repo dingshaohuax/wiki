@@ -668,6 +668,8 @@ textarea.reader-title:focus { outline: 0; box-shadow: 0 1px var(--accent); }
   .reader-header .brand img { display: none; }
   .reader-tools { gap: 0; }
   .topbar { padding-inline: 6px; }
+  .reader-meta { column-gap: 5px; }
+  .reader-meta > span, .reader-meta > button { margin-left: 0; }
 }
 
 /* 单篇正文居中。首屏的静态正文和预加载骨架也使用同一位置。 */
