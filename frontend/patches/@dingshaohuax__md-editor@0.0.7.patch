@@ -1,8 +1,8 @@
 diff --git a/dist/index.d.ts b/dist/index.d.ts
-index 03171762640c7398262dbf9a6066fe71d127125b..4eb68062029830497b5cc0562271272b1cbd8999 100644
+index 03171762640c7398262dbf9a6066fe71d127125b..28b9a0185671621eb179d10155fe872c9af758b1 100644
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
-@@ -11,7 +11,7 @@ type EditorOutlineItem = {
+@@ -11,11 +11,19 @@ type EditorOutlineItem = {
    title: string;
    level: number;
  };
@@ -11,11 +11,53 @@ index 03171762640c7398262dbf9a6066fe71d127125b..4eb68062029830497b5cc0562271272b
  type EditorScrollMode = "editor" | "page";
  /** Returns the scroll target for a mounted editor. */
  export declare function getEditorScrollTarget(editor: Editor$1): HTMLElement | Window | null;
+ type EditorTheme = "light" | "dark";
++export type EditorAsset = {
++  kind: "image" | "audio" | "video" | "attachment";
++  node: Editor$1["state"]["doc"];
++  url: string;
++  /** Replace only the original occurrence, as one undoable change. */
++  replace: (url: string) => boolean;
++};
++export declare const AssetActionContext: import("react").Context<((asset: EditorAsset) => ReactNode) | null>;
+ type EditorProps = Pick<UseEditorOptions, "onCreate" | "onUpdate"> & {
+   /** Markdown loaded when the editor is created. */
+   defaultValue?: string;
 diff --git a/dist/index.js b/dist/index.js
-index fb3e5dd9fcbf6554fa564f45da9880cd36dbd850..80770ee1b2cd15878addc9e7162044973725aea8 100644
+index fb3e5dd9fcbf6554fa564f45da9880cd36dbd850..09b6e6f0d57b4e189b1c3cf6d09226ad99bd8c3f 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -3822,7 +3822,9 @@ function useFileUpload(editor, editable, onUpload) {
+@@ -36,6 +36,25 @@ import { Switch } from "@base-ui/react/switch";
+ import katex from "katex";
+ // src/components/editor-controls.ts
+ const EditorControlsContext = createContext(null);
++export const AssetActionContext = createContext(null);
++function AssetAction({ editor, node, getPos }) {
++	const render = useContext(AssetActionContext);
++	if (!render) return null;
++	const kind = node.type.name;
++	const attr = kind === "attachment" ? "url" : "src";
++	return render({
++		kind,
++		node,
++		url: node.attrs[attr],
++		replace(url) {
++			if (editor.isDestroyed || !editor.isEditable || editor.view.composing) return false;
++			const pos = getPos();
++			if (pos === void 0 || editor.state.doc.nodeAt(pos) !== node) return false;
++			editor.view.dispatch(closeHistory(editor.state.tr).setNodeAttribute(pos, attr, url));
++			return true;
++		}
++	});
++}
+ // src/extensions/html-attribute.ts
+ const htmlAttributes = /([^\s"'<>/=`]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+ function readHtmlAttribute(attributes, attribute) {
+@@ -488,1 +507,2 @@ function AttachmentCard({ node, editor, getPos, selected }) {
+-				href && /* @__PURE__ */ jsx("a", {
++				editable && href && jsx(AssetAction, { editor, node, getPos }),
++				href && /* @__PURE__ */ jsx("a", {
+@@ -3822,7 +3842,9 @@ function useFileUpload(editor, editable, onUpload) {
  					const error = getMediaFileError(fileKind, file);
  					if (error) throw new Error(error);
  				}
@@ -26,11 +68,14 @@ index fb3e5dd9fcbf6554fa564f45da9880cd36dbd850..80770ee1b2cd15878addc9e716204497
  				if (!src) throw new Error(`上传服务未返回有效的${label}地址。`);
  				return {
  					src,
-@@ -6567,1 +6569,3 @@ function MediaMenu({ editor, viewportPaddingTop, portalContainer, dialogOpen, on
+@@ -6567,1 +6589,6 @@ function MediaMenu({ editor, viewportPaddingTop, portalContainer, dialogOpen, on
 -						/* @__PURE__ */ jsxs("button", {
++						target && jsx(AssetAction, {
++							editor, node: target.node, getPos: () => getFrameTarget(editor, target.frame)?.position
++						}),
 +						/* @__PURE__ */ jsx("button", {
 +							className: "asset-delete",
 +							title: `删除${label}`,
-@@ -6576,1 +6580,1 @@ function MediaMenu({ editor, viewportPaddingTop, portalContainer, dialogOpen, on
+@@ -6576,1 +6603,1 @@ function MediaMenu({ editor, viewportPaddingTop, portalContainer, dialogOpen, on
 -							children: [/* @__PURE__ */ jsx(LuTrash2, { "aria-hidden": "true" }), "删除"]
 +							children: /* @__PURE__ */ jsx(LuTrash2, { "aria-hidden": "true" })

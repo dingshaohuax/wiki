@@ -123,6 +123,12 @@ func checkAssetScopes(t *testing.T, store assetStore, cookie *http.Cookie,
 		}
 	}
 
+	const external = "documents/1/assets/external"
+	const privateURL = `{"url":"http://127.0.0.1/image.png","kind":"image"}`
+	request("POST", external, privateURL, nil, 401)
+	request("POST", "documents/99/assets/external", privateURL, cookie, 404)
+	request("POST", external, privateURL, cookie, 422)
+	request("POST", external, `{"url":"https://example.invalid/","kind":"link"}`, cookie, 422)
 	request("GET", "documents/1/assets?hash=bad", "", cookie, 422)
 	request("GET", "documents/99/assets?hash="+assetHash, "", cookie, 404)
 	if res := request("GET", "documents/1/assets?hash="+assetHash, "", cookie, 200); strings.TrimSpace(res.Body.String()) != "{}" {

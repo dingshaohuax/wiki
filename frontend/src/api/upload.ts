@@ -1,4 +1,6 @@
 import { convertibleImageType, prepareImage, webpName } from './uploadImage.ts'
+import { request } from './wiki.ts'
+import type { EditorAsset } from '@dingshaohuax/md-editor'
 
 export const coverTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
 type Target = number | 'import' | 'book-cover' | 'category-cover' | 'site-icon' | 'site-banner'
@@ -120,6 +122,28 @@ function validAssetURL(target: Target, url: string) {
   } catch {
     return false
   }
+}
+
+// 站内绝对地址也可能来自别的文档，仍走原有的跨文档引用流程。
+export function externalAssetURL(src: string, origin: string) {
+  if (!src || !/^(?:https?:)?\/\/[^/]/i.test(src) || /[\\\p{Cc}]/u.test(src)) return null
+  try {
+    const url = new URL(src, origin)
+    if (url.origin === origin || url.username || url.password || url.port) return null
+    if (/(?:^|\.)(?:localhost|local|internal)\.?$/i.test(url.hostname)) return null
+    return url
+  } catch {
+    return null
+  }
+}
+
+export async function transferAsset(id: number, kind: EditorAsset['kind'], source: URL, signal: AbortSignal) {
+  // 查询串可能用于签名，仅在下载时传递。保留音视频播放时间等浏览器片段。
+  const url = source.href.split('#')[0]
+  const asset = await request<Asset>('/api/documents/' + id + '/assets/external', 'POST', { url, kind }, signal)
+  signal.throwIfAborted()
+  if (!validAssetURL(id, asset?.url)) throw new Error('文件服务未返回有效的站内地址，请重试。')
+  return asset.url + source.hash
 }
 
 export async function uploadFile(target: Target, file: File, signal: AbortSignal, originalHash?: string) {

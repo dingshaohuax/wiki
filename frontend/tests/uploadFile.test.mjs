@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { uploadFile } from '../src/api/upload.ts'
+import { externalAssetURL, transferAsset, uploadFile } from '../src/api/upload.ts'
 
 const path = '/api/documents/7/assets'
 const hash = 'VcZND81vnV98goCThX4_3w' // SHA-256("photo") 的前 16 字节
@@ -9,6 +9,45 @@ const object = prefix + '%E7%A4%BA%E4%BE%8B%20%23%2B%25_%28100%25%29~.webp'
 const asset = { url: '/api/assets/doc-7/' + object, size: 12, contentType: 'image/webp' }
 const photo = name => new File(['photo'], name, { type: 'image/jpeg' })
 const signal = () => new AbortController().signal
+
+test('外链转存排除本站、相对地址、临时链接、带凭据和非标准端口的地址', () => {
+  const origin = 'https://wiki.example'
+  for (const src of [
+    asset.url, origin + asset.url, '//wiki.example/api/assets/doc-2/x', 'images/local.png', '#anchor',
+    'blob:https://cdn.example/file', 'data:image/gif;base64,abc', 'ftp://cdn.example/file',
+    'https://user:pass@cdn.example/file', 'https://cdn.example:8080/file', 'https://localhost/a',
+    'https://invalid host/image', 'https://cdn.example/\n', 'https://cdn.example/\\bad', '///outside',
+  ]) assert.equal(externalAssetURL(src, origin), null, src)
+  assert.equal(externalAssetURL('//cdn.example/image.png', origin).href, 'https://cdn.example/image.png')
+  assert.equal(externalAssetURL('http://cdn.example:80' + asset.url, origin).origin, 'http://cdn.example')
+})
+
+test('点击转存时仅向本站提交下载地址，去掉临时签名并保留播放时间', async t => {
+  const url = 'https://cdn.example/play?key=secret&x=1'
+  const source = new URL(url + '#t=10,20')
+  const controller = new AbortController()
+  t.mock.method(globalThis, 'fetch', async (path, init) => {
+    assert.equal(path, '/api/documents/7/assets/external')
+    assert.equal(init.method, 'POST')
+    assert.equal(init.signal, controller.signal)
+    assert.deepEqual(JSON.parse(init.body), { url, kind: 'video' })
+    return Response.json(asset, { status: 201 })
+  })
+  assert.equal(await transferAsset(7, 'video', source, controller.signal), asset.url + '#t=10,20')
+})
+
+test('转存失败、取消或返回其他文档的地址都不能写回正文', async t => {
+  const source = new URL('https://cdn.example/file.png')
+  const replies = [Response.json({ detail: '资源过大' }, { status: 413 }),
+    Response.json({ url: asset.url.replace('doc-7', 'doc-8') }), Response.json(asset)]
+  t.mock.method(globalThis, 'fetch', async () => replies.shift())
+  await assert.rejects(transferAsset(7, 'image', source, signal()), /资源过大/)
+  await assert.rejects(transferAsset(7, 'image', source, signal()), /有效的站内地址/)
+  const controller = new AbortController()
+  const result = transferAsset(7, 'image', source, controller.signal)
+  controller.abort()
+  await assert.rejects(result, { name: 'AbortError' })
+})
 
 test('命中原文件时无需解码，使用当前文件名和已存储图片的元数据', async t => {
   const fetch = t.mock.method(globalThis, 'fetch', async (url, options) => {

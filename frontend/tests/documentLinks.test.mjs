@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { documentLinks, linkSuffix } from '../src/components/documentLinks.ts'
+import { documentLinks, linkSuffix, replaceAssetLink } from '../src/components/documentLinks.ts'
 
 function rewrite(text, urls) {
   const links = documentLinks(text)
@@ -84,4 +84,18 @@ test('分离原始查询串和锚点时跳过文件名内的字符引用，保�
 
 test('不解析含空字符或其他控制字符的地址，包括数字字符引用', () => {
   assert.deepEqual(documentLinks('![图](a\0b.png) [文档](c&#0;d.pdf) <img src="a&#x00;b"> <a href="a&Tab;b">'), [])
+})
+
+test('转存只替换点中的那一处，保留注释、普通链接、同址图片和原始媒体标签', () => {
+  const url = 'https://cdn.example/video.mp4?a=1&amp;b=2'
+  const local = '/api/assets/doc-1/demo.mp4'
+  const intro = '[原文](' + url + ') ![图片](' + url + ')'
+  const raw = src => '<!-- 备注 -->\r\n\r\n' + intro + '\r\n\r\n<video preload="none" controls><source src="' + src + '"></video>'
+  const view = src => intro + '\n\n<video src="' + src + '" controls playsinline></video>'
+  assert.equal(replaceAssetLink(raw(url), view(url), view(local)), raw(local))
+  assert.equal(replaceAssetLink(raw(local), view(local), view(url)), raw(url))
+})
+
+test('多个资源共用一处引用定义时不能误改全部引用', () => {
+  assert.equal(replaceAssetLink('![a][x] ![b][x]\n\n[x]: old', '![a](old) ![b](old)', '![a](new) ![b](old)'), undefined)
 })

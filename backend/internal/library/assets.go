@@ -136,6 +136,29 @@ func registerAssets(api, admin huma.API, db *gorm.DB, storage *dogecloud.Client)
 		}
 		return out, nil
 	}
+	documentScope := func(ctx context.Context, id int64) (string, error) {
+		err := db.WithContext(ctx).Select("id").Take(&Document{}, id).Error
+		return "doc-" + strconv.FormatInt(id, 10), httpError(err)
+	}
+	huma.Post(admin, "/api/documents/{id}/assets/external", func(ctx context.Context, in *update[externalAsset]) (*assetResult, error) {
+		if storage == nil {
+			return nil, assetUnavailable()
+		}
+		scope, err := documentScope(ctx, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		file, err := in.Body.download(ctx, externalAssetClient)
+		if err != nil {
+			return nil, err
+		}
+		asset, err := storage.Upload(ctx, file.name, file.mediaType, "", file.data)
+		if err != nil {
+			return nil, err
+		}
+		return result(ctx, scope, asset)
+	}, created)
+
 	for _, covers := range []bool{false, true} {
 		route, limit := "/api/documents/{target}/assets", dogecloud.MaxSize
 		if covers {
@@ -159,8 +182,7 @@ func registerAssets(api, admin huma.API, db *gorm.DB, storage *dogecloud.Client)
 			if err != nil || id < 1 {
 				return "", huma.Error422UnprocessableEntity("文档编号无效")
 			}
-			err = db.WithContext(ctx).Select("id").Take(&Document{}, id).Error
-			return "doc-" + strconv.FormatInt(id, 10), httpError(err)
+			return documentScope(ctx, id)
 		}
 		huma.Get(admin, route, func(ctx context.Context, in *lookupAsset) (*assetResult, error) {
 			scope, err := scopeFor(ctx, in.Target)

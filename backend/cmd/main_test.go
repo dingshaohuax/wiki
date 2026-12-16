@@ -150,6 +150,7 @@ func TestWiki(t *testing.T) {
 	request("POST", upload, "", cookie, 400)
 	request("POST", upload, strings.Repeat("x", 10_000_001), cookie, 413)
 	request("POST", upload, "{}", cookie, 503)
+	request("POST", "documents/1/assets/external", `{"url":"https://example.invalid/a.png","kind":"image"}`, cookie, 503)
 	request("GET", lookup, "", cookie, 503)
 	checkHTML(1, "<p>初稿</p>")
 	// 旧文档手动保存时可以补齐 HTML，保留原版本和更新时间。

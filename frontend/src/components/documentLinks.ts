@@ -107,3 +107,19 @@ export function documentLinks(content: string): DocumentLink[] {
   // 链接中可能嵌有图片，语法树的访问顺序与地址在原文中的顺序不同。
   return links.sort((a, b) => a.start - b.start)
 }
+
+// 单个资源换址时，按同一 URL 在编辑器中出现的次序定位，保留原文的注释和 HTML 属性。
+// 多个引用共享一个定义等无法一一对应的情形，由调用方使用实际编辑结果。
+export function replaceAssetLink(raw: string, before: string, after: string) {
+  const prev = documentLinks(before)
+  const next = documentLinks(after)
+  if (prev.length !== next.length) return
+  const index = prev.findIndex((link, i) => link.url !== next[i].url)
+  if (index < 0 || prev.some((link, i) => i !== index && link.url !== next[i].url)) return
+  const matches = (link: DocumentLink) => link.url === prev[index].url
+  const original = documentLinks(raw).filter(matches)
+  if (original.length !== prev.filter(matches).length) return
+  const { start, end } = original[prev.slice(0, index).filter(matches).length]
+  const replacement = after.slice(next[index].start, next[index].end)
+  return raw.slice(0, start) + replacement + raw.slice(end)
+}

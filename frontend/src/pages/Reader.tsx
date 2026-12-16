@@ -1,11 +1,13 @@
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent } from 'react'
 import { Link, useBlocker, useLocation, useNavigate, useParams } from 'react-router'
-import Editor, { EditorDialog, type EditorTheme } from '@dingshaohuax/md-editor'
+import Editor, { AssetActionContext, EditorDialog, type EditorTheme } from '@dingshaohuax/md-editor'
 import {
   LuArrowLeft, LuArrowRight, LuBookOpen, LuEyeOff, LuFilePlus2, LuMenu,
 } from 'react-icons/lu'
 import { permissionOf, request, type Access, type Article, type Book, type DocumentNode, type DocumentPlacement, type DocumentSummary, type Permission, type Session } from '../api/wiki'
 import { uploadFile } from '../api/upload'
+import useAssetAction from '../components/useAssetAction'
+import { replaceAssetLink } from '../components/documentLinks'
 import DocumentDialog, { type DocumentAction } from '../components/DocumentDialog'
 import { BookPermissionButton, PermissionDialog, UnlockForm } from '../components/Permission'
 import ImageCopyDialog, { type ImageConfirmation } from '../components/ImageCopyDialog'
@@ -97,6 +99,7 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
   const { article, open, update: updateDraft, flush, dirty, saving, failure, saveStatus, setComposing } =
     useDocument(saved => setPage(prev => prev && withTitle(prev, saved)))
   const locked = busy || loading !== undefined
+  const assetAction = useAssetAction(admin && mode === 'write' && !locked ? article?.id : undefined, instance, setOperation)
   const editing = mode !== 'read'
   const source = mode === 'source'
   const base = `/book/${path}`
@@ -541,12 +544,24 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
     }).catch(e => setError(e.message)).finally(() => setBusy(false))
   }
 
-  function recordRich(editor: RichEditor) {
+  function recordRich(editor: RichEditor, transaction?: RichEditor['state']['tr']) {
     if (mode !== 'write' || editor !== instance.current || editor.isDestroyed || !editor.isEditable || editor.view.composing) return
     const markdown = editor.getMarkdown()
     // 撤销和重做整篇转换时也保留编辑器无法往返渲染的原始 Markdown。
     const { converted } = original.current
     const { raw, rendered } = converted?.rendered === markdown ? converted : original.current
+    const step = transaction?.steps.length === 1 ? transaction.steps[0] : undefined
+    if (article && markdown !== rendered && editor.markdown && transaction && step &&
+      'attr' in step && (step.attr === 'src' || step.attr === 'url')) {
+      const before = editor.markdown.serialize(transaction.before.toJSON())
+      if (before !== article.content) {
+        const content = replaceAssetLink(article.content, before, markdown)
+        // 只有原文换址后仍与当前编辑器完全一致，才采用保留原格式的版本。
+        if (content && editor.markdown.serialize(editor.markdown.parse(content)) === markdown) {
+          return update({ content })
+        }
+      }
+    }
     const newline = raw.match(/\r\n?|\n/)?.[0] ?? '\n'
     update({ content: markdown === rendered ? raw : markdown.replace(/\r\n?|\n/g, newline) })
   }
@@ -712,14 +727,16 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
               const editor = instance.current
               queueMicrotask(() => { if (editor) recordRich(editor); compositionEnd() })
             }}>
-            <Editor key={visualKey} theme={appearance} defaultValue={article.content} editable={mode === 'write'} scrollMode="page"
-              onUpload={admin && mode === 'write' ? (file, signal) => uploadFile(article.id, file, signal) : undefined}
-              onCreate={({ editor }) => {
-                if (!connectEditor(editor)) return
-                original.current = { raw: article.content, rendered: editor.getMarkdown() }
-              }}
-              onUpdate={({ editor }) => recordRich(editor)}
-              onOutlineChange={setOutline} onActiveAnchorChange={setAnchor} />
+            <AssetActionContext value={assetAction}>
+              <Editor key={visualKey} theme={appearance} defaultValue={article.content} editable={mode === 'write'} scrollMode="page"
+                onUpload={admin && mode === 'write' ? (file, signal) => uploadFile(article.id, file, signal) : undefined}
+                onCreate={({ editor }) => {
+                  if (!connectEditor(editor)) return
+                  original.current = { raw: article.content, rendered: editor.getMarkdown() }
+                }}
+                onUpdate={({ editor, transaction }) => recordRich(editor, transaction)}
+                onOutlineChange={setOutline} onActiveAnchorChange={setAnchor} />
+            </AssetActionContext>
           </div>
           {(source || sourceLoaded) && <Suspense fallback={<div role="status">正在载入源码编辑器…</div>}>
             <SourceEditor appearance={appearance} ref={source ? connectSource : undefined} markdown={article.content}
