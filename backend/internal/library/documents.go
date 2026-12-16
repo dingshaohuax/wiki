@@ -91,12 +91,12 @@ func documentHTML(content string) string {
 // 直达链接与阅读器一样，允许使用当前 Slug 或原始数字 ID。
 func PublicDocumentPage(db *gorm.DB, path, key string) (DocumentPage, error) {
 	var page DocumentPage
-	q := PublicDocuments(db).Select("wiki_documents.*, b.title AS book_title").Where("b.path = ?", path)
+	q := PublicDocuments(db).Select("documents.*, b.title AS book_title").Where("b.path = ?", path)
 	key = normalizeSlug(key)
 	if id, err := strconv.ParseInt(key, 10, 64); err == nil && id > 0 && strconv.FormatInt(id, 10) == key {
-		q = q.Where("wiki_documents.id = ?", id)
+		q = q.Where("documents.id = ?", id)
 	} else {
-		q = q.Where("wiki_documents.slug = ?", key)
+		q = q.Where("documents.slug = ?", key)
 	}
 	err := q.Take(&page).Error
 	return page, err
@@ -109,7 +109,7 @@ func PublicArticlePage(db *gorm.DB, key string) (DocumentPage, error) {
 	if err != nil || id < 1 || strconv.FormatInt(id, 10) != key {
 		return page, gorm.ErrRecordNotFound
 	}
-	err = PublicDocuments(db).Select("wiki_documents.*").Where("wiki_documents.id = ?", id).Take(&page).Error
+	err = PublicDocuments(db).Select("documents.*").Where("documents.id = ?", id).Take(&page).Error
 	return page, err
 }
 
@@ -167,7 +167,7 @@ func documentPreview(markdown string) (string, string) {
 func lockBook(tx *gorm.DB, bookID, documentID int64) (int64, error) {
 	q := tx.Select("id").Clauses(clause.Locking{Strength: "UPDATE"})
 	if documentID != 0 {
-		q = q.Where("id = (SELECT book_id FROM wiki_documents WHERE id = ?)", documentID)
+		q = q.Where("id = (SELECT book_id FROM documents WHERE id = ?)", documentID)
 	} else {
 		q = q.Where("id = ?", bookID)
 	}
@@ -193,7 +193,7 @@ func appendDocuments(db *gorm.DB, batch ImportDocuments) ([]DocumentSummary, err
 	bookID, parentID, entries := batch.BookID, batch.ParentID, batch.Documents
 	// 序列不保证连续。锁手册前预取整批 ID，先解析附件归属和章节互链，再渲染 HTML。
 	var ids []int64
-	if err := db.Raw("SELECT nextval(pg_get_serial_sequence('wiki_documents', 'id')) FROM generate_series(1, ?)", len(entries)).Scan(&ids).Error; err != nil {
+	if err := db.Raw("SELECT nextval(pg_get_serial_sequence('documents', 'id')) FROM generate_series(1, ?)", len(entries)).Scan(&ids).Error; err != nil {
 		return nil, err
 	}
 	total := 0
@@ -245,7 +245,7 @@ func appendDocuments(db *gorm.DB, batch ImportDocuments) ([]DocumentSummary, err
 			}
 		}
 		var last int64
-		if err := tx.Raw("SELECT coalesce(max(position), 0) FROM wiki_documents WHERE book_id = ? AND parent_id IS NOT DISTINCT FROM ?", bookID, parentID).Scan(&last).Error; err != nil {
+		if err := tx.Raw("SELECT coalesce(max(position), 0) FROM documents WHERE book_id = ? AND parent_id IS NOT DISTINCT FROM ?", bookID, parentID).Scan(&last).Error; err != nil {
 			return err
 		}
 
@@ -332,7 +332,7 @@ func orderSiblings(tx *gorm.DB, parentID int64, ids []int64) error {
 		return nil
 	}
 	list := clause.Expr{SQL: "?", Vars: []any{ids}, WithoutParentheses: true}
-	return tx.Exec(`UPDATE wiki_documents AS d SET parent_id = nullif(?::bigint, 0), position = s.pos
+	return tx.Exec(`UPDATE documents AS d SET parent_id = nullif(?::bigint, 0), position = s.pos
 		FROM unnest(ARRAY[?]::bigint[]) WITH ORDINALITY AS s(id, pos)
 		WHERE d.id = s.id AND (coalesce(d.parent_id, 0) <> ? OR d.position <> s.pos)`, parentID, list, parentID).Error
 }
@@ -353,7 +353,7 @@ func setSlug(db *gorm.DB, id int64, value string) (DocumentSummary, error) {
 	if slug != "" && (utf8.RuneCountInString(slug) > 80 || !slugPattern.MatchString(slug) || strings.Trim(slug, "0123456789") == "") {
 		return doc, huma.Error422UnprocessableEntity("路径最多 80 字，可用文字、数字和短横线，不能为纯数字")
 	}
-	result := db.Raw(`UPDATE wiki_documents SET slug = nullif(?, '') WHERE id = ?`+returningSummary, slug, id).Scan(&doc)
+	result := db.Raw(`UPDATE documents SET slug = nullif(?, '') WHERE id = ?`+returningSummary, slug, id).Scan(&doc)
 	var pgErr interface{ SQLState() string }
 	if errors.Is(result.Error, gorm.ErrDuplicatedKey) || (errors.As(result.Error, &pgErr) && pgErr.SQLState() == "23505") {
 		return doc, huma.Error409Conflict("本手册已使用这个文档路径")

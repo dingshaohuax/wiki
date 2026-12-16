@@ -26,6 +26,8 @@ func (codes loginCodes) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+var testSchema = "wiki_test_" + rand.Text()
+
 func TestWiki(t *testing.T) {
 	dsn := os.Getenv("TEST_PGSQL_PARAMS")
 	if dsn == "" {
@@ -39,12 +41,16 @@ func TestWiki(t *testing.T) {
 	defer closeDB()
 	tx := db.Begin()
 	defer tx.Rollback()
-	schema := "wiki_test_" + rand.Text()
-	if err := tx.Exec("CREATE SCHEMA " + schema + "; SET LOCAL search_path TO " + schema).Error; err != nil {
+	// 生产关闭自动建表时，连接本身就应只查找 wiki 下的业务表。
+	var path string
+	if err := tx.Raw("SHOW search_path").Row().Scan(&path); err != nil || path != database.Schema {
+		t.Fatalf("初始 search_path = %q，期望 %q，错误 %v", path, database.Schema, err)
+	}
+	if err := library.Init(tx, testSchema); err != nil {
 		t.Fatal(err)
 	}
-	if err := library.Init(tx); err != nil {
-		t.Fatal(err)
+	if err := tx.Raw("SELECT current_schema()").Row().Scan(&path); err != nil || path != testSchema {
+		t.Fatalf("当前 schema = %q，期望临时 schema %q，错误 %v", path, testSchema, err)
 	}
 
 	t.Setenv("USER_EMAIL", "admin@example.com")
@@ -142,7 +148,7 @@ func TestWiki(t *testing.T) {
 	checkHTML := func(id int64, want string) {
 		t.Helper()
 		var html string
-		if err := tx.Raw("SELECT html FROM wiki_documents WHERE id = ?", id).Scan(&html).Error; err != nil || !strings.Contains(html, want) {
+		if err := tx.Raw("SELECT html FROM documents WHERE id = ?", id).Scan(&html).Error; err != nil || !strings.Contains(html, want) {
 			t.Fatalf("文档 %d 未保存对应的 HTML，得到 %q，错误 %v", id, html, err)
 		}
 	}
@@ -154,13 +160,13 @@ func TestWiki(t *testing.T) {
 	request("GET", lookup, "", cookie, 503)
 	checkHTML(1, "<p>初稿</p>")
 	// 旧文档手动保存时可以补齐 HTML，保留原版本和更新时间。
-	if err := tx.Exec("UPDATE wiki_documents SET html = NULL, updated_at = '2000-01-01' WHERE id = 1").Error; err != nil {
+	if err := tx.Exec("UPDATE documents SET html = NULL, updated_at = '2000-01-01' WHERE id = 1").Error; err != nil {
 		t.Fatal(err)
 	}
 	request("PUT", "documents/1", `{"title":"文档","content":"初稿","version":1}`, cookie, 200)
 	checkHTML(1, "<p>初稿</p>")
 	var unchanged bool
-	if err := tx.Raw("SELECT version = 1 AND updated_at = '2000-01-01' FROM wiki_documents WHERE id = 1").Scan(&unchanged).Error; err != nil || !unchanged {
+	if err := tx.Raw("SELECT version = 1 AND updated_at = '2000-01-01' FROM documents WHERE id = 1").Scan(&unchanged).Error; err != nil || !unchanged {
 		t.Fatalf("仅刷新 HTML 时不应产生新修订：%v", err)
 	}
 	request("GET", "books/private", "", nil, 404)
@@ -202,7 +208,7 @@ func TestWiki(t *testing.T) {
 	]}`, cookie, 201)
 	checkHTML(4, "<p>私密正文</p>")
 	checkChapters("documents/recent", nil, 4, 3, 2, 1)
-	if err := tx.Exec("UPDATE wiki_documents SET created_at = now() - interval '1 day' WHERE id > 1").Error; err != nil {
+	if err := tx.Exec("UPDATE documents SET created_at = now() - interval '1 day' WHERE id > 1").Error; err != nil {
 		t.Fatal(err)
 	}
 	checkChapters("documents/recent", nil, 1, 4, 3, 2)
@@ -263,13 +269,13 @@ func TestWiki(t *testing.T) {
 	request("GET", "documents/4", "", nil, 404)
 	request("PUT", "documents/4/visibility", show, cookie, 200)
 	request("GET", "documents/4", "", nil, 200)
-	if err := tx.Exec("UPDATE wiki_documents SET created_at = NULL WHERE id IN (1, 3)").Error; err != nil {
+	if err := tx.Exec("UPDATE documents SET created_at = NULL WHERE id IN (1, 3)").Error; err != nil {
 		t.Fatal(err)
 	}
 	checkChapters("documents/recent", nil, 4, 2, 3, 1)
 
 	// 第一页在相同创建时间处截断，第二页在没有创建时间的旧文档中截断。
-	if err := tx.Exec(`INSERT INTO wiki_documents (book_id, title, created_at)
+	if err := tx.Exec(`INSERT INTO documents (book_id, title, created_at)
 		SELECT 1, CASE WHEN n = 1 THEN '教程 Go%_示例' ELSE 'GoX' END, CASE WHEN n > 6 THEN now() END
 		FROM generate_series(1, 17) AS n`).Error; err != nil {
 		t.Fatal(err)

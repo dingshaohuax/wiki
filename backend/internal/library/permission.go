@@ -25,18 +25,18 @@ const accessFields = listed + ` AS visible, view_pwd <> '' AS password_protected
 
 // 从本文沿未隐藏的节点向上查，必须能走到根。UNION 使异常循环也会终止。
 const ancestors = `WITH RECURSIVE ancestors(id, parent_id, view_pwd) AS (
-	SELECT wiki_documents.id, wiki_documents.parent_id, wiki_documents.view_pwd
-	WHERE wiki_documents.visible OR wiki_documents.view_pwd <> ''
+	SELECT documents.id, documents.parent_id, documents.view_pwd
+	WHERE documents.visible OR documents.view_pwd <> ''
 	UNION
-	SELECT d.id, d.parent_id, d.view_pwd FROM wiki_documents d
+	SELECT d.id, d.parent_id, d.view_pwd FROM documents d
 	JOIN ancestors a ON d.id = a.parent_id WHERE d.visible OR d.view_pwd <> ''
 ) `
 
 // 目录只过滤隐藏项。公开摘要、HTML 快照和评论还要排除整条路径上的密码。
-const visibleDocument = `(wiki_documents.visible OR wiki_documents.view_pwd <> '') AND (wiki_documents.parent_id IS NULL OR EXISTS (
+const visibleDocument = `(documents.visible OR documents.view_pwd <> '') AND (documents.parent_id IS NULL OR EXISTS (
 	` + ancestors + `SELECT 1 FROM ancestors WHERE parent_id IS NULL
 ))`
-const publicDocument = `wiki_documents.visible AND wiki_documents.view_pwd = '' AND (wiki_documents.parent_id IS NULL OR (
+const publicDocument = `documents.visible AND documents.view_pwd = '' AND (documents.parent_id IS NULL OR (
 	` + ancestors + `SELECT bool_or(parent_id IS NULL) AND bool_and(view_pwd = '') FROM ancestors
 ))`
 
@@ -55,13 +55,13 @@ func loadGuardedDocument(db *gorm.DB, id int64, content bool) (guardedDocument, 
 		fields = summaryFields + ", content, chain.parents"
 	}
 	err := db.Model(&Document{}).Select(fields+", b.book_hash, chain.passwords").
-		Joins("JOIN (SELECT id AS bid, view_pwd AS book_hash FROM wiki_books WHERE "+listed+") b ON b.bid = wiki_documents.book_id").
+		Joins("JOIN (SELECT id AS bid, view_pwd AS book_hash FROM books WHERE "+listed+") b ON b.bid = documents.book_id").
 		Joins(`JOIN LATERAL (`+ancestors+`
 			SELECT json_object_agg(id, view_pwd) FILTER (WHERE view_pwd <> '') AS passwords,
 				json_object_agg(id, parent_id) FILTER (WHERE parent_id IS NOT NULL) AS parents
 			FROM ancestors HAVING bool_or(parent_id IS NULL)
 		) chain ON true`).
-		Where("wiki_documents.id = ?", id).Take(&doc).Error
+		Where("documents.id = ?", id).Take(&doc).Error
 	return doc, err
 }
 
@@ -190,7 +190,7 @@ func registerPermissions(api, admin huma.API, db *gorm.DB) {
 	for _, scope := range []string{"books", "documents"} {
 		path := "/api/" + scope + "/{id}"
 		huma.Put(admin, path+"/permission", func(ctx context.Context, in *update[PermissionInput]) (*body[Access], error) {
-			return setPermission(db.WithContext(ctx), "wiki_"+scope, in.ID, in.Body)
+			return setPermission(db.WithContext(ctx), scope, in.ID, in.Body)
 		})
 		huma.Post(api, path+"/unlock", func(ctx context.Context, in *update[UnlockInput]) (*readCookie, error) {
 			q := db.WithContext(ctx)

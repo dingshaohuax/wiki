@@ -76,7 +76,7 @@ func nextCleanup(now time.Time) time.Time {
 
 func (c *AssetCleanup) status(db *gorm.DB) (cleanupState, error) {
 	var state cleanupState
-	err := db.Table("wiki_site_settings").Select("asset_cleanup_enabled").
+	err := db.Table("site_settings").Select("asset_cleanup_enabled").
 		Where("singleton").Take(&state.Settings).Error
 	if err != nil {
 		return state, err
@@ -115,7 +115,7 @@ func registerCleanup(admin huma.API, db *gorm.DB, storage *dogecloud.Client) *As
 			}
 		}
 		q := db.WithContext(ctx)
-		if err := affected(q.Exec("UPDATE wiki_site_settings SET asset_cleanup_enabled = ? WHERE singleton", in.Body.Enabled)); err != nil {
+		if err := affected(q.Exec("UPDATE site_settings SET asset_cleanup_enabled = ? WHERE singleton", in.Body.Enabled)); err != nil {
 			return nil, err
 		}
 		state, err := c.status(q)
@@ -219,7 +219,7 @@ func cleanAssets(ctx context.Context, tx *gorm.DB, storage *dogecloud.Client, se
 		})
 	}
 	// 列举云端文件完成后才锁定引用来源。遇到正在写入的事务直接放弃，读者不受影响。
-	if err := tx.Exec("LOCK TABLE wiki_books, wiki_categories, wiki_documents IN SHARE MODE NOWAIT").Error; err != nil {
+	if err := tx.Exec("LOCK TABLE books, categories, documents IN SHARE MODE NOWAIT").Error; err != nil {
 		return huma.Error409Conflict("无法锁定资源引用，可能有内容正在保存，请稍后重试")
 	}
 	scan, err := scanAssets(tx, assets)

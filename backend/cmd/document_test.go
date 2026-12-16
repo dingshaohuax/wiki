@@ -29,24 +29,20 @@ func TestDocumentSEO(t *testing.T) {
 	defer closeDB()
 	tx := db.Begin()
 	defer tx.Rollback()
-	schema := "wiki_test_" + rand.Text()
-	if err := tx.Exec("CREATE SCHEMA " + schema + "; SET LOCAL search_path TO " + schema).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := library.Init(tx); err != nil {
+	if err := library.Init(tx, "wiki_test_"+rand.Text()); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Exec(`
-		INSERT INTO wiki_categories(name) VALUES ('开发');
-		INSERT INTO wiki_books(category_id, title, path, visible) VALUES
+		INSERT INTO categories(name) VALUES ('开发');
+		INSERT INTO books(category_id, title, path, visible) VALUES
 			(1, '手册', 'vue', true), (1, '内部手册', 'private', false), (1, '其他', 'other', true);
-		INSERT INTO wiki_documents(book_id, parent_id, slug, title, content, visible) VALUES
+		INSERT INTO documents(book_id, parent_id, slug, title, content, visible) VALUES
 			(1, NULL, '入门', 'Vue & Go', E'**公开正文**\n\n<script>alert(1)</script>\n\n[链接](javascript:alert(1))', true),
 			(1, NULL, 'hidden', '内部章节', '内部正文', false),
 			(1, 2, NULL, '内部子章节', '内部正文', true),
 			(2, NULL, NULL, '内部草稿', '内部正文', true),
 			(1, NULL, NULL, '新文档', E'![](/logo.svg)\n\n图片后的第一段', true);
-		UPDATE wiki_documents SET html = '<p id="cached"><strong>公开正文</strong></p>' WHERE id = 1`).Error; err != nil {
+		UPDATE documents SET html = '<p id="cached"><strong>公开正文</strong></p>' WHERE id = 1`).Error; err != nil {
 		t.Fatal(err)
 	}
 
@@ -156,17 +152,17 @@ func TestDocumentSEO(t *testing.T) {
 		t.Errorf("独立阅读页异常：%s", body)
 	}
 	var untouched bool
-	if err := tx.Raw("SELECT html IS NULL AND version = 1 FROM wiki_documents WHERE id = 5").Scan(&untouched).Error; err != nil || !untouched {
+	if err := tx.Raw("SELECT html IS NULL AND version = 1 FROM documents WHERE id = 5").Scan(&untouched).Error; err != nil || !untouched {
 		t.Fatalf("访问文档不应回写数据库：%v", err)
 	}
-	if err := tx.Exec("UPDATE wiki_documents SET html = '' WHERE id = 1").Error; err != nil {
+	if err := tx.Exec("UPDATE documents SET html = '' WHERE id = 1").Error; err != nil {
 		t.Fatal(err)
 	}
 	fallback := get("/book/vue/1").Body.String()
 	if !strings.Contains(fallback, "<pre>**公开正文**\n\n&lt;script&gt;alert(1)&lt;/script&gt;") || strings.Contains(fallback, "<script>alert") {
 		t.Errorf("HTML 为空字符串时应安全转义 Markdown：%s", fallback)
 	}
-	if err := tx.Exec("UPDATE wiki_documents SET visible = false, view_pwd = 'locked' WHERE id = 5").Error; err != nil {
+	if err := tx.Exec("UPDATE documents SET visible = false, view_pwd = 'locked' WHERE id = 5").Error; err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range []string{

@@ -78,7 +78,7 @@ func checkPasswordLogin(t *testing.T, db *gorm.DB, request wikiRequest, restart 
 	// 重启后，公开接口只应告诉访客本站是否支持密码登录。
 	restart()
 	var hash string
-	if err := db.Raw("SELECT password_hash FROM wiki_admin_auth").Scan(&hash).Error; err != nil || hash == "" || strings.Contains(hash, password) {
+	if err := db.Raw("SELECT password_hash FROM users").Scan(&hash).Error; err != nil || hash == "" || strings.Contains(hash, password) {
 		t.Fatalf("未保存密码哈希，错误 %v", err)
 	}
 	for _, path := range []string{"session", "site-settings"} {

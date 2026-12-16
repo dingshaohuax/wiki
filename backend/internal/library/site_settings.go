@@ -17,7 +17,7 @@ type SiteSettings struct {
 	Banner   string `json:"banner" maxLength:"2048"`
 }
 
-func (SiteSettings) TableName() string { return "wiki_site_settings" }
+func (SiteSettings) TableName() string { return "site_settings" }
 
 func LoadSiteSettings(db *gorm.DB) (SiteSettings, error) {
 	var settings SiteSettings
@@ -60,12 +60,12 @@ func registerSiteSettings(api, admin huma.API, db *gorm.DB) {
 	}
 	huma.Get(admin, documentPath, func(ctx context.Context, _ *struct{}) (*body[documentSettings], error) {
 		var out body[documentSettings]
-		err := db.WithContext(ctx).Table("wiki_site_settings").Select("reference_assets").
+		err := db.WithContext(ctx).Table("site_settings").Select("reference_assets").
 			Where("singleton").Take(&out.Body).Error
 		return &out, httpError(err)
 	})
 	huma.Put(admin, documentPath, func(ctx context.Context, in *body[documentSettings]) (*body[documentSettings], error) {
-		result := db.WithContext(ctx).Table("wiki_site_settings").Where("singleton").
+		result := db.WithContext(ctx).Table("site_settings").Where("singleton").
 			Update("reference_assets", in.Body.ReferenceAssets)
 		return in, affected(result)
 	})

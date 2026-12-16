@@ -92,7 +92,7 @@ type EditDocument struct {
 // PublicDocuments 始终按访客权限查询，管理员打开公开链接也不例外。
 func PublicDocuments(db *gorm.DB) *gorm.DB {
 	return db.Model(&Document{}).Where(publicDocument).
-		Joins("JOIN wiki_books b ON b.id = wiki_documents.book_id AND b.visible AND b.view_pwd = ''")
+		Joins("JOIN books b ON b.id = documents.book_id AND b.visible AND b.view_pwd = ''")
 }
 
 const bookFields = "id, category_id, title, description, cover, path, position, " + accessFields
@@ -119,7 +119,7 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 		if err := db.WithContext(ctx).Order("id").Find(&out.Body.Categories).Error; err != nil {
 			return nil, httpError(err)
 		}
-		count := documents(ctx, false).Select("count(*)").Where("book_id = wiki_books.id")
+		count := documents(ctx, false).Select("count(*)").Where("book_id = books.id")
 		err := books(ctx).Select(bookFields+", (?) AS document_count", count).
 			Order("position, id").Find(&out.Body.Books).Error
 		return &out, httpError(err)
@@ -156,8 +156,8 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 	huma.Get(api, "/doc/{id}", func(ctx context.Context, in *documentLinkInput) (*documentLink, error) {
 		var doc struct{ Path, DocKey string }
 		err := PublicDocuments(db.WithContext(ctx)).
-			Select("b.path, COALESCE(slug, wiki_documents.id::text) AS doc_key").
-			Where("wiki_documents.id = ?", in.ID).Take(&doc).Error
+			Select("b.path, COALESCE(slug, documents.id::text) AS doc_key").
+			Where("documents.id = ?", in.ID).Take(&doc).Error
 		if err != nil {
 			return nil, huma.ErrorWithHeaders(httpError(err), http.Header{"Cache-Control": {"no-store"}})
 		}
@@ -179,13 +179,13 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 	huma.Get(api, "/api/documents/recent", func(ctx context.Context, in *recentInput) (*body[RecentDocuments], error) {
 		const pageSize = 10
 		// 旧文档没有创建时间，统一排在末尾，仍可按 ID 继续翻页。
-		const created = "COALESCE(wiki_documents.created_at, '-infinity'::timestamptz)"
+		const created = "COALESCE(documents.created_at, '-infinity'::timestamptz)"
 		var out body[RecentDocuments]
 		q := PublicDocuments(db.WithContext(ctx)).
-			Select(`wiki_documents.id, wiki_documents.title, slug, created_at, updated_at, version,
+			Select(`documents.id, documents.title, slug, created_at, updated_at, version,
 				left(content, 16384) AS excerpt, b.title AS book_title, b.path AS book_path`)
 		if term := strings.TrimSpace(in.Query); term != "" {
-			q = q.Where("strpos(lower(wiki_documents.title), lower(?)) > 0", term)
+			q = q.Where("strpos(lower(documents.title), lower(?)) > 0", term)
 		}
 		if in.Cursor != "" {
 			date, rawID, _ := strings.Cut(in.Cursor, ",")
@@ -201,9 +201,9 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 				}
 				before = &t
 			}
-			q = q.Where("("+created+", wiki_documents.id) < (COALESCE(?::timestamptz, '-infinity'), ?)", before, id)
+			q = q.Where("("+created+", documents.id) < (COALESCE(?::timestamptz, '-infinity'), ?)", before, id)
 		}
-		err := q.Order(created + " DESC, wiki_documents.id DESC").Limit(pageSize + 1).Find(&out.Body.Documents).Error
+		err := q.Order(created + " DESC, documents.id DESC").Limit(pageSize + 1).Find(&out.Body.Documents).Error
 		if err != nil {
 			return nil, httpError(err)
 		}
@@ -321,7 +321,7 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 		}
 		doc := Document{Content: d.Content}
 		// 手动保存可单独刷新 HTML，只有标题或 Markdown 变化才算修订。
-		result := db.WithContext(ctx).Raw(`UPDATE wiki_documents
+		result := db.WithContext(ctx).Raw(`UPDATE documents
 			SET title = new_title, content = new_content, html = ?,
 				version = CASE WHEN (title, content) = (new_title, new_content) THEN version ELSE version + 1 END,
 				updated_at = CASE WHEN (title, content) = (new_title, new_content) THEN updated_at ELSE ? END
@@ -357,7 +357,7 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 	})
 	huma.Put(admin, "/api/documents/{id}/visibility", func(ctx context.Context, in *update[DocumentVisibility]) (*body[DocumentSummary], error) {
 		var out body[DocumentSummary]
-		result := db.WithContext(ctx).Raw(`UPDATE wiki_documents SET visible = ? AND view_pwd = '',
+		result := db.WithContext(ctx).Raw(`UPDATE documents SET visible = ? AND view_pwd = '',
 			view_pwd = CASE WHEN ? THEN view_pwd ELSE '' END WHERE id = ?`+returningSummary,
 			in.Body.Visible, in.Body.Visible, in.ID).Scan(&out.Body)
 		return &out, affected(result)
@@ -409,7 +409,7 @@ func saveBook(db *gorm.DB, id int64, d BookInput) (*body[Book], error) {
 		return &body[Book]{item}, affected(result)
 	}
 	// 旧表单仍可切换可见性。单独编辑手册信息时不触碰访问权限。
-	result := db.Raw(`UPDATE wiki_books SET category_id = ?, title = ?, description = ?, cover = ?,
+	result := db.Raw(`UPDATE books SET category_id = ?, title = ?, description = ?, cover = ?,
 		path = ?, position = ?, visible = coalesce(?, visible) AND view_pwd = '',
 		view_pwd = CASE WHEN ? IS FALSE THEN '' ELSE view_pwd END WHERE id = ? RETURNING `+bookFields,
 		d.CategoryID, d.Title, d.Description, d.Cover, d.Path, d.Position, d.Visible, d.Visible, id).Scan(&item)

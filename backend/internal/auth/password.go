@@ -19,7 +19,7 @@ func (a *Auth) passwordSalt(ctx context.Context) (string, error) {
 		return "", nil
 	}
 	var salt string
-	err := a.db.WithContext(ctx).Raw("SELECT salt FROM wiki_admin_auth WHERE singleton AND email = ?",
+	err := a.db.WithContext(ctx).Raw("SELECT salt FROM users WHERE singleton AND email = ?",
 		strings.ToLower(a.email)).Scan(&salt).Error
 	return salt, err
 }
@@ -47,7 +47,7 @@ func (a *Auth) loginPassword(ctx context.Context, in *passwordLoginInput) (*cook
 	// 单管理员的所有实例共享尝试次数，先占一次再计算哈希。限流不影响验证码登录。
 	var credential struct{ Salt, PasswordHash string }
 	db := a.db.WithContext(ctx)
-	result := db.Raw(`UPDATE wiki_admin_auth
+	result := db.Raw(`UPDATE users
 		SET attempts = CASE WHEN retry_at <= now() THEN 1 ELSE attempts + 1 END,
 		    retry_at = CASE WHEN retry_at <= now() THEN now() + interval '1 minute' ELSE retry_at END
 		WHERE singleton AND email = ? AND salt <> '' AND (retry_at <= now() OR attempts < 5)
@@ -70,7 +70,7 @@ func (a *Auth) loginPassword(ctx context.Context, in *passwordLoginInput) (*cook
 	if subtle.ConstantTimeCompare([]byte(hash), []byte(credential.PasswordHash)) != 1 || !strings.EqualFold(in.Body.Email, a.email) {
 		return nil, invalid
 	}
-	result = db.Exec("UPDATE wiki_admin_auth SET attempts = 0, retry_at = '-infinity' WHERE singleton AND salt = ?", credential.Salt)
+	result = db.Exec("UPDATE users SET attempts = 0, retry_at = '-infinity' WHERE singleton AND salt = ?", credential.Salt)
 	if result.Error != nil {
 		return nil, huma.Error503ServiceUnavailable("登录服务暂时不可用")
 	}
@@ -109,7 +109,7 @@ func (a *Auth) setPassword(ctx context.Context, in *setPasswordInput) (*cookieOu
 	}
 	// 同一旧会话并发提交时，只允许第一次更新成功。
 	email, salt := strings.ToLower(a.email), rand.Text()
-	result := a.db.WithContext(ctx).Exec(`UPDATE wiki_admin_auth
+	result := a.db.WithContext(ctx).Exec(`UPDATE users
 		SET email = ?, salt = ?, password_hash = ?, attempts = 0, retry_at = '-infinity'
 		WHERE singleton AND (CASE WHEN email = ? THEN salt ELSE '' END) = ?`,
 		email, salt, passwordHash(password, salt), email, current.salt)

@@ -331,18 +331,18 @@ func copyAssetLinks(ctx context.Context, db *gorm.DB, storage *dogecloud.Client,
 	}
 	values := clause.Expr{SQL: "?", Vars: []any{checks}, WithoutParentheses: true}
 	// 可见性与原地址是否还在正文中是两个独立条件。未匹配到地址不能说明用户执行过删除。
-	err := db.WithContext(ctx).Raw(`SELECT refs.pos::int AS pos, wiki_documents.title,
-		CASE WHEN NOT wiki_documents.visible AND wiki_documents.view_pwd = '' THEN 'hidden'
+	err := db.WithContext(ctx).Raw(`SELECT refs.pos::int AS pos, documents.title,
+		CASE WHEN NOT documents.visible AND documents.view_pwd = '' THEN 'hidden'
 		     WHEN NOT (`+visibleDocument+`) THEN 'ancestorHidden'
 		     WHEN NOT b.visible AND b.view_pwd = '' THEN 'private'
 		     WHEN b.view_pwd <> '' OR NOT (`+publicDocument+`) THEN 'password'
 		     ELSE 'public' END AS visibility,
-		CASE WHEN wiki_documents.id IS NULL THEN 'deleted'
-		     WHEN refs.pos <> '-1' AND wiki_documents.content !~ refs.pattern THEN 'removed'
+		CASE WHEN documents.id IS NULL THEN 'deleted'
+		     WHEN refs.pos <> '-1' AND documents.content !~ refs.pattern THEN 'removed'
 		     ELSE '' END AS source_state
 		FROM (VALUES ?) AS refs(doc_id, pos, pattern)
-		LEFT JOIN wiki_documents ON wiki_documents.id = refs.doc_id::bigint
-		LEFT JOIN wiki_books b ON b.id = wiki_documents.book_id
+		LEFT JOIN documents ON documents.id = refs.doc_id::bigint
+		LEFT JOIN books b ON b.id = documents.book_id
 		ORDER BY refs.pos::int`, values).Scan(&rows).Error
 	if err != nil {
 		return copyResult{}, err
@@ -444,7 +444,7 @@ func authorizeAsset(db *gorm.DB, scope, ref string, admin bool) error {
 		if !ok {
 			return huma.Error404NotFound("资源不存在")
 		}
-		doc, err := loadGuardedDocument(db.Where("wiki_documents.content ~ ?", assetPattern(link)), id, false)
+		doc, err := loadGuardedDocument(db.Where("documents.content ~ ?", assetPattern(link)), id, false)
 		if err != nil {
 			return httpError(err)
 		}

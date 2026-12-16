@@ -97,16 +97,13 @@ func checkPermissions(t *testing.T, tx *gorm.DB, handler http.Handler, admin *ht
 	request("GET", asset, "", nil, 404)
 	request("POST", "documents/2/unlock", `{"password":"wrong"}`, nil, 403)
 	chapter := unlock("documents/2", "chapter-secret")
-	// 升级前已经设置的口令继续有效，只检查 visible 的旧服务不再收录这些文档。
-	if err := tx.Exec("UPDATE wiki_documents SET visible = true WHERE id = 2").Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := library.Init(tx); err != nil {
+	// 重启后保留访问口令，密码文档仍禁止匿名阅读。
+	if err := library.Init(tx, testSchema); err != nil {
 		t.Fatal(err)
 	}
 	var visible bool
-	if err := tx.Raw("SELECT visible FROM wiki_documents WHERE id = 2").Scan(&visible).Error; err != nil || visible {
-		t.Fatalf("旧服务仍能公开密码文档：%v", err)
+	if err := tx.Raw("SELECT visible FROM documents WHERE id = 2").Scan(&visible).Error; err != nil || visible {
+		t.Fatalf("密码文档不应允许匿名阅读：%v", err)
 	}
 	request("PUT", parent, keep, admin, 200)
 	request("GET", "documents/4", "", chapter, 200)
@@ -127,7 +124,7 @@ func checkPermissions(t *testing.T, tx *gorm.DB, handler http.Handler, admin *ht
 	request("PUT", book, `{"permission":"password","password":"book-secret"}`, admin, 200)
 	request("PUT", "books/1", `{"categoryId":1,"path":"public","title":"手册","cover":"","description":"","position":0}`, admin, 200)
 	request("PUT", "books/1", `{"categoryId":1,"path":"public","title":"手册","cover":"","description":"","position":0,"visible":true}`, admin, 200)
-	if err := tx.Raw("SELECT visible FROM wiki_books WHERE id = 1").Scan(&visible).Error; err != nil || visible {
+	if err := tx.Raw("SELECT visible FROM books WHERE id = 1").Scan(&visible).Error; err != nil || visible {
 		t.Fatalf("编辑手册不应让旧服务公开密码手册：%v", err)
 	}
 	res := request("GET", "books/public", "", chapter, 200)

@@ -13,6 +13,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/dingshaohuax/wiki/backend/internal/dogecloud"
+	"github.com/jackc/pgx/v5"
 	_ "golang.org/x/image/webp"
 	"gorm.io/gorm"
 )
@@ -20,8 +21,10 @@ import (
 //go:embed schema.sql
 var schema string
 
-func Init(db *gorm.DB) error {
-	return db.Exec(schema).Error
+// Init 允许集成测试使用独立的临时 schema。直接用 psql 执行脚本时默认使用 wiki。
+func Init(db *gorm.DB, namespace string) error {
+	name := pgx.Identifier{namespace}.Sanitize()
+	return db.Exec(strings.ReplaceAll(schema, `"wiki"`, name)).Error
 }
 
 type CategoryDraft struct {
@@ -35,7 +38,7 @@ type Category struct {
 	CategoryDraft
 }
 
-func (Category) TableName() string { return "wiki_categories" }
+func (Category) TableName() string { return "categories" }
 
 type BookDraft struct {
 	CategoryID  int64  `json:"categoryId" minimum:"1"`
@@ -62,7 +65,7 @@ type Book struct {
 	Access
 }
 
-func (Book) TableName() string { return "wiki_books" }
+func (Book) TableName() string { return "books" }
 
 type DocumentDraft struct {
 	Title    string `json:"title" maxLength:"180"`
@@ -88,7 +91,7 @@ type Document struct {
 	Content string `json:"content"`
 }
 
-func (Document) TableName() string { return "wiki_documents" }
+func (Document) TableName() string { return "documents" }
 
 func validateCoverImage(data []byte) error {
 	if len(data) > dogecloud.MaxCoverSize {

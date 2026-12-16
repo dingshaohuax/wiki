@@ -38,13 +38,17 @@ EMAIL_PASS=replace_me
 EMAIL_FROM="知屿 Wiki <sender@example.com>"
 ```
 
-- `PGSQL_PARAMS` 也接受 PostgreSQL 连接 URL。上例适用于本机数据库，远程连接请按服务商要求配置 TLS。启动时运行[建表脚本](backend/internal/library/schema.sql)，数据库账号需要对应的建表权限。
+- `PGSQL_PARAMS` 也接受 PostgreSQL 连接 URL。上例适用于本机数据库，远程连接请按服务商要求配置 TLS。Wiki 将每条连接的 `search_path` 设为 `wiki`，无需在连接串中指定。
 - `USER_EMAIL` 是唯一的管理员和收件人。`EMAIL_USER` 与 `EMAIL_PASS` 只供 SMTP 认证，发件地址 `EMAIL_FROM` 默认取 `EMAIL_USER`。支持 587 STARTTLS 和 465 TLS。留空 `USER_EMAIL` 或未配置发信方式时，站点仅供阅读。
 - 设置 `REDIS_ADDR` 后，登录会话在 Redis 中保留 7 天，重启 Wiki 仍然有效，退出登录会立即撤销当前会话。启用登录时会在启动时检查 Redis 连接。留空 `REDIS_ADDR` 可使用内存会话，重启后需重新登录。
 - 正文、附件和封面共用多吉云。请先[配置多吉云上传和 URL 鉴权](deploy/README.md#配置多吉云上传和-url-鉴权)。`DOGECLOUD_ACCESS_KEY` 和 `DOGECLOUD_SECRET_KEY` 填多吉云 API 密钥，`DOGECLOUD_BUCKET` 填存储空间名称。
 - `DOGECLOUD_PUBLIC_URL` 填启用了全域 URL 鉴权的自定义 HTTPS 加速域名，如 `https://cdn.example.com`。末尾可带 `/`，不能包含其他路径、查询参数、片段或认证信息。`DOGECLOUD_CDN_AUTH_KEY` 填该域名的 URL 鉴权密钥。密钥只放在服务端。缺少任一项时，Wiki 停止上传和签发资源链接。
 - 验证码在发码进程中保留 5 分钟，最多尝试 5 次。未使用的验证码需等 60 秒才能重发，验证成功后可以立即请求新码。发码后若重启服务，请重新获取验证码。仅本地调试时可以用 `AUTH_LOG_CODE=true` 把验证码输出到后端终端，开启后不会发邮件。线上请关闭此项并在 HTTPS 下设 `COOKIE_SECURE=true`。
 - Task 自动加载根目录 `.env`，进程已有的环境变量优先。更改配置后需重启服务。
+
+默认启动时运行[建表脚本](backend/internal/library/schema.sql)，账号需要创建 schema 和表的权限。Wiki 只使用 `wiki` 下的 `categories`、`books`、`documents`、`site_settings` 和 `users`，Artalk 继续使用 `artalk`。设置 `WIKI_AUTO_MIGRATE=false` 时，请先[初始化数据库并授权](deploy/README.md#初始化数据库)。
+
+**全新建站不会导入或删除 `public` 下的旧表。** 新文档的编号从 1 开始。请使用独立的 Artalk 数据和 Redis 库，避免旧评论或登录会话被新站复用。定时清理默认开启，新站应使用独立的多吉云空间，避免旧站附件因缺少引用而被删除。
 
 ```sh
 task dev
@@ -60,11 +64,11 @@ task dev
 
 首次登录只能用邮箱验证码。登录后点击右上角头像，选择「账户安全」，输入两次新密码（15 至 128 个字符）并点右上角的勾。密码单独保存，下次默认用邮箱和密码登录。忘记密码可切换到「邮箱验证码登录」，再到「账户安全」里修改密码。1 分钟内连续输错 5 次会暂时限制密码登录，仍可使用验证码。
 
-用验证码登录后的 10 分钟内可直接设密或改密一次，其他情况需在保存时验证管理员邮箱。保存后其他设备的会话失效。密码以带随机盐的 Argon2id 哈希保存在 `wiki_admin_auth` 表中。更换配置中的 `USER_EMAIL` 并重启后，新邮箱需要先用验证码登录，再设置自己的密码。
+用验证码登录后的 10 分钟内可直接设密或改密一次，其他情况需在保存时验证管理员邮箱。保存后其他设备的会话失效。密码以带随机盐的 Argon2id 哈希保存在 `wiki.users` 表中。更换配置中的 `USER_EMAIL` 并重启后，新邮箱需要先用验证码登录，再设置自己的密码。
 
 点击右上角头像，选择[站点设置](http://localhost:5174/admin/settings)可修改站点信息。选择「退出登录」并确认即可退出。站点名称默认是「丁的知识库」，用作浏览器标签页和公开文档首屏的标题后缀。顶栏名称默认是「Wiki」。站点图标同时用于顶栏和浏览器标签页。首页横幅的图片、标题和副标题可以分别修改，分类页仍显示各自的名称、简介和封面。
 
-图片可以填网址，也可以选择本地文件。选图后先预览，点「保存设置」才上传图片并更新全站。清空图片后保存即可恢复内置图标或海景横幅。设置保存在 PostgreSQL 的 `wiki_site_settings` 表中。关闭自动迁移的部署请先[升级站点设置表和权限](deploy/README.md#已有站点升级站点设置)。
+图片可以填网址，也可以选择本地文件。选图后先预览，点「保存设置」才上传图片并更新全站。清空图片后保存即可恢复内置图标或海景横幅。设置保存在 PostgreSQL 的 `wiki.site_settings` 表中。
 
 点击任意页面顶栏的调色板，即可切换经典蓝、活力橙、可爱粉、微信绿和日间／夜间模式。主题在同一浏览器的各个标签页间同步，刷新后保留。手册目录旁的小圆环显示当前文档的阅读进度。
 
@@ -115,7 +119,7 @@ Wiki 在每次请求时检查访问权限，通过后返回 302，浏览器直�
 
 手动和定时清理都按已保存的引用判断。刚上传或复用的文件只要还没有被引用，就可以清理。建议等文档自动保存或导入完成后再清理，定时任务尽量避开编辑和导入时段。
 
-「定时清理」默认开启，每天北京时间 **03:00** 自动删除未引用的文件，无需打开浏览器。管理员可在「资源清理」页关闭，重启后保留开关状态。停机错过的任务不会补跑。页面显示下次执行时间和当前服务进程最近一次清理结果，重启后结果清空。生产升级见[资源清理配置](deploy/README.md#已有站点升级资源清理)。
+「定时清理」默认开启，每天北京时间 **03:00** 自动删除未引用的文件，无需打开浏览器。管理员可在「资源清理」页关闭，重启后保留开关状态。停机错过的任务不会补跑。页面显示下次执行时间和当前服务进程最近一次清理结果，重启后结果清空。
 
 ## Markdown 和 ZIP 导入导出
 
@@ -154,7 +158,7 @@ Wiki 在每次请求时检查访问权限，通过后返回 302，浏览器直�
 
 关闭 JavaScript 时可直接阅读静态正文。如果 5 秒后阅读器仍未就绪，页面也会显示静态正文。此时若已滚动到某一节，阅读器接管时会尽量保持该节标题在屏幕中的位置。
 
-新建、导入或保存文档时，后端将 Markdown 和生成的 HTML 一起写入 `wiki_documents.content` 和 `wiki_documents.html`。原生 HTML 和危险链接不会作为可执行内容写入页面。旧文档的 `html` 默认为 `NULL`，静态正文缺少 HTML 时用 `<pre>` 显示转义后的 Markdown。访问页面不会回写数据库。管理员可以在编辑模式下手动保存来补齐 HTML，标题和正文未变化时保留原版本和更新时间。
+新建、导入或保存文档时，后端将 Markdown 和生成的 HTML 一起写入 `wiki.documents.content` 和 `wiki.documents.html`。原生 HTML 和危险链接不会作为可执行内容写入页面。旧文档的 `html` 默认为 `NULL`，静态正文缺少 HTML 时用 `<pre>` 显示转义后的 Markdown。访问页面不会回写数据库。管理员可以在编辑模式下手动保存来补齐 HTML，标题和正文未变化时保留原版本和更新时间。
 
 规范链接优先使用 Slug，没有 Slug 时使用数字 ID，不包含查询参数。反向代理应传递原始 `Host`，并将 `X-Forwarded-Proto` 设为外部请求的协议，见 [Nginx 配置](deploy/nginx.conf.example)。隐藏、需要密码或不存在的文档返回 HTTP 404 和 `X-Robots-Tag: noindex`，页面不含文档数据。阅读器启动后按权限显示解锁表单或正文。
 
@@ -184,7 +188,7 @@ task start
 
 `task build` 先检查 TypeScript 并构建前端，再把资源嵌入 `dist/wiki`。运行时需要可执行文件、环境变量、PostgreSQL 和已配置的 Redis。用 `task start` 可加载本地配置，直接运行二进制时请由部署环境注入变量。Go 默认监听本机，容器内可用 `HTTP_HOST=0.0.0.0`。远程访问时由反向代理提供 HTTPS，转发原始 Host 和全部请求路径。
 
-运行 `pnpm --dir frontend test` 验证跨文档资源识别、附件查重、转码和取消。要跑真实接口检查，向当前进程提供独立的 `TEST_PGSQL_PARAMS` 后运行 `go -C backend test -race ./...`。检查会创建临时 schema 并回滚事务，未配置时跳过。多吉云请求使用模拟响应，不写入真实存储。另设 `TEST_REDIS_ADDR`、`TEST_REDIS_PASSWORD`、`TEST_REDIS_DB` 可验证跨实例登录和退出。
+运行 `pnpm --dir frontend test` 验证跨文档资源识别、附件查重、转码和取消。要跑真实接口检查，向当前进程提供独立的 `TEST_PGSQL_PARAMS` 后运行 `go -C backend test -race ./...`。检查会在独立的临时 schema 中建表并回滚事务，未配置时跳过。多吉云请求使用模拟响应，不写入真实存储。另设 `TEST_REDIS_ADDR`、`TEST_REDIS_PASSWORD`、`TEST_REDIS_DB` 可验证跨实例登录和退出。
 
 <details>
 <summary>项目初始需求</summary>

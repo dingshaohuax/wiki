@@ -114,23 +114,23 @@ func checkCleanup(t *testing.T, db *gorm.DB, cookie *http.Cookie,
 			t.Fatal(err)
 		}
 	}
-	exec(`UPDATE wiki_documents SET visible = false, view_pwd = 'protected', content = ?, html = ? WHERE id = 1`,
+	exec(`UPDATE documents SET visible = false, view_pwd = 'protected', content = ?, html = ? WHERE id = 1`,
 		"![](/api/assets/doc-42/"+dogecloud.EscapeName(doc)+")", "<img src='/wiki/assets/"+dogecloud.EscapeName(cached)+"'>")
-	exec(`UPDATE wiki_books SET cover = ? WHERE id = 1`, "/api/assets/book-cover/ABC."+dogecloud.EscapeName(book))
-	exec(`UPDATE wiki_categories SET cover = ? WHERE id = 1`, "/api/assets/category-cover/ABC."+base64.RawURLEncoding.EncodeToString([]byte(category)))
+	exec(`UPDATE books SET cover = ? WHERE id = 1`, "/api/assets/book-cover/ABC."+dogecloud.EscapeName(book))
+	exec(`UPDATE categories SET cover = ? WHERE id = 1`, "/api/assets/category-cover/ABC."+base64.RawURLEncoding.EncodeToString([]byte(category)))
 	get := func() string { return request("GET", path, "", cookie, 200).Body.String() }
 	checkEnabled := func(want bool) {
 		t.Helper()
 		checkCleanupStatus(t, get(), "wiki", want)
 		var saved bool
-		if err := db.Raw("SELECT asset_cleanup_enabled FROM wiki_site_settings WHERE singleton").Row().Scan(&saved); err != nil || saved != want {
+		if err := db.Raw("SELECT asset_cleanup_enabled FROM site_settings WHERE singleton").Row().Scan(&saved); err != nil || saved != want {
 			t.Fatalf("站点设置中清理开关应为 %t，实际为 %t，错误 %v", want, saved, err)
 		}
 	}
 	checkEnabled(true)
 	request("PUT", path, `{"enabled":false}`, cookie, 200)
 	checkEnabled(false)
-	if err := library.Init(db); err != nil {
+	if err := library.Init(db, testSchema); err != nil {
 		t.Fatal(err)
 	}
 	checkEnabled(false)
@@ -171,7 +171,7 @@ func checkCleanup(t *testing.T, db *gorm.DB, cookie *http.Cookie,
 	if !strings.Contains(hit.Body.String(), "/api/assets/import/"+dogecloud.EscapeName(reused)) {
 		t.Fatalf("旧文件未命中查重：%s", hit.Body)
 	}
-	exec(`UPDATE wiki_documents SET content = ? WHERE id = 2`, "![](/api/assets/doc-2/"+dogecloud.EscapeName(later)+")")
+	exec(`UPDATE documents SET content = ? WHERE id = 2`, "![](/api/assets/doc-2/"+dogecloud.EscapeName(later)+")")
 	names, _ := json.Marshal([]string{abandoned, doc, book, category, cached, recent, reused, later, old + "missing.png"})
 	res = request("POST", path+"/run", `{"bucket":"wiki","names":`+string(names)+`}`, cookie, 200)
 	want := []string{"wiki/assets/" + abandoned, "wiki/assets/" + recent, "wiki/assets/" + reused}

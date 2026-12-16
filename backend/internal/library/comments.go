@@ -22,8 +22,8 @@ func registerComments(admin huma.API, db *gorm.DB, client *artalk.Client) {
 				return artalk.Comment{}, huma.Error422UnprocessableEntity("文档编号无效")
 			}
 			var doc Document
-			if err := PublicDocuments(db.WithContext(ctx)).Select("wiki_documents.id").
-				Where("wiki_documents.id = ?", id).Take(&doc).Error; err != nil {
+			if err := PublicDocuments(db.WithContext(ctx)).Select("documents.id").
+				Where("documents.id = ?", id).Take(&doc).Error; err != nil {
 				return artalk.Comment{}, httpError(err)
 			}
 		}

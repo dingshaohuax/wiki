@@ -52,11 +52,8 @@ func checkSiteSettings(t *testing.T, db *gorm.DB, cookie *http.Cookie,
 	} {
 		request("PUT", "site-settings", strings.Replace(draft, from, to, 1), cookie, 422)
 	}
-	// 模拟只支持图片的旧站，升级后沿用原来的引用偏好。
-	if err := db.Exec("ALTER TABLE wiki_site_settings RENAME COLUMN reference_assets TO reference_images").Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := library.Init(db); err != nil {
+	// 重启后保留管理员设置的引用偏好。
+	if err := library.Init(db, testSchema); err != nil {
 		t.Fatal(err)
 	}
 	checkDocuments(request("GET", documents, "", cookie, 200), true)
@@ -66,8 +63,8 @@ func checkSiteSettings(t *testing.T, db *gorm.DB, cookie *http.Cookie,
 		t.Fatalf("公开站点设置不应包含文档设置：%s", public.Body)
 	}
 	checkDocuments(request("PUT", documents, `{"referenceAssets":false}`, cookie, 200), false)
-	// 再次启动时不能用旧设置覆盖升级后选择的复制模式。
-	if err := library.Init(db); err != nil {
+	// 再次启动时保留切换后的复制模式。
+	if err := library.Init(db, testSchema); err != nil {
 		t.Fatal(err)
 	}
 	checkDocuments(request("GET", documents, "", cookie, 200), false)

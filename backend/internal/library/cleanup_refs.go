@@ -18,10 +18,10 @@ func referencedAssets(db *gorm.DB, assets []dogecloud.Asset) (map[string]bool, e
 		return used, nil
 	}
 	index := indexAssetNames(assets)
-	rows, err := db.Raw(`SELECT content, coalesce(html, '') FROM wiki_documents
-		UNION ALL SELECT cover, '' FROM wiki_categories
-		UNION ALL SELECT cover, '' FROM wiki_books
-		UNION ALL SELECT icon, banner FROM wiki_site_settings`).Rows()
+	rows, err := db.Raw(`SELECT content, coalesce(html, '') FROM documents
+		UNION ALL SELECT cover, '' FROM categories
+		UNION ALL SELECT cover, '' FROM books
+		UNION ALL SELECT icon, banner FROM site_settings`).Rows()
 	if err != nil {
 		return nil, err
 	}

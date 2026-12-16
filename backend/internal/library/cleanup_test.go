@@ -44,11 +44,7 @@ func TestScheduledCleanup(t *testing.T) {
 	defer closeDB()
 	tx := db.Begin()
 	defer tx.Rollback()
-	schema := "cleanup_test_" + rand.Text()
-	if err := tx.Exec("CREATE SCHEMA " + schema + "; SET LOCAL search_path TO " + schema).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := Init(tx); err != nil {
+	if err := Init(tx, "cleanup_test_"+rand.Text()); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("DOGECLOUD_ACCESS_KEY", "test")
@@ -64,10 +60,10 @@ func TestScheduledCleanup(t *testing.T) {
 	// 同一秒上传的文件，已用于封面、站点图标和首页横幅的对象都应保留。
 	prefix := "RBNvo1WzZ4oRRq0W9-hkng_" + time.Now().In(cleanupZone).Format("20060102-150405") + "_"
 	cover, icon, banner := prefix+"0.png", prefix+"1.png", prefix+"2.png"
-	if err := tx.Exec("INSERT INTO wiki_categories (name, cover) VALUES (?, ?)", "分类", "/api/assets/category-cover/ABC."+cover).Error; err != nil {
+	if err := tx.Exec("INSERT INTO categories (name, cover) VALUES (?, ?)", "分类", "/api/assets/category-cover/ABC."+cover).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := tx.Exec("UPDATE wiki_site_settings SET icon = ?, banner = ?", assetLink(siteIcon, icon), assetLink(siteBanner, banner)).Error; err != nil {
+	if err := tx.Exec("UPDATE site_settings SET icon = ?, banner = ?", assetLink(siteIcon, icon), assetLink(siteBanner, banner)).Error; err != nil {
 		t.Fatal(err)
 	}
 	http.DefaultTransport = cleanupTransport(func(req *http.Request) (*http.Response, error) {
@@ -110,7 +106,7 @@ func TestScheduledCleanup(t *testing.T) {
 		state.NextRun == nil || !state.NextRun.After(run.At) || !slices.Equal(batches, []int{100, 1}) {
 		t.Fatalf("计划执行有误：%+v 批次 %v", run, batches)
 	}
-	if err := tx.Exec("UPDATE wiki_site_settings SET asset_cleanup_enabled = false WHERE singleton").Error; err != nil {
+	if err := tx.Exec("UPDATE site_settings SET asset_cleanup_enabled = false WHERE singleton").Error; err != nil {
 		t.Fatal(err)
 	}
 	state, err = c.run(t.Context(), nil)
