@@ -252,8 +252,10 @@ dialog.modal::backdrop { background: #15293155; backdrop-filter: blur(3px) }
 .auth-method button { flex: 1; min-height: 36px; border-radius: 7px; color: var(--muted) }
 .auth-method button:hover:enabled { color: var(--accent) }
 .auth-method button[aria-pressed=true] { background: var(--playground-surface); color: var(--accent); font-weight: 600 }
-.auth-form label {
-  display: grid; grid-template-columns: 3em minmax(0, 1fr); gap: 12px; align-items: center;
+.password-form { --label-width: 4em }
+.password-form small > span { display: inline-block }
+:is(.auth-form, .password-form) label {
+  display: grid; grid-template-columns: var(--label-width, 3em) minmax(0, 1fr); gap: 12px; align-items: center;
 }
 .code-field, .cover-field { display: flex; gap: 10px; align-items: flex-end }
 .code-field label, .cover-field > :first-child { flex: 1; min-width: 0 }
@@ -377,7 +379,7 @@ form:has(.cover-field) label, .cover-selected {
   .manage .btn { padding-inline: 7px; font-size: 13px; gap: 4px }
 }
 @media (max-width: 500px), (min-width: 600px) and (max-height: 540px) {
-  .modal.book-form, .modal.auth-form { padding: 16px }
+  .modal.book-form, .modal.auth-form, .modal.password-form { padding: 16px }
   .book-form form { --label-gap: 10px; gap: 11px }
   .code-field, .cover-field { gap: 6px }
   .cover-field .btn { padding-inline: 9px; gap: 4px }
@@ -396,6 +398,7 @@ form:has(.cover-field) label, .cover-selected {
   .book-form label:has(.path-field) { grid-area: 4 / 1 }
 }
 @media (max-width: 365px) {
+  .password-form .code-field .btn { min-width: 6em; padding-inline: 6px }
   .wrap.topbar { gap: 6px }
   .search > svg { display: none }
   .books { grid-template-columns: minmax(0, 1fr) }
