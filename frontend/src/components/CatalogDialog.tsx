@@ -91,7 +91,11 @@ export default function CatalogDialog({ edit, data, selected, close, done }: {
             placeholder="vue-guide" title="/book/ 后填写小写英文字母、数字，可用短横线分隔" />
         </span></label>
       </>}
-      <label><span className="description-label">简介</span><textarea name="description" maxLength={500} rows={2} defaultValue={item?.description} /></label>
+      <label><span className="description-label" id="description-label">简介</span>
+        <textarea name="description" maxLength={500} rows={category ? 3 : 2} defaultValue={item?.description}
+          aria-labelledby="description-label" aria-describedby={category ? 'description-hint' : undefined} />
+        {category && <small id="description-hint">支持基础 Markdown 语法</small>}
+      </label>
       <div className="cover-field">
         {preview ? <div className="cover-selected">封面
           <div className="cover-preview">

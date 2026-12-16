@@ -8,6 +8,7 @@ import {
 import { permissionOf, request, type Library as Catalog, type RecentDocument, type Session } from '../api/wiki'
 import CatalogDialog, { type Edit } from '../components/CatalogDialog'
 import Comments from '../components/Comments'
+import MarkdownDescription from '../components/MarkdownDescription'
 import { useSite } from '../components/Site'
 import SiteBanner from '../components/SiteBanner'
 
@@ -103,7 +104,7 @@ export default function Library({ session, search, page, dark }: {
               </Link>
               <span>{group.length} 本</span>
             </h2>
-            {c.description && <p>{c.description}</p>}
+            <MarkdownDescription content={c.description} variant="compact" />
           </header>
           {group.map(renderBook)}
         </section>

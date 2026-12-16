@@ -138,14 +138,17 @@ export default function Settings() {
               <input required maxLength={80} value={form.title} onChange={e => change({ title: e.target.value })} />
             </label>
             <label className="settings-field">副标题
-              <textarea maxLength={200} rows={2} value={form.subtitle} placeholder="选填" onChange={e => change({ subtitle: e.target.value })} />
+              <textarea maxLength={200} rows={3} value={form.subtitle} placeholder="选填" aria-describedby="subtitle-hint"
+                onChange={e => change({ subtitle: e.target.value })} />
             </label>
+            <small id="subtitle-hint">支持基础 Markdown 语法</small>
           </section>
           <small>支持上传 JPG、PNG、WebP 和 GIF，压缩后每张不超过 5 MiB。</small>
         </fieldset>
         <aside>
           <h2><LuEye />实时预览</h2>
-          <div className="settings-preview">
+          {/* 预览中的链接只展示样式，避免跳转丢失未保存的设置。 */}
+          <div className="settings-preview" inert>
             <div className="preview-tabs"><i /><div><SiteBrand icon={icon} name={'最近发布 · ' + form.name} /></div></div>
             <div className="preview-header"><div className="brand"><SiteBrand icon={icon} name={form.brand} /></div></div>
             <SiteBanner title={form.title} subtitle={form.subtitle} image={preview(form.banner)} />

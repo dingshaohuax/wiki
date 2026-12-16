@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import MarkdownDescription from './MarkdownDescription'
 
 export default function SiteBanner({ title, subtitle, image, category, children }: {
   title: string; subtitle: string; image?: string; category?: boolean; children?: ReactNode
@@ -7,7 +8,7 @@ export default function SiteBanner({ title, subtitle, image, category, children 
     {image && <img alt="" key={image} className="hero-image" src={image} onError={e => { e.currentTarget.hidden = true }} />}
     <div className="hero-text">
       {children ? <h1>{title}</h1> : <strong>{title}</strong>}
-      <p>{subtitle}</p>
+      <MarkdownDescription content={subtitle} variant="banner" />
       {children}
     </div>
   </section>

@@ -56,8 +56,8 @@
   content: ''; position: absolute; inset: 0; background: linear-gradient(to right, #ecf6f1df, #ecf6f1aa 42%, transparent 75%);
 }
 .settings-preview .hero-text { width: 67% }
-.settings-preview .hero strong { display: block; font-size: 23px }
-.settings-preview .hero p { margin-top: 6px; font-size: 12px; max-width: none }
+.settings-preview .hero-text > strong { display: block; font-size: 23px }
+.settings-preview .markdown-description { margin-top: 6px; font-size: 12px; max-width: none }
 @media (max-width: 860px) {
   .settings { max-width: 580px; padding-block: 18px 42px }
   .settings h1 { font-size: 23px }
@@ -68,7 +68,7 @@
   .settings-preview { margin-top: 12px }
   .settings-preview .hero { margin: 12px; min-height: 105px; padding: 16px }
   .settings-preview .hero-text, .settings-preview .hero.custom .hero-text { width: 78% }
-  .settings-preview .hero strong { font-size: 20px }
+  .settings-preview .hero-text > strong { font-size: 20px }
   .settings .btn { padding-inline: 10px }
   .settings-field :is(input, textarea) { font-size: 16px }
 }
