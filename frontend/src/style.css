@@ -12,7 +12,21 @@ a { color: inherit; text-decoration: none }
 button, input, textarea, select { color: inherit; font: inherit }
 button { padding: 0; border: none; background: none; cursor: pointer }
 button:disabled { cursor: not-allowed; opacity: .48 }
-:focus-visible { outline: 3px solid var(--playground-focus, #1765d8); outline-offset: 3px }
+/* 编辑器会按需加载自己的焦点外框。高对比度模式下保留系统焦点提示。 */
+@media (forced-colors: none) {
+  :focus { outline: none !important }
+  :is(.md-editor-dialog, .md-editor-theme) :is(input, textarea):not([type=checkbox], [type=radio]):focus { box-shadow: none }
+  .react-mathtype-editor { --mathtype-focus-ring: transparent }
+}
+:is(input, textarea, select):focus, :is(.search, .path-field):focus-within,
+.category-select button:is(:focus-visible, [aria-expanded=true]) {
+  --playground-control-border: color-mix(in srgb, var(--accent) 70%, var(--playground-surface));
+}
+.md-editor-code-language-search:focus { border-color: var(--playground-control-border) }
+:is(button, a, summary, [role=button], .document-section-title):focus-visible {
+  box-shadow: inset 0 -2px currentColor;
+}
+input:is([type=checkbox], [type=radio]):focus-visible { box-shadow: 0 2px currentColor }
 button, a { -webkit-tap-highlight-color: transparent }
 .btn, .icon-btn, .back-link {
   display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
@@ -48,7 +62,6 @@ button, a { -webkit-tap-highlight-color: transparent }
 .topbar .reader-tools > .account-avatar svg { font-size: 20px; stroke-width: 2 }
 #account-menu { position-anchor: auto; min-width: 154px; border-radius: 12px; padding: 5px; margin-top: 4px }
 #account-menu :is(a, button) { padding-inline: 12px; min-height: 40px; gap: 10px }
-.account-avatar:focus-visible, #account-menu :focus-visible { outline: 1px solid var(--accent); outline-offset: -1px }
 #account-menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 8px }
 .account-saved {
   position: fixed; z-index: 70; top: 18px; left: 50%; transform: translateX(-50%); pointer-events: none;
@@ -61,8 +74,8 @@ button, a { -webkit-tap-highlight-color: transparent }
 .brand span { overflow: hidden; text-overflow: ellipsis }
 .back-link { color: var(--muted) }
 .search { background: color-mix(in srgb, var(--ink) 4%, var(--playground-surface)); border: 1px solid var(--line); border-radius: 9px; width: 262px; height: 37px; padding: 0 10px 0 13px; color: var(--muted); gap: 9px }
-.search:focus-within { border-color: var(--accent); background: var(--playground-surface) }
-.search input { flex: 1; min-width: 0; padding: 0; font-size: 14px; border: none; background: transparent; outline: none; color: var(--ink) }
+.search:focus-within { border-color: var(--playground-control-border); background: var(--playground-surface) }
+.search input { flex: 1; min-width: 0; padding: 0; font-size: 14px; border: none; background: transparent; color: var(--ink) }
 .search input::placeholder { color: var(--muted) }
 .search kbd { background: var(--playground-surface); padding: 2px 6px; line-height: 1.1; border: 1px solid var(--line); border-radius: 5px; font-size: 13px }
 .search .icon-btn { width: 21px }
@@ -112,9 +125,9 @@ html[data-vizel-theme="dark"] .hero :is(.markdown-description, .stats, .stats sv
   max-width: 15em; text-overflow: ellipsis; overflow: hidden; flex-shrink: 0;
 }
 .categories .tab[aria-current=page], .categories .tab:hover, .back-link:hover { color: var(--accent) }
+.categories .tab:focus-visible { background: var(--playground-hover, #edf4ff); box-shadow: none }
 .categories .tab[aria-current=page] { font-weight: 650 }
 .categories .tab[aria-current=page]::after { position: absolute; content: ''; inset: auto 0 0; height: 3px; border-radius: 3px; background: var(--accent) }
-.categories :focus-visible { outline-offset: -3px }
 .library:has(> .wiki-comments) { padding-bottom: 16px }
 .wiki-comments { position: relative }
 .wiki-comments > .artalk { min-height: 0 }
@@ -176,11 +189,9 @@ html[data-vizel-theme="dark"] .hero :is(.markdown-description, .stats, .stats sv
   & > .notice { display: block }
 }
 .wiki-comments .atk-main-editor :is(input, textarea):focus {
-  outline: none;
   caret-color: var(--accent);
   background-color: color-mix(in srgb, var(--ink) 4%, var(--at-color-bg));
 }
-.wiki-comments .atk-main-editor button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
 .wiki-comments .atk-main-editor .atk-bottom .atk-send-btn { background: var(--playground-primary); border-radius: 7px; min-height: 36px }
 .books { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 23px 21px }
 .books.book-groups { row-gap: 56px }
@@ -197,7 +208,7 @@ html[data-vizel-theme="dark"] .hero :is(.markdown-description, .stats, .stats sv
 }
 .book:hover { box-shadow: 0 7px 20px #19444510; transform: translateY(-2px) }
 .open-book { height: 100%; display: flex; flex-direction: column }
-.open-book:focus-visible { outline: none }
+.open-book:focus-visible { box-shadow: none }
 .open-book:focus-visible .book-title { text-decoration: underline; text-underline-offset: 3px }
 .cover { position: relative; aspect-ratio: 2/1; overflow: hidden; background: color-mix(in srgb, var(--ink) 4%, var(--playground-surface)) }
 .cover:not(:has(> img)) { background: #e6efee url(/covers/sea.svg) 86% center/cover no-repeat }
@@ -280,7 +291,6 @@ dialog.modal::backdrop { background: #15293155; backdrop-filter: blur(3px) }
   border: 1px solid var(--playground-control-border); background: var(--playground-surface); border-radius: 8px; min-width: 0;
 }
 .modal textarea { resize: vertical }
-.modal input:focus, .modal textarea:focus { outline: 2px solid var(--accent) }
 .auth-method {
   display: flex; gap: 4px; padding: 4px; border-radius: 10px;
   background: color-mix(in srgb, var(--ink) 6%, var(--playground-surface));
@@ -302,17 +312,13 @@ dialog.modal::backdrop { background: #15293155; backdrop-filter: blur(3px) }
 .auth-message [aria-hidden] { visibility: hidden }
 .category-select button {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  transition: border-color .15s, box-shadow .15s;
+  transition: border-color .15s;
 }
 .category-select button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .category-select svg { flex: none; font-size: 16px; color: var(--accent) }
 .category-select button svg { color: var(--muted); transition: transform .15s }
 .category-select button:hover { border-color: var(--accent) }
-:is(.auth-form, .password-form) input:focus,
-form:has(.cover-field) label > :is(input:not([type=checkbox]):focus, textarea:focus, .path-field:focus-within),
-.category-select button:is(:focus-visible, [aria-expanded=true]) {
-  outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
-}
+.category-select button:focus-visible { box-shadow: none }
 .category-select button[aria-expanded=true] svg { color: var(--accent); transform: rotate(180deg) }
 .category-select [role=listbox] {
   width: min(240px, 85vw); max-height: min(246px, 40dvh); padding: 5px;
@@ -355,7 +361,7 @@ form:has(.cover-field) label, .cover-selected {
   display: flex; align-items: center; padding: 0 10px; white-space: nowrap; color: var(--muted);
   border-right: 1px solid var(--line); border-radius: 7px 0 0 7px; background: color-mix(in srgb, var(--ink) 4%, transparent);
 }
-.modal .path-field input { border: 0; padding-left: 10px; outline: none }
+.modal .path-field input { border: 0; padding-left: 10px }
 @media (max-width: 1120px) {
   .books { grid-template-columns: repeat(3, minmax(0, 1fr)) }
   .hero { min-height: 205px; background-position: 56% center }

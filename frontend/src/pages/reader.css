@@ -274,7 +274,6 @@ html:not([data-reader-booting]) #root:has(~ #initial-article) .reader-shell {
 .chapter-dialog .md-editor-dialog-form { gap: 14px; }
 .chapter-dialog p, .chapter-dialog input { font-size: 14px; line-height: 1.5; }
 .chapter-dialog input { min-width: 0; padding: 8px 12px; border: 1px solid var(--playground-control-border); background: var(--playground-surface); border-radius: 6px; }
-.chapter-dialog input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .chapter-dialog .chapter-hint { color: var(--muted); }
 .duplicate-hint > div + div { margin-top: 12px; }
 .duplicate-hint svg { vertical-align: -.14em; margin-inline-end: 6px; font-size: 16px; }
@@ -384,11 +383,6 @@ html:not([data-reader-booting]) #root:has(~ #initial-article) .reader-shell {
     background: var(--playground-progress);
     content: "";
   }
-}
-
-.reader-outline-item:focus-visible,
-.reader-outline-top:focus-visible {
-  outline: 2px solid var(--playground-focus, #07f);
 }
 
 .reader-outline-divider {
@@ -536,7 +530,7 @@ html:not([data-reader-booting]) #root:has(~ #initial-article) .reader-shell {
   border: 0;
 }
 textarea.reader-title { field-sizing: content; resize: none; background: transparent; }
-textarea.reader-title:focus { outline: 0; box-shadow: 0 1px var(--accent); }
+textarea.reader-title:focus { box-shadow: 0 1px var(--accent); }
 .reader-meta { font-size: 13px; color: var(--muted); margin: 12px 0 4px; padding-inline: var(--md-editor-padding-inline); flex-wrap: wrap; }
 .reader-meta > span, .reader-meta > button { margin-left: 6px; }
 .reader-meta .artalk-page-vote-up:not([hidden]) {
