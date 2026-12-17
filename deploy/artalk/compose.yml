@@ -1,0 +1,41 @@
+services:
+  wiki-artalk:
+    image: artalk/artalk-go:2.10.1
+    container_name: wiki-artalk
+    restart: unless-stopped
+    networks:
+      web:
+        aliases: [artalk]
+      pg: {}
+    volumes:
+      - ./data:/data
+    env_file:
+      - .env
+    environment:
+      TZ: Asia/Shanghai
+      ATK_HOST: "0.0.0.0"
+      ATK_PORT: "23366"
+      ATK_LOCALE: zh-CN
+      ATK_SITE_DEFAULT: "${ATK_SITE_DEFAULT:?请填写评论站点名}"
+      ATK_SITE_URL: "${ATK_SITE_URL:?请填写 Wiki 地址}"
+      ATK_TRUSTED_DOMAINS: "${ATK_TRUSTED_DOMAINS:?请填写 Wiki 和评论域名}"
+      ATK_DB_TYPE: pgsql
+      ATK_DB_HOST: "${ATK_DB_HOST:-postgres}"
+      ATK_DB_PORT: "5432"
+      ATK_DB_NAME: "${ATK_DB_NAME:-wiki}"
+      ATK_DB_USER: wiki_artalk
+      ATK_DB_PASSWORD: "${ATK_DB_PASSWORD:?请填写 wiki_artalk 的数据库密码}"
+      ATK_DB_TABLE_PREFIX: atk_
+      ATK_APP_KEY: "${ATK_APP_KEY:?请填写 Artalk 应用密钥}"
+      ATK_CACHE_ENABLED: "false"
+      ATK_IMG_UPLOAD_ENABLED: "false"
+      ATK_MODERATOR_PENDING_DEFAULT: "false"
+      ATK_HTTP_PROXY_HEADER: X-Real-IP
+
+networks:
+  web:
+    external: true
+    name: nginx_default
+  pg:
+    external: true
+    name: postgres_default
