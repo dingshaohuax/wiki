@@ -28,7 +28,7 @@ func registerComments(admin huma.API, db *gorm.DB, client *artalk.Client) {
 			}
 		}
 		comment, err := client.Get(ctx, in.ID)
-		if err == nil && (comment.ID != in.ID || comment.Site != "知屿 Wiki" || comment.Page != in.PageKey) {
+		if err == nil && (comment.ID != in.ID || comment.Site != client.Site || comment.Page != in.PageKey) {
 			return artalk.Comment{}, huma.Error404NotFound("未找到此页评论")
 		}
 		return comment, err

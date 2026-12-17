@@ -4,7 +4,7 @@ import Editor, { AssetActionContext, EditorDialog, type EditorTheme } from '@din
 import {
   LuArrowLeft, LuArrowRight, LuBookOpen, LuEyeOff, LuFilePlus2, LuListPlus, LuMenu, LuPlus,
 } from 'react-icons/lu'
-import { permissionOf, request, type Access, type Article, type Book, type BookSection, type DocumentNode, type DocumentSummary, type Permission, type Session } from '../api/wiki'
+import { commentConfig, permissionOf, request, type Access, type Article, type Book, type BookSection, type DocumentNode, type DocumentSummary, type Permission, type Session } from '../api/wiki'
 import { isSvgCover, uploadFile } from '../api/upload'
 import useAssetAction from '../components/useAssetAction'
 import { replaceAssetLink } from '../components/documentLinks'
@@ -61,7 +61,8 @@ export default function Reader({ session, ...props }: ReaderProps & { session?: 
 }
 
 function BookReader({ path, appearance, session }: ReaderProps & { session: Session }) {
-  const { admin, artalkServer } = session
+  const { admin } = session
+  const comments = commentConfig(session)
   const { titleSuffix } = useSite()
   const location = useLocation()
   const navigate = useNavigate()
@@ -70,7 +71,7 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
   const [page, setPage] = useState<Manual>()
   const [error, setError] = useState('')
   const [mode, setMode] = useState<Mode>(() => {
-    if (artalkServer && new URLSearchParams(location.search).has('atk_comment')) return 'read'
+    if (comments && new URLSearchParams(location.search).has('atk_comment')) return 'read'
     try { if (admin && localStorage.getItem(preference) === 'true') return 'write' } catch { /* 可禁用本地存储 */ }
     return 'read'
   })
@@ -339,7 +340,7 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
   const { book } = page
   const showSkeleton = loading?.slow || (!passwordTarget && !error && documents.length > 0 && (!article || waitingForEditor))
   // 读写切换会复用正文，评论和点赞以刚加载的只读目录为准。
-  const commentsServer = publicPath && !showSkeleton ? artalkServer : undefined
+  const showComments = publicPath && !showSkeleton && comments
 
   async function unlock(password: string) {
     if (!passwordTarget || busy) return
@@ -831,7 +832,7 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
               e.preventDefault()
               if (source) sourceInput.current?.focus()
               else instance.current?.commands.focus('start')
-            }} /> : <ReaderHeading article={article} voteButton={commentsServer ? voteButton : undefined} />}
+            }} /> : <ReaderHeading article={article} voteButton={showComments ? voteButton : undefined} />}
           <div className="reader-body" hidden={source} data-empty={editing && !article.content}
             onCompositionStart={compositionStart} onCompositionEnd={() => {
               const editor = instance.current
@@ -858,8 +859,8 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
           {index > 0 && <Link rel="prev" {...chapterLink(documents[index - 1])}><span><LuArrowLeft />上一篇</span>{documents[index - 1].title}</Link>}
           {documents[index + 1] && <Link rel="next" {...chapterLink(documents[index + 1])}><span>下一篇<LuArrowRight /></span>{documents[index + 1].title}</Link>}
         </nav>}
-        {commentsServer && <Comments key={`comments-${article.id}`} server={commentsServer} dark={appearance === 'dark'}
-          article={article} voteButton={voteButton} canManage={session.commentAdmin} />}
+        {showComments && <Comments key={`comments-${article.id}`} {...comments} dark={appearance === 'dark'}
+          article={article} voteButton={voteButton} />}
       </>}
     </article>
     {(article || showSkeleton) && !source && <ReaderOutline items={article && !previewBody ? outline : undefined}

@@ -49,13 +49,13 @@ func run() error {
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 	}
-	log.Printf("知屿 Wiki  http://%s", server.Addr)
+	log.Printf("Wiki  http://%s", server.Addr)
 	return server.ListenAndServe()
 }
 
 func newHandler(db *gorm.DB, admin *auth.Auth) (http.Handler, *library.AssetCleanup) {
 	mux := http.NewServeMux()
-	config := huma.DefaultConfig("知屿 Wiki", "1.0.0")
+	config := huma.DefaultConfig("Wiki", "1.0.0")
 	config.DocsPath = "/api/docs"
 	config.OpenAPIPath = "/api/openapi"
 	config.CreateHooks = nil

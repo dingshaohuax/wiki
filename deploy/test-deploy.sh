@@ -16,6 +16,7 @@ for f in deploy/update-wiki.sh "${files[@]}"; do
 done
 printf 'PGSQL_PARAMS="host=localhost password=REPLACE_DB_PASSWORD dbname=wiki"\n' > "$pkg/.env.example"
 sed 's/REPLACE_DB_PASSWORD/test-only/' "$pkg/.env.example" > "$tmp/config"
+printf 'ARTALK_SITE="Team Notes"\n' >> "$tmp/config"
 
 # 非交互 Bash 会在执行发布入口和解包后的安装脚本前分别加载这些函数。
 cat > "$tmp/mocks" <<'MOCKS'
@@ -62,7 +63,7 @@ MOCKS
 
 run() {
   result=0
-  env -i PATH=/usr/bin:/bin HOME="$tmp" BASH_ENV="$tmp/mocks" \
+  env -i PATH=/usr/bin:/bin:/sbin HOME="$tmp" BASH_ENV="$tmp/mocks" \
     app="$app" units="$units" scenario="$scenario" bash "$@" > "$tmp/output" 2>&1 || result=$?
 }
 publish() {

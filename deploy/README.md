@@ -31,6 +31,8 @@ bash deploy/install-wiki.sh
 
 **现有服务器只需填好 `/opt/wiki/.env`，然后合入 `main`。** 无需提前上传程序或创建服务。保留 Nginx UI 中已启用的 `Zhiyu`，首次发布前不要手动创建同名新站。
 
+首次升级到支持 `ARTALK_SITE` 的版本时，若要继续使用原评论站点，请在发布前将原站点名写入 `/opt/wiki/.env`。未设置时新版会使用 `Wiki`。发布脚本会保留已有的 `.env`。
+
 1. [GitHub Actions](../.github/workflows/deploy.yml) 构建并上传 Wiki、服务模板和发布脚本。[安装脚本](install-wiki.sh) 校验生产配置，将权限设为 `root:root 0600`，保留文件内容，安装并启动 `wiki.service`。默认不开启自动建表。
 2. [站点脚本](nginx_ui.py) 复用现有证书、续签规则和评论代理，先在 Nginx UI 内部用 HTTPS 检查 Wiki 首页、`/api/library`、评论管理页和 `/api/v2/version`。全部通过后启用下表中的两个站点，停用 `Zhiyu`，再通过正式域名复查。整个过程无需重启 Artalk。
 3. **发布成功后，可以在 Nginx UI 中手动删除已停用的 `Zhiyu` 站点**。保留共用证书和 Artalk 的程序、配置及数据。此后发布只更新并验证 Wiki，保留面板里的站点修改。
@@ -183,12 +185,15 @@ unset WIKI_DB_PASSWORD ATK_DB_PASSWORD ATK_APP_KEY
 | `EMAIL_SMTP_HOST`、`EMAIL_SMTP_PORT` | 邮件服务商的 SMTP 服务器，587 使用 STARTTLS，465 使用 TLS |
 | `EMAIL_USER`、`EMAIL_PASS`、`EMAIL_FROM` | 发件账号、授权码和发件人。只读站点可将这六个邮件变量全部留空 |
 | `ARTALK_SERVER` | 读者浏览器可访问的 `https://comments.example.com`，无路径。`/artalk/` 仅用于本地 Vite 代理 |
+| `ARTALK_SITE` | 评论站点名，默认 `Wiki`。与评论服务的 `ATK_SITE_DEFAULT` 和数据库策略一致，区分大小写 |
 | `REDIS_ADDR` | 默认留空，重启后需重新登录。要持久化会话可执行 `apt-get install -y redis-server`、`systemctl enable --now redis-server`，再填 `127.0.0.1:6379`、`REDIS_PASSWORD` 和独立的 `REDIS_DB` |
 | `DOGECLOUD_*` | 没有上传需求时全部留空。开通前先看[多吉云配置](#配置多吉云上传和-url-鉴权) |
 
 保留 `AUTH_LOG_CODE=false`、`COOKIE_SECURE=true`，从 HTTPS 域名登录。`WIKI_TRUST_PROXY=true` 仅适合这里由本机 Nginx 覆盖真实 IP 请求头的部署。
 
-核对 `/etc/zhiyu/artalk.env`。`ATK_SITE_DEFAULT` 必须为 **知屿 Wiki**，要与页面及数据库策略一致。`ATK_SITE_URL` 填 Wiki 域名，`ATK_TRUSTED_DOMAINS` 同时包含两个带协议的站点地址，用空格分隔。保留 `ATK_DB_TYPE=pgsql`、`ATK_DB_TABLE_PREFIX=atk_` 和 `ATK_CACHE_ENABLED=false`，让评论可见性随文档权限及时更新。
+核对 `/etc/zhiyu/artalk.env`。`ATK_SITE_DEFAULT` 使用与 Wiki 的 `ARTALK_SITE` 相同的值。`ATK_SITE_URL` 填 Wiki 域名，`ATK_TRUSTED_DOMAINS` 同时包含两个带协议的站点地址，用空格分隔。保留 `ATK_DB_TYPE=pgsql`、`ATK_DB_TABLE_PREFIX=atk_` 和 `ATK_CACHE_ENABLED=false`，让评论可见性随文档权限及时更新。
+
+已支持 `ARTALK_SITE` 的版本切换站点时，同步更新两个服务的配置，按下节重新应用可见性策略，再重启服务。无需重新编译或执行 `init.sql`。旧站点的评论保留在原表中，不会迁入新站点。
 
 Artalk 回复通知使用自己的 `ATK_EMAIL_*`，默认关闭。如需邮件通知，填写发件地址、SMTP 主机、端口、用户名和密码后启用 `ATK_EMAIL_ENABLED=true`。若要先审核再展示新评论，设置 `ATK_MODERATOR_PENDING_DEFAULT=true`。
 
@@ -207,9 +212,12 @@ systemd-run --wait --collect --pty \
 
 Artalk 2.10.1 在执行管理命令时也会建表。先确认已在 PostgreSQL 中看到管理员，再执行[评论可见性策略](artalk/visibility.sql)。如果管理员数为 0 或表不存在，请先检查配置，暂不开放评论域名。
 
+`psql` 从环境变量 `ARTALK_SITE` 读取站点名并写入策略。下面示例使用 `Wiki`，请替换为实际值。单独运行的数据库进程不会读取 Wiki 的 `.env`。
+
 ```bash
 runuser -u postgres -- psql -X -d wiki -c 'SELECT count(*) AS admins FROM artalk.atk_users WHERE is_admin;'
-runuser -u postgres -- psql -X -d wiki -f - < deploy/artalk/visibility.sql
+export ARTALK_SITE='Wiki'
+runuser -u postgres -- env ARTALK_SITE="$ARTALK_SITE" psql -X -d wiki -f - < deploy/artalk/visibility.sql
 runuser -u postgres -- psql -X -d wiki <<'SQL'
 SELECT relname, relrowsecurity, relforcerowsecurity
 FROM pg_class
@@ -243,7 +251,7 @@ curl -fsS http://127.0.0.1:18081/api/library
 curl -fsS http://127.0.0.1:18081/api/session
 ```
 
-两项服务均应为 `active`，Artalk 返回 `2.10.1`，新站手册和分类为空。会话接口的 `artalkServer` 应为评论 HTTPS 域名，配置了验证码登录时 `loginEnabled` 应为 `true`。进程刚启动时若连接被拒绝，稍等几秒再试，仍未成功则查[服务日志](#常见问题)。
+两项服务均应为 `active`，Artalk 返回 `2.10.1`，新站手册和分类为空。会话接口的 `artalkServer` 应为评论 HTTPS 域名，`artalkSite` 应为配置的站点名，配置了验证码登录时 `loginEnabled` 应为 `true`。进程刚启动时若连接被拒绝，稍等几秒再试，仍未成功则查[服务日志](#常见问题)。
 
 ## 配置域名和 HTTPS
 
@@ -293,7 +301,7 @@ curl -fsS "https://$WIKI_HOST/api/session"
 curl -fsS "https://$COMMENTS_HOST/api/v2/version"
 curl -fsSiG "https://$COMMENTS_HOST/api/v2/comments" \
   -H "Origin: https://$WIKI_HOST" \
-  --data-urlencode 'site_name=知屿 Wiki' --data-urlencode 'page_key=/guestbook'
+  --data-urlencode "site_name=${ARTALK_SITE:?}" --data-urlencode 'page_key=/guestbook'
 ```
 
 最后一个请求应返回 HTTP 200 和 `Access-Control-Allow-Origin: https://你的主站域名`。然后在浏览器里完成以下检查。
@@ -310,7 +318,7 @@ curl -fsSiG "https://$COMMENTS_HOST/api/v2/comments" \
 
 ```bash
 curl -sSG "https://$COMMENTS_HOST/api/v2/comments" \
-  --data-urlencode 'site_name=知屿 Wiki' --data-urlencode 'page_key=/doc/123'
+  --data-urlencode "site_name=${ARTALK_SITE:?}" --data-urlencode 'page_key=/doc/123'
 ```
 
 ## 升级与备份

@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import type { default as Artalk, CommentData, Editor } from 'artalk'
-import { request, type Article } from '../api/wiki'
+import { commentDraftKey, request, type Article } from '../api/wiki'
 import Dialog from './Dialog'
 
 const moods = ['漫游', '看海', '追风', '听雨', '潜水', '晒太阳', '发呆', '探险', '散步', '赶海', '听风', '赏月']
@@ -56,8 +56,8 @@ function CommentDialog({ action, done, close }: {
   </Dialog>
 }
 
-export default function Comments({ server, dark, article, voteButton, canManage }: {
-  server: string; dark: boolean; article?: Article; voteButton?: RefObject<HTMLButtonElement | null>; canManage?: boolean
+export default function Comments({ server, site, dark, article, voteButton, canManage }: {
+  server: string; site: string; dark: boolean; article?: Article; voteButton?: RefObject<HTMLButtonElement | null>; canManage?: boolean
 }) {
   const root = useRef<HTMLDivElement>(null)
   const instance = useRef<Artalk | null>(null)
@@ -76,11 +76,11 @@ export default function Comments({ server, dark, article, voteButton, canManage 
     async function load() {
       const [{ default: Artalk }] = await Promise.all([import('artalk'), import('artalk/Artalk.css')])
       if (!active || !root.current) return
-      const draftKey = 'wiki:comment:' + pageKey
+      const draftKey = commentDraftKey(server, site, pageKey)
       const draft = localStorage.getItem(draftKey) || ''
       const widget = Artalk.init({
         el: root.current, server: import.meta.env.DEV ? location.origin + '/artalk' : server,
-        site: '知屿 Wiki', pageKey, pageTitle, locale: 'zh-CN',
+        site, pageKey, pageTitle, locale: 'zh-CN',
         darkMode: currentDark(), pvAdd: false, pageVote: !!vote, uaBadge: false,
         avatarURLBuilder: () => '/covers/sea.svg',
         placeholder: article ? '对这篇文档有什么想法？' + (canManage ? '' : '评论发出后无法修改，请仔细检查再发表。') : '写下你的留言…',
@@ -118,7 +118,7 @@ export default function Comments({ server, dark, article, voteButton, canManage 
         registering = true
         try {
           const result = await widget.ctx.getApi().pages.logPv({
-            page_key: pageKey, page_title: pageTitle, site_name: data.page.site_name,
+            page_key: pageKey, page_title: pageTitle, site_name: site,
           })
           if (active && result.data.pv) widget.reload()
         } catch {
@@ -160,7 +160,7 @@ export default function Comments({ server, dark, article, voteButton, canManage 
       instance.current?.destroy()
       instance.current = null
     }
-  }, [server, pageKey, pageTitle, attempt, voteButton, canManage])
+  }, [server, site, pageKey, pageTitle, attempt, voteButton, canManage])
 
   useEffect(() => { instance.current?.setDarkMode(dark) }, [dark])
 

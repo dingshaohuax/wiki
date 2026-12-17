@@ -1,5 +1,10 @@
--- 首次启动 Artalk 建表后、开放反向代理前执行。评论服务只需知道公开页面的标识。
+-- Artalk 建表后或切换站点时，由管理员用 psql 执行。站点名在部署时写入策略。
 \set ON_ERROR_STOP on
+\set artalk_site ''
+\getenv artalk_site ARTALK_SITE
+-- 未提供站点名时停止，避免替换已有策略。
+SELECT btrim(:'artalk_site', E' \t\r\n') AS site_name WHERE :'artalk_site' ~ '[^[:space:]]' \gset
+
 BEGIN;
 CREATE OR REPLACE VIEW wiki.comment_pages WITH (security_barrier = true) AS
 WITH RECURSIVE visible(id) AS (
@@ -19,11 +24,11 @@ ALTER TABLE artalk.atk_pages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE artalk.atk_pages FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS wiki_visible ON artalk.atk_pages;
 CREATE POLICY wiki_visible ON artalk.atk_pages TO wiki_artalk
-    USING (site_name = '知屿 Wiki' AND key IN (SELECT page_key FROM wiki.comment_pages));
+    USING (site_name = :'site_name' AND key IN (SELECT page_key FROM wiki.comment_pages));
 
 ALTER TABLE artalk.atk_comments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE artalk.atk_comments FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS wiki_visible ON artalk.atk_comments;
 CREATE POLICY wiki_visible ON artalk.atk_comments TO wiki_artalk
-    USING (site_name = '知屿 Wiki' AND page_key IN (SELECT page_key FROM wiki.comment_pages));
+    USING (site_name = :'site_name' AND page_key IN (SELECT page_key FROM wiki.comment_pages));
 COMMIT;

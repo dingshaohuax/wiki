@@ -1,7 +1,17 @@
 export type Session = {
   admin: boolean; username?: string; loginEnabled: boolean; passwordEnabled: boolean; passwordNeedsCode?: boolean
-  artalkServer?: string; commentAdmin?: boolean
+  artalkServer?: string; artalkSite?: string; commentAdmin?: boolean
 }
+
+export function commentConfig(session?: Session) {
+  if (!session?.artalkServer || !session.artalkSite) return
+  return { server: session.artalkServer, site: session.artalkSite, canManage: session.commentAdmin }
+}
+
+export function commentDraftKey(server: string, site: string, pageKey: string) {
+  return 'wiki:comment:' + JSON.stringify([server, site, pageKey])
+}
+
 export type SiteSettings = {
   name: string; brand: string; title: string; subtitle: string; icon: string; banner: string
 }

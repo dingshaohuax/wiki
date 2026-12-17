@@ -14,6 +14,42 @@ import (
 	"github.com/dingshaohuax/wiki/backend/internal/auth"
 )
 
+func TestPublicArtalkConfig(t *testing.T) {
+	for _, key := range []string{"USER_EMAIL", "ARTALK_ADMIN_NAME", "ARTALK_ADMIN_EMAIL", "ARTALK_ADMIN_PASSWORD"} {
+		t.Setenv(key, "")
+	}
+	for _, tc := range []struct{ name, server, site, want string }{
+		{"disabled", "", "Custom", ""},
+		{"default", "https://comments.example.com", "", "Wiki"},
+		{"blank", "https://comments.example.com", "  ", "Wiki"},
+		{"custom", "https://comments.example.com", "  技术笔记 Comments  ", "技术笔记 Comments"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("ARTALK_SERVER", tc.server)
+			t.Setenv("ARTALK_SITE", tc.site)
+			admin, err := auth.New(nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer admin.Close()
+			handler, _ := newHandler(nil, admin)
+			res := httptest.NewRecorder()
+			handler.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/api/session", nil))
+			var session struct {
+				ArtalkServer string
+				ArtalkSite   string
+				CommentAdmin bool
+			}
+			if err := json.Unmarshal(res.Body.Bytes(), &session); err != nil {
+				t.Fatal(err)
+			}
+			if res.Code != http.StatusOK || session.ArtalkServer != tc.server || session.ArtalkSite != tc.want || session.CommentAdmin {
+				t.Fatalf("评论配置错误：%s", res.Body.String())
+			}
+		})
+	}
+}
+
 func TestCommentAdmin(t *testing.T) {
 	var logins, edits, deletes atomic.Int32
 	artalk := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -42,17 +78,17 @@ func TestCommentAdmin(t *testing.T) {
 		}
 		switch r.Method + " " + r.URL.Path {
 		case "GET /api/v2/comments/7":
-			io.WriteString(w, `{"comment":{"id":7,"site_name":"知屿 Wiki","page_key":"/guestbook","content":"**原文**",
+			io.WriteString(w, `{"comment":{"id":7,"site_name":"Team Notes","page_key":"/guestbook","content":"**原文**",
 				"rid":3,"is_pinned":true,"is_pending":true,"is_collapsed":false,"nick":"访客","email_encrypted":"hash"}}`)
 		case "GET /api/v2/comments/8":
-			io.WriteString(w, `{"comment":{"id":8,"site_name":"其他站点","page_key":"/guestbook"}}`)
+			io.WriteString(w, `{"comment":{"id":8,"site_name":"Wiki","page_key":"/guestbook"}}`)
 		case "GET /api/v2/comments/9":
-			io.WriteString(w, `{"comment":{"id":9,"site_name":"知屿 Wiki","page_key":"/doc/1"}}`)
+			io.WriteString(w, `{"comment":{"id":9,"site_name":"Team Notes","page_key":"/doc/1"}}`)
 		case "PUT /api/v2/comments/7":
 			edits.Add(1)
 			var body map[string]any
 			if json.NewDecoder(r.Body).Decode(&body) != nil || body["content"] != "**修订**" ||
-				body["site_name"] != "知屿 Wiki" || body["page_key"] != "/guestbook" || body["rid"] != 3.0 ||
+				body["site_name"] != "Team Notes" || body["page_key"] != "/guestbook" || body["rid"] != 3.0 ||
 				body["nick"] != nil || body["email"] != nil || body["email_encrypted"] != nil ||
 				body["is_pinned"] != true || body["is_pending"] != true || body["is_collapsed"] != false {
 				t.Errorf("评论更新内容或状态有误：%v", body)
@@ -68,6 +104,7 @@ func TestCommentAdmin(t *testing.T) {
 	}))
 	defer artalk.Close()
 	t.Setenv("ARTALK_SERVER", artalk.URL)
+	t.Setenv("ARTALK_SITE", " Team Notes ")
 	t.Setenv("ARTALK_ADMIN_NAME", "moderator")
 	t.Setenv("ARTALK_ADMIN_EMAIL", "moderator@example.com")
 	t.Setenv("ARTALK_ADMIN_PASSWORD", "test-password")
@@ -125,7 +162,7 @@ func TestCommentAdmin(t *testing.T) {
 	}
 	request("DELETE", path, "", 204)
 	session := request("GET", "session", "", 200).Body.String()
-	if !strings.Contains(session, `"commentAdmin":true`) || strings.Contains(session, "moderator") ||
+	if !strings.Contains(session, `"artalkSite":"Team Notes"`) || !strings.Contains(session, `"commentAdmin":true`) || strings.Contains(session, "moderator") ||
 		strings.Contains(session, "test-password") || strings.Contains(session, "test-token") {
 		t.Fatal("会话缺少评论管理权限或泄露了评论管理员凭证")
 	}

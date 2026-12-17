@@ -5,7 +5,7 @@ import {
   LuArrowLeft, LuBookOpen, LuBookPlus, LuClock3, LuEyeOff, LuFileText, LuFolderPlus, LuFolders,
   LuLockKeyhole, LuPencil,
 } from 'react-icons/lu'
-import { permissionOf, request, type Library as Catalog, type RecentDocument, type Session } from '../api/wiki'
+import { commentConfig, permissionOf, request, type Library as Catalog, type RecentDocument, type Session } from '../api/wiki'
 import { isSvgCover } from '../api/upload'
 import CatalogDialog, { type Edit } from '../components/CatalogDialog'
 import Comments from '../components/Comments'
@@ -16,7 +16,8 @@ import SiteBanner from '../components/SiteBanner'
 export default function Library({ session, search, page, dark }: {
   session: Session; search: string; page: 'recent' | 'books' | 'guestbook'; dark: boolean
 }) {
-  const { admin, artalkServer } = session
+  const { admin } = session
+  const comments = commentConfig(session)
   const { site } = useSite()
   const { categoryId } = useParams()
   const location = useLocation()
@@ -83,7 +84,7 @@ export default function Library({ session, search, page, dark }: {
     </nav> : <nav aria-label="知识库导航" className="categories">
       <NavLink className="tab" to={page === 'recent' ? from : '/recent'}>最近发布</NavLink>
       <NavLink className="tab" to={booksLink()}>全部手册</NavLink>
-      {(artalkServer || page === 'guestbook') && <NavLink className="tab" to="/guestbook">留言板</NavLink>}
+      {(comments || page === 'guestbook') && <NavLink className="tab" to="/guestbook">留言板</NavLink>}
     </nav>}
     {admin && page === 'books' && !categoryId && <div className="manage">
       <button className="btn" onClick={() => setEdit({ kind: 'category' })}><LuFolderPlus />新建分类</button>
@@ -91,8 +92,8 @@ export default function Library({ session, search, page, dark }: {
     </div>}
     {error && <div className="notice" role="alert">{error} <button className="btn" onClick={load}>重试</button></div>}
     {page === 'recent' && <RecentDocuments key={q} query={q} from={from} books={books} />}
-    {page === 'guestbook' && (artalkServer
-      ? <Comments server={artalkServer} dark={dark} canManage={session.commentAdmin} />
+    {page === 'guestbook' && (comments
+      ? <Comments {...comments} dark={dark} />
       : <p className="notice">留言板暂未开放。</p>)}
     {page === 'books' && <section aria-label="手册" className={active ? 'books' : 'books book-groups'}>
       {active ? matches.map(renderBook) : categories.map(c => {

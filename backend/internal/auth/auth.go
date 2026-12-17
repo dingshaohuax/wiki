@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
@@ -41,6 +42,7 @@ type Auth struct {
 	db           *gorm.DB
 	email        string
 	artalkServer string
+	artalkSite   string
 	Comments     *artalk.Client
 	secure       bool
 	send         func(codePurpose, string) error
@@ -60,7 +62,7 @@ func New(db *gorm.DB) (*Auth, error) {
 		email:  strings.TrimSpace(os.Getenv("USER_EMAIL")),
 		secure: os.Getenv("COOKIE_SECURE") == "true",
 	}
-	// 只把公开的评论服务地址发给浏览器，避免误把含账号或密钥的地址公开。
+	// 浏览器只接收公开地址和站点名，管理凭据留在服务端。
 	if server := strings.TrimSpace(os.Getenv("ARTALK_SERVER")); server != "" {
 		u, err := url.Parse(server)
 		if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") ||
@@ -68,6 +70,7 @@ func New(db *gorm.DB) (*Auth, error) {
 			return nil, errors.New("ARTALK_SERVER 应填写公开的 http(s) 域名和可选端口")
 		}
 		a.artalkServer = u.Scheme + "://" + u.Host
+		a.artalkSite = cmp.Or(strings.TrimSpace(os.Getenv("ARTALK_SITE")), "Wiki")
 		name := strings.TrimSpace(os.Getenv("ARTALK_ADMIN_NAME"))
 		email := strings.TrimSpace(os.Getenv("ARTALK_ADMIN_EMAIL"))
 		password := os.Getenv("ARTALK_ADMIN_PASSWORD")
@@ -78,7 +81,7 @@ func New(db *gorm.DB) (*Auth, error) {
 			if host := u.Hostname(); u.Scheme != "https" && host != "localhost" && host != "127.0.0.1" && host != "::1" {
 				return nil, errors.New("远程评论管理需要 HTTPS")
 			}
-			a.Comments = artalk.New(a.artalkServer, name, email, password)
+			a.Comments = artalk.New(a.artalkServer, a.artalkSite, name, email, password)
 		}
 	}
 	if a.email == "" {
@@ -165,6 +168,7 @@ func (a *Auth) Register(api huma.API) {
 			PasswordEnabled   bool   `json:"passwordEnabled"`
 			PasswordNeedsCode bool   `json:"passwordNeedsCode,omitempty"`
 			ArtalkServer      string `json:"artalkServer,omitempty"`
+			ArtalkSite        string `json:"artalkSite,omitempty"`
 			CommentAdmin      bool   `json:"commentAdmin,omitempty"`
 		}
 	}
@@ -184,6 +188,7 @@ func (a *Auth) Register(api huma.API) {
 			out.Body.PasswordEnabled = account.PasswordEnabled
 		}
 		out.Body.ArtalkServer = a.artalkServer
+		out.Body.ArtalkSite = a.artalkSite
 		out.Body.CommentAdmin = out.Body.Admin && a.Comments != nil
 		return out, nil
 	})
