@@ -31,7 +31,7 @@ bash deploy/install-wiki.sh
 
 **现有服务器只需填好 `/opt/wiki/.env`，然后合入 `main`。** 无需提前上传程序或创建服务。保留 Nginx UI 中已启用的 `Zhiyu`，首次发布前不要手动创建同名新站。
 
-首次升级到支持 `ARTALK_SITE` 的版本时，若要继续使用原评论站点，请在发布前将原站点名写入 `/opt/wiki/.env`。未设置时新版会使用 `Wiki Comments`。发布脚本会保留已有的 `.env`。
+首次升级到支持 `ARTALK_SITE` 的版本时，若要继续使用原评论站点，请在发布前将原站点名写入 `/opt/wiki/.env`。未设置时新版会使用 `Wiki`。发布脚本会保留已有的 `.env`。
 
 1. [GitHub Actions](../.github/workflows/deploy.yml) 构建并上传 Wiki、服务模板和发布脚本。[安装脚本](install-wiki.sh) 校验生产配置，将权限设为 `root:root 0600`，保留文件内容，安装并启动 `wiki.service`。默认不开启自动建表。
 2. [站点脚本](nginx_ui.py) 复用现有证书、续签规则和评论代理，先在 Nginx UI 内部用 HTTPS 检查 Wiki 首页、`/api/library`、评论管理页和 `/api/v2/version`。全部通过后启用下表中的两个站点，停用 `Zhiyu`，再通过正式域名复查。整个过程无需重启 Artalk。
@@ -185,7 +185,7 @@ unset WIKI_DB_PASSWORD ATK_DB_PASSWORD ATK_APP_KEY
 | `EMAIL_SMTP_HOST`、`EMAIL_SMTP_PORT` | 邮件服务商的 SMTP 服务器，587 使用 STARTTLS，465 使用 TLS |
 | `EMAIL_USER`、`EMAIL_PASS`、`EMAIL_FROM` | 发件账号、授权码和发件人。只读站点可将这六个邮件变量全部留空 |
 | `ARTALK_SERVER` | 读者浏览器可访问的 `https://comments.example.com`，无路径。`/artalk/` 仅用于本地 Vite 代理 |
-| `ARTALK_SITE` | 评论站点名，默认 `Wiki Comments`。与评论服务的 `ATK_SITE_DEFAULT` 和数据库策略一致，区分大小写 |
+| `ARTALK_SITE` | 评论站点名，默认 `Wiki`。与评论服务的 `ATK_SITE_DEFAULT` 和数据库策略一致，区分大小写 |
 | `REDIS_ADDR` | 默认留空，重启后需重新登录。要持久化会话可执行 `apt-get install -y redis-server`、`systemctl enable --now redis-server`，再填 `127.0.0.1:6379`、`REDIS_PASSWORD` 和独立的 `REDIS_DB` |
 | `DOGECLOUD_*` | 没有上传需求时全部留空。开通前先看[多吉云配置](#配置多吉云上传和-url-鉴权) |
 
@@ -212,11 +212,11 @@ systemd-run --wait --collect --pty \
 
 Artalk 2.10.1 在执行管理命令时也会建表。先确认已在 PostgreSQL 中看到管理员，再执行[评论可见性策略](artalk/visibility.sql)。如果管理员数为 0 或表不存在，请先检查配置，暂不开放评论域名。
 
-`psql` 从环境变量 `ARTALK_SITE` 读取站点名并写入策略。下面示例使用 `Wiki Comments`，请替换为实际值。单独运行的数据库进程不会读取 Wiki 的 `.env`。
+`psql` 从环境变量 `ARTALK_SITE` 读取站点名并写入策略。下面示例使用 `Wiki`，请替换为实际值。单独运行的数据库进程不会读取 Wiki 的 `.env`。
 
 ```bash
 runuser -u postgres -- psql -X -d wiki -c 'SELECT count(*) AS admins FROM artalk.atk_users WHERE is_admin;'
-export ARTALK_SITE='Wiki Comments'
+export ARTALK_SITE='Wiki'
 runuser -u postgres -- env ARTALK_SITE="$ARTALK_SITE" psql -X -d wiki -f - < deploy/artalk/visibility.sql
 runuser -u postgres -- psql -X -d wiki <<'SQL'
 SELECT relname, relrowsecurity, relforcerowsecurity

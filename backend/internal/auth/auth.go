@@ -70,7 +70,7 @@ func New(db *gorm.DB) (*Auth, error) {
 			return nil, errors.New("ARTALK_SERVER 应填写公开的 http(s) 域名和可选端口")
 		}
 		a.artalkServer = u.Scheme + "://" + u.Host
-		a.artalkSite = cmp.Or(strings.TrimSpace(os.Getenv("ARTALK_SITE")), "Wiki Comments")
+		a.artalkSite = cmp.Or(strings.TrimSpace(os.Getenv("ARTALK_SITE")), "Wiki")
 		name := strings.TrimSpace(os.Getenv("ARTALK_ADMIN_NAME"))
 		email := strings.TrimSpace(os.Getenv("ARTALK_ADMIN_EMAIL"))
 		password := os.Getenv("ARTALK_ADMIN_PASSWORD")

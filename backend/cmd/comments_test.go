@@ -20,8 +20,8 @@ func TestPublicArtalkConfig(t *testing.T) {
 	}
 	for _, tc := range []struct{ name, server, site, want string }{
 		{"disabled", "", "Custom", ""},
-		{"default", "https://comments.example.com", "", "Wiki Comments"},
-		{"blank", "https://comments.example.com", "  ", "Wiki Comments"},
+		{"default", "https://comments.example.com", "", "Wiki"},
+		{"blank", "https://comments.example.com", "  ", "Wiki"},
 		{"custom", "https://comments.example.com", "  技术笔记 Comments  ", "技术笔记 Comments"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -81,7 +81,7 @@ func TestCommentAdmin(t *testing.T) {
 			io.WriteString(w, `{"comment":{"id":7,"site_name":"Team Notes","page_key":"/guestbook","content":"**原文**",
 				"rid":3,"is_pinned":true,"is_pending":true,"is_collapsed":false,"nick":"访客","email_encrypted":"hash"}}`)
 		case "GET /api/v2/comments/8":
-			io.WriteString(w, `{"comment":{"id":8,"site_name":"Wiki Comments","page_key":"/guestbook"}}`)
+			io.WriteString(w, `{"comment":{"id":8,"site_name":"Wiki","page_key":"/guestbook"}}`)
 		case "GET /api/v2/comments/9":
 			io.WriteString(w, `{"comment":{"id":9,"site_name":"Team Notes","page_key":"/doc/1"}}`)
 		case "PUT /api/v2/comments/7":

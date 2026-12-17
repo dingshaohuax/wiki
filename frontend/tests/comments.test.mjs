@@ -3,7 +3,7 @@ import test from 'node:test'
 import { commentConfig, commentDraftKey } from '../src/api/wiki.ts'
 
 const server = 'https://comments.example.com'
-const site = 'Wiki Comments'
+const site = 'Wiki'
 
 test('未取得完整的评论配置时不启用评论', () => {
   assert.equal(commentConfig(), undefined)
@@ -24,6 +24,6 @@ test('评论草稿按服务、站点和页面隔离', () => {
   const key = commentDraftKey(server, site, '/doc/1')
   assert.equal(key, commentDraftKey(server, site, '/doc/1'))
   assert.notEqual(key, commentDraftKey('https://other.example.com', site, '/doc/1'))
-  assert.notEqual(key, commentDraftKey(server, 'Wiki', '/doc/1'))
+  assert.notEqual(key, commentDraftKey(server, 'Team Notes', '/doc/1'))
   assert.notEqual(key, commentDraftKey(server, site, '/guestbook'))
 })
