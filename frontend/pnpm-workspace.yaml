@@ -1,4 +1,4 @@
 minimumReleaseAgeExclude:
-  - '@dingshaohuax/md-editor@0.0.7'
+  - '@dingshaohuax/md-editor@0.0.8'
 patchedDependencies:
-  '@dingshaohuax/md-editor@0.0.7': patches/@dingshaohuax__md-editor@0.0.7.patch
+  '@dingshaohuax/md-editor@0.0.8': patches/@dingshaohuax__md-editor@0.0.8.patch

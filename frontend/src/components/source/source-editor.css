@@ -132,6 +132,10 @@
   opacity: 1;
 }
 
+.wiki-source-editor .source-search-input:focus {
+  border-color: var(--playground-control-border);
+}
+
 .wiki-source-editor .source-search-input[aria-invalid="true"] {
   border-color: var(--playground-danger-text);
 }
@@ -266,11 +270,6 @@
   block-size: 1rem;
   margin: 0;
   accent-color: var(--source-editor-accent);
-}
-
-.wiki-source-editor .source-search-panel :is(input, button):focus-visible {
-  outline: 2px solid var(--playground-focus, var(--source-editor-accent));
-  outline-offset: -2px;
 }
 
 @media (pointer: coarse) {

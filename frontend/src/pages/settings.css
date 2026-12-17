@@ -30,9 +30,6 @@
   min-width: 0; width: 100%; font-weight: 400; border: 1px solid var(--playground-control-border);
   padding: 9px 12px; background: var(--playground-surface); border-radius: 8px;
 }
-.settings-field :is(input, textarea):focus {
-  outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
-}
 .settings-field textarea { resize: vertical; min-height: 62px }
 .settings-image > div { position: relative; flex: 1; min-width: 0 }
 .settings-image .icon-btn { position: absolute; inset: 50% 5px auto auto; transform: translateY(-50%) }

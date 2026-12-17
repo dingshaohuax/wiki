@@ -15,7 +15,7 @@
     "@codemirror/search": "^6.7.3",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.3",
-    "@dingshaohuax/md-editor": "0.0.7",
+    "@dingshaohuax/md-editor": "0.0.8",
     "@dnd-kit/dom": "0.5.3",
     "@dnd-kit/react": "0.5.3",
     "@jsquash/webp": "1.5.0",

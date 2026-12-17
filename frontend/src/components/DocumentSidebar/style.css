@@ -16,7 +16,6 @@
 .document-tree a[draggable=false] { touch-action: manipulation; user-select: none; cursor: grab; }
 .document-permission { margin-inline-end: 5px; vertical-align: -.12em; }
 .reader-chapter .reader-menu hr { margin: 4px 6px; border: 0; border-top: 1px solid var(--line); }
-.document-tree :is(a, button):focus-visible { outline: 2px solid var(--playground-focus, #1765d8); outline-offset: -2px; }
 .document-branch[data-dragging] { outline: 1px dashed var(--playground-muted); outline-offset: -1px; border-radius: .5rem; }
 .document-branch[data-dragging] > * { opacity: 0; }
 .document-preview-title { display: block; color: var(--playground-nav-text); border-radius: 8px; }
