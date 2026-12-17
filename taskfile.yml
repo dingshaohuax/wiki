@@ -51,11 +51,18 @@ tasks:
   package:
     desc: 生成 Wiki 安装包 dist/wiki-linux-amd64.tar.gz
     deps: [linux]
+    env:
+      # 避免 macOS 的 tar 将扩展属性打包成 ._* 文件。
+      COPYFILE_DISABLE: '1'
     cmds:
       - >-
         {{if eq OS "windows"}}tar.exe{{else}}/usr/bin/tar{{end}} -czf dist/wiki-linux-{{.GOARCH | default "amd64"}}.tar.gz
-        dist/wiki .env.example deploy/README.md deploy/install-wiki.sh deploy/native/wiki.service
+        dist/wiki .env.example deploy/README.md deploy/install-wiki.sh
         backend/internal/library/schema.sql deploy/wiki-role.sql
+        deploy/artalk/README.md deploy/artalk/compose.yml deploy/artalk/.env.example
+        deploy/artalk/init.sql deploy/artalk/visibility.sql
+        deploy/native/README.md deploy/native/wiki.service deploy/native/nginx.conf.example
+        deploy/native/artalk.service deploy/native/artalk.env.example
 
   start:
     desc: 运行已打包的 Wiki

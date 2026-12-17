@@ -2,6 +2,11 @@
 
 按分类整理手册，在手册里写 Markdown 文档。读者可以浏览公开内容，也可以用访问密码解锁手册或文档。站点只有一位管理员，使用用户名和密码或邮箱验证码登录后即可编辑。
 
+[本地运行](#本地运行) · [服务器部署](#服务器部署) · [评论服务](deploy/artalk/README.md) · [写作和管理](#写作和管理) · [构建和验证](#构建和验证)
+
+<details>
+<summary>首页、搜索与列表排序</summary>
+
 首页 `/` 默认进入「最近发布」`/recent`。「全部手册」`/books` 按分类展示手册卡片，点击分类名称可进入 `/category/{分类 ID}`。两种列表的搜索词都保存在地址的 `q` 参数里，打开手册或文档后，点「返回知识库」可回到原列表。旧链接 `/?view=books` 和 `/?category=1` 仍可使用。
 
 「全部手册」可搜索手册名称或简介。「最近发布」只按标题搜索无需密码即可阅读的公开文档，每次加载 10 篇，滑到列表底部自动加载下一页。列表从正文开头摘取最多 120 字，显示所属手册和发布时间。文档按创建时间从新到旧排列，同一时间创建的文档按编号倒序排列，编辑不会改变顺序。
@@ -10,49 +15,52 @@
 
 未记录创建时间的旧文档排在后面，按编号倒序排列。未修改过的旧文档以首次保存时间显示「发布于」，其余旧文档显示「更新于」。
 
+</details>
+
 ## 服务器部署
 
-[自动发布](deploy/README.md#自动发布) · [手动安装 Wiki](deploy/README.md#安装-wiki) · [全新建站](deploy/README.md#全新建站)
+Wiki 的前端和后端打包成一个程序，由 systemd 运行。现有服务器使用 Docker 运行 Artalk、PostgreSQL 和 Nginx UI。
 
-Wiki 的网页和后端打包成一个程序。生产环境由 systemd 在 `/opt/wiki` 下运行 `wiki`，每次启动读取同目录的 `.env`。本地和服务器共用[配置模板](.env.example)，分别填写各自的连接地址和凭据。安装和发布只更新 Wiki，已有的 Artalk 服务独立维护。
-
-| 操作 | 命令 |
+| 要做什么 | 从哪里开始 |
 | --- | --- |
-| 本地生成安装包 | `task package` |
-| 服务器修改配置 | `sudoedit /opt/wiki/.env` |
-| 重启并加载配置 | `sudo systemctl restart wiki` |
-| 查看状态 | `systemctl status wiki` |
-| 查看实时日志 | `sudo journalctl -u wiki -f` |
-
-现有服务器只需提前填好 `/opt/wiki/.env`。合入 `main` 后，GitHub Actions 会自动安装或更新 Wiki，首次发布会在 Nginx UI 中拆分 `wiki` 和 `artalk` 两个站点。发布包不含本地 `.env`。
+| 更新线上 Wiki | [合入 `main` 后自动发布](deploy/README.md#自动发布)，只推送到开发分支不会上线 |
+| 修改 Wiki 配置 | 编辑 `/opt/wiki/.env`，执行 `sudo systemctl restart wiki`。本地 `.env` 不会随代码上传 |
+| 恢复评论或重建容器 | [Artalk 维护步骤](deploy/artalk/README.md#重建容器)，保留 PostgreSQL 数据库和整个 `/opt/artalk/` |
+| 启用评论或切换站点 | [首次接入](deploy/artalk/README.md#首次接入) · [切换评论站点](deploy/artalk/README.md#切换评论站点) · [排查加载失败](deploy/artalk/README.md#常见问题) |
+| 在其他服务器上安装 | [只安装 Wiki](deploy/README.md#安装-wiki) · [空服务器从零建站](deploy/native/README.md) |
 
 ## 本地运行
 
-需要 Go 1.26+、Node.js 22.12+、pnpm 12、[Task](https://taskfile.dev/) 和 PostgreSQL 15+。已有项目根目录 `.env` 时直接沿用。首次配置时复制 [`.env.example`](.env.example) 为 `.env`，文件已被 Git 忽略。
+需要 Go 1.26+、Node.js 22.12+、pnpm 12、[Task](https://taskfile.dev/) 和 PostgreSQL 15+。在仓库根目录操作。**已有 `.env` 时保留原文件**，对照 [`.env.example`](.env.example) 补缺少的配置。
 
-- `PGSQL_PARAMS` 填本地数据库连接串，支持 PostgreSQL URL。Wiki 将每条连接的 `search_path` 设为 `wiki`。远程连接请按服务商要求配置 TLS。
-- 本地直接使用 HTTP 时设置 `COOKIE_SECURE=false`、`WIKI_TRUST_PROXY=false`。新库如需程序建表，使用有建表权限的账号并设置 `WIKI_AUTO_MIGRATE=true`。
-- `ARTALK_SERVER` 填评论服务的 HTTPS 地址，`ARTALK_SITE` 填评论站点名，默认 `Wiki`。不启用评论时将 `ARTALK_SERVER` 和三个 `ARTALK_ADMIN_*` 变量留空。
+1. 首次运行时将 `.env.example` 复制为 `.env`。填写 `PGSQL_PARAMS`，指向已创建的开发数据库，支持 PostgreSQL URL。远程连接按服务商要求配置 TLS。
+2. 本地使用 HTTP 时设置 `COOKIE_SECURE=false`、`WIKI_TRUST_PROXY=false`。模板默认关闭自动建表。**空开发库**需用有建表权限的账号，并设置 `WIKI_AUTO_MIGRATE=true`。已初始化的库可保留 `false`。
+3. 只想先跑起来，可将邮件、Redis、`ARTALK_SERVER`、`ARTALK_ADMIN_*` 和多吉云配置留空。使用独立的开发数据，避免测试评论写到正式站，或默认开启的定时清理删除正式站附件。
+4. 运行 `task dev`，打开 [http://localhost:5174/](http://localhost:5174/)。`task dev` 和 `task start` 都会读取仓库根目录的 `.env`，进程已有的同名环境变量优先。改过配置后需重新运行。
+
+Vite 默认将 API 和文档请求转发给 Go 的 `http://localhost:18081`。前端端口被占用时可用 `UI_PORT=5175 task dev`，后端用 `HTTP_PORT=18082 task dev`。也可以分别运行 `task api`、`task ui`。接口文档位于 Go 服务的 `/api/docs`。
+
+<details>
+<summary>本地登录、会话、评论和上传</summary>
+
 - `USER_EMAIL` 指定管理员邮箱，用于接收验证码。登录用户名在「账户安全」中设置，初始值为 `admin`。`EMAIL_USER` 与 `EMAIL_PASS` 只供 SMTP 认证，发件地址 `EMAIL_FROM` 默认取 `EMAIL_USER`。支持 587 STARTTLS 和 465 TLS。留空 `USER_EMAIL` 或未配置发信方式时，站点仅供阅读。
-- 设置 `REDIS_ADDR` 后，登录会话在 Redis 中保留 7 天，重启 Wiki 仍然有效，退出登录会立即撤销当前会话。启用登录时会在启动时检查 Redis 连接。留空 `REDIS_ADDR` 可使用内存会话，重启后需重新登录。
-- 正文、附件和封面共用多吉云。请先[配置多吉云上传和 URL 鉴权](deploy/README.md#配置多吉云上传和-url-鉴权)。`DOGECLOUD_ACCESS_KEY` 和 `DOGECLOUD_SECRET_KEY` 填多吉云 API 密钥，`DOGECLOUD_BUCKET` 填存储空间名称。
-- `DOGECLOUD_PUBLIC_URL` 填启用了全域 URL 鉴权的自定义 HTTPS 加速域名，如 `https://cdn.example.com`。末尾可带 `/`，不能包含其他路径、查询参数、片段或认证信息。`DOGECLOUD_CDN_AUTH_KEY` 填该域名的 URL 鉴权密钥。密钥只放在服务端。缺少任一项时，Wiki 停止上传和签发资源链接。
 - 验证码在发码进程中保留 5 分钟，最多尝试 5 次。未使用的验证码需等 60 秒才能重发，验证成功后可以立即请求新码。发码后若重启服务，请重新获取验证码。仅本地调试时可以用 `AUTH_LOG_CODE=true` 把验证码输出到后端终端，开启后不会发邮件。线上请关闭此项并在 HTTPS 下设 `COOKIE_SECURE=true`。
-- 本地开发和 `task start` 自动加载根目录 `.env`，进程已有的环境变量优先。更改配置后需重启服务。
+- 设置 `REDIS_ADDR` 后，登录会话在 Redis 中保留 7 天，重启 Wiki 仍然有效，退出登录会立即撤销当前会话。启用登录时会在启动时检查 Redis 连接。留空 `REDIS_ADDR` 可使用内存会话，重启后需重新登录。
+- 评论只需设置 `ARTALK_SERVER` 和 `ARTALK_SITE`，详见[评论和留言板](#文档点赞评论和留言板)。
+- 正文、附件和封面共用多吉云。按[上传和 URL 鉴权](deploy/README.md#配置多吉云上传和-url-鉴权)配置独立空间和加速域名。
 
-默认启动时运行[建表脚本](backend/internal/library/schema.sql)，账号需要创建 schema 和表的权限。Wiki 使用 `wiki` 下的 `categories`、`books`、`book_sections`、`documents`、`site_settings` 和 `users`，Artalk 使用 `artalk`。设置 `WIKI_AUTO_MIGRATE=false` 时，请先[初始化数据库并授权](deploy/README.md#初始化数据库)。
+</details>
+
+<details>
+<summary>开发库表结构与示例数据</summary>
+
+Wiki 将数据库连接的 `search_path` 设为 `wiki`。未设置 `WIKI_AUTO_MIGRATE` 时，直接运行程序会执行[建表脚本](backend/internal/library/schema.sql)。仓库模板和 systemd 都显式设置了 `false`，需[先建表并授权](deploy/README.md#初始化数据库)。脚本不会迁移 `public` 下的旧表或自动补齐旧表缺少的列。
 
 `book_sections` 保存手册内的目录分组。`documents.section_id` 可留空，只能关联同一本手册的分组。解散分组时，数据库只清空关联文档的 `section_id`，保留文档内容、父子关系和排序。
 
-**全新建站不会导入或删除 `public` 下的旧表。** 新文档的编号从 1 开始。请使用独立的 Artalk 数据和 Redis 库，避免旧评论或登录会话被新站复用。定时清理默认开启，新站应使用独立的多吉云空间，避免旧站附件因缺少引用而被删除。
+在本地空库建表后，可以运行 `psql -X -v ON_ERROR_STOP=1 -d wiki -f demo.sql` 导入 5 个分类、8 本手册和 17 篇文档。将 `wiki` 换成实际开发库名。[示例脚本](demo.sql)拒绝覆盖已有内容。
 
-```sh
-task dev
-```
-
-浏览器打开 [知识库](http://localhost:5174/)。Vite 将 `/api`、`/doc/` 和文档详情页转发到 Go 服务，默认地址为 `http://localhost:18081`。Go 从 Vite 的 `/index.html` 读取带热更新脚本的模板。前端端口被占用时，Vite 会提示错误，可用 `UI_PORT=5175 task dev` 同时指定两端使用的前端端口。后端端口可用 `HTTP_PORT=18082 task dev` 调整。也可以分别运行 `task api`、`task ui`。接口文档位于 Go 服务的 `/api/docs`。
-
-新库默认为空。想体验示例时，启动一次 Go 完成建表后，可用 `psql -X -v ON_ERROR_STOP=1 -d wiki -f demo.sql` 向本地空库导入 5 个分类、8 本手册和 17 篇文档。远程库请在正确的连接下执行 [demo.sql](demo.sql)。脚本拒绝覆盖已有内容。
+</details>
 
 ## 写作和管理
 
@@ -190,15 +198,15 @@ Wiki 在每次请求时检查访问权限，通过后返回 302，浏览器直�
 
 阅读公开文档时，点击标题下方字数旁的「点赞」，再点一次即可取消。Artalk 按访问 IP 判断点赞状态，无需填写邮箱。尚未登记的文档第一次打开时会通过 Artalk 的页面浏览接口创建记录，计一次浏览。已有记录的文档不会重复计浏览。留言板不显示文档点赞按钮。
 
-Wiki 启动时读取 `ARTALK_SITE`，未设置或只有空白时使用 `Wiki`。前端从 `/api/session` 获取 `artalkSite`，后台管理也按同一站点校验。切换站点时，同步更新 Artalk 的 `ATK_SITE_DEFAULT` 和[数据库可见性策略](deploy/README.md#创建管理员和设置评论权限)，使两个服务加载新配置。原站点的评论仍留在原站点。修改知识库的显示名称不会切换评论站点。
+`ARTALK_SITE` 选择 Artalk 里的评论站点，未填或全为空白时使用 `Wiki`。前端从 `/api/session` 获取 `artalkSite`，后台也按它校验评论。**修改知识库的显示名称不影响评论。** [切换评论站点](deploy/artalk/README.md#切换评论站点)时要同步更新 Wiki、Artalk 和数据库策略，旧评论会留在原站点。
 
 评论用 `/doc/{文档 ID}` 关联，通知链接按访客权限临时跳转到当前手册和 Slug。修改手册路径、标题和 Slug 不影响评论。未公开或已删除文档的原评论留在数据库中，部署时必须应用[可见性策略](deploy/artalk/visibility.sql)，以便同时限制评论服务的直接访问。恢复公开后原评论重新可见。不要重用旧文档 ID。
 
-详见 [Artalk 安装、管理员设置和评论联调](deploy/README.md#安装-artalk)。
+[Docker 安装和管理 Artalk](deploy/artalk/README.md) · [原生安装 Artalk](deploy/native/README.md#安装-artalk) · [上线验收](deploy/README.md#上线验收)
 
 ## 构建和验证
 
-在 Windows、macOS 和 Linux 上均可用 `task linux` 生成服务器程序 `dist/wiki`。首次安装用 `task package` 生成安装包，默认架构为 amd64，ARM 服务器加 `GOARCH=arm64`。本地开发仍用 `task dev`，要验证本机打包结果可执行以下命令。
+在 Windows、macOS 和 Linux 上均可用 `task linux` 生成服务器程序 `dist/wiki`。首次安装用 `task package` 生成安装包，默认架构为 amd64，ARM 服务器加 `GOARCH=arm64`。`task linux` 和 `task package` 都会写入 `dist/wiki`。在 macOS 上打过 Linux 包后，先用 `task build` 重新构建本机版本再运行 `task start`。
 
 ```sh
 go -C backend vet ./...
@@ -206,7 +214,7 @@ task build
 task start
 ```
 
-`task build` 先检查 TypeScript 并构建前端，再把资源嵌入 `dist/wiki`。运行时需要可执行文件、环境变量和 PostgreSQL。Redis 可选。用 `task start` 可加载本地配置，直接运行二进制时请由部署环境注入变量。单机部署时设置 `HTTP_HOST=127.0.0.1`，只监听本机。远程访问时由反向代理提供 HTTPS，转发原始 Host 和全部请求路径。
+`task build` 先检查 TypeScript 并构建前端，再把资源嵌入 `dist/wiki`。运行时需要可执行文件、环境变量和 PostgreSQL。Redis 可选。直接运行二进制时请由部署环境注入变量。反向代理也在宿主机运行时可设置 `HTTP_HOST=127.0.0.1`。使用 Docker 版 Nginx UI 时请核对[宿主机网关和监听地址](deploy/README.md#反向代理)。
 
 运行 `pnpm --dir frontend test` 验证跨文档资源识别、附件查重、转码和取消。要跑真实接口检查，向当前进程提供独立的 `TEST_PGSQL_PARAMS` 后运行 `go -C backend test -race ./...`。检查会在独立的临时 schema 中建表并回滚事务，未配置时跳过。多吉云请求使用模拟响应，不写入真实存储。另设 `TEST_REDIS_ADDR`、`TEST_REDIS_PASSWORD`、`TEST_REDIS_DB` 可验证跨实例登录和退出。
 
