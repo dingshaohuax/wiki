@@ -5,7 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
-  '@dingshaohuax/md-editor@0.0.7': 213ad63243aca4ee018055abe02ab58917fb8ed303d9d42d15fc793c2d11d15e
+  '@dingshaohuax/md-editor@0.0.8': a823a704b7fe6da106f9104a42a10902d051220f00fe1eb48d87cad05307bb1f
 
 importers:
 
@@ -33,8 +33,8 @@ importers:
         specifier: ^6.44.3
         version: 6.44.3
       '@dingshaohuax/md-editor':
-        specifier: 0.0.7
-        version: 0.0.7(patch_hash=213ad63243aca4ee018055abe02ab58917fb8ed303d9d42d15fc793c2d11d15e)(d45b19322145d532e6af3c27d0204923)
+        specifier: 0.0.8
+        version: 0.0.8(patch_hash=a823a704b7fe6da106f9104a42a10902d051220f00fe1eb48d87cad05307bb1f)(d45b19322145d532e6af3c27d0204923)
       '@dnd-kit/dom':
         specifier: 0.5.3
         version: 0.5.3
@@ -171,8 +171,8 @@ packages:
   '@codemirror/view@6.44.3':
     resolution: {integrity: sha512-mPhbIjcKO7ZM87ewSWnpQzatJgteDP9MQ8SFUtn0rluXiCPPot18Cu1PNlcrg+Ckt0+1uO2L0/2HqTC0eboi+g==}
 
-  '@dingshaohuax/md-editor@0.0.7':
-    resolution: {integrity: sha512-uaVMYhCbDdHvTOG8SfprPaSTnRxTqtW7Sn82VtcriEnv8E+F1Kkx3t0IMyo/huLKXlKYWE+0827KM/2upPxZ+A==}
+  '@dingshaohuax/md-editor@0.0.8':
+    resolution: {integrity: sha512-P74uwx9r5X6rDgoAubDnj0rmON1TiChsyuxfQBvj+AKb7eLFKMpLGabV1GvRQgRNs4WjnsPV7mxYS71Z7JNC2w==}
     peerDependencies:
       react: ^19.3.1
 
@@ -1838,7 +1838,7 @@ snapshots:
       style-mod: 4.1.5
       w3c-keyname: 2.2.8
 
-  '@dingshaohuax/md-editor@0.0.7(patch_hash=213ad63243aca4ee018055abe02ab58917fb8ed303d9d42d15fc793c2d11d15e)(d45b19322145d532e6af3c27d0204923)':
+  '@dingshaohuax/md-editor@0.0.8(patch_hash=a823a704b7fe6da106f9104a42a10902d051220f00fe1eb48d87cad05307bb1f)(d45b19322145d532e6af3c27d0204923)':
     dependencies:
       '@base-ui/react': 1.9.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@floating-ui/dom': 1.8.0
