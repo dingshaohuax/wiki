@@ -23,6 +23,7 @@ import (
 
 type DocumentList struct {
 	Documents []DocumentSummary `json:"documents"`
+	Sections  []Section         `json:"sections"`
 }
 
 type DuplicateDocument struct {
@@ -38,6 +39,7 @@ type DuplicateResult struct {
 type ImportDocuments struct {
 	ResolveLinks bool          `json:"resolveLinks,omitempty"`
 	BookID       int64         `json:"bookId" minimum:"1"`
+	SectionID    *int64        `json:"sectionId,omitempty" nullable:"true" minimum:"1"`
 	ParentID     *int64        `json:"parentId,omitempty" nullable:"true" minimum:"1"`
 	Documents    []ImportEntry `json:"documents" nullable:"false" minItems:"1" maxItems:"1000"`
 }
@@ -50,8 +52,9 @@ type ImportEntry struct {
 }
 
 type MoveDocument struct {
-	TargetID  int64  `json:"targetId" minimum:"1"`
-	Placement string `json:"placement" enum:"before,after,inside"`
+	TargetID   int64  `json:"targetId" minimum:"1"`
+	TargetType string `json:"targetType,omitempty" enum:"document,section"`
+	Placement  string `json:"placement" enum:"before,after,inside"`
 }
 
 type DocumentSlug struct {
@@ -62,20 +65,33 @@ type DocumentVisibility struct {
 	Visible bool `json:"visible"`
 }
 
-func listDocuments(db *gorm.DB, bookID int64, docs *[]DocumentSummary) error {
+func listDirectory(db *gorm.DB, bookID int64, readOnly bool, list *DocumentList) error {
 	var rows []struct {
 		DocumentSummary
 		ViewPwd string
 	}
-	err := db.Model(&Document{}).Select(summaryFields+", view_pwd").Where("book_id = ?", bookID).
-		Order("parent_id NULLS FIRST, position, id").Find(&rows).Error
-	if err != nil {
+	q := db.Model(&Document{}).Select(summaryFields+", view_pwd").Where("book_id = ?", bookID)
+	if readOnly {
+		q = q.Where(visibleDocument)
+	}
+	if err := q.Order("parent_id NULLS FIRST, position, id").Find(&rows).Error; err != nil {
 		return err
 	}
-	*docs = make([]DocumentSummary, len(rows))
+	list.Documents = make([]DocumentSummary, len(rows))
+	visibleSections := make(map[int64]bool)
 	for i, row := range rows {
 		row.Locked = !canRead(db.Statement.Context, "documents", row.ID, row.ViewPwd)
-		(*docs)[i] = row.DocumentSummary
+		list.Documents[i] = row.DocumentSummary
+		if readOnly && row.SectionID != nil && row.ParentID == nil {
+			visibleSections[*row.SectionID] = true
+		}
+	}
+	if err := db.Where("book_id = ?", bookID).Order("position, id").Find(&list.Sections).Error; err != nil {
+		return err
+	}
+	// 只读目录不暴露空分组或仅含隐藏文档的分组标题。
+	if readOnly {
+		list.Sections = slices.DeleteFunc(list.Sections, func(s Section) bool { return !visibleSections[s.ID] })
 	}
 	return nil
 }
@@ -174,12 +190,15 @@ func documentPreview(markdown string) (string, string) {
 }
 
 // 修改目录前先锁同一行手册，避免并发修改导致目录成环或误删新子文档。
-func lockBook(tx *gorm.DB, bookID, documentID int64) (int64, error) {
+func lockBook(tx *gorm.DB, kind string, id int64) (int64, error) {
 	q := tx.Select("id").Clauses(clause.Locking{Strength: "UPDATE"})
-	if documentID != 0 {
-		q = q.Where("id = (SELECT book_id FROM documents WHERE id = ?)", documentID)
-	} else {
-		q = q.Where("id = ?", bookID)
+	switch kind {
+	case "document":
+		q = q.Where("id = (SELECT book_id FROM documents WHERE id = ?)", id)
+	case "section":
+		q = q.Where("id = (SELECT book_id FROM book_sections WHERE id = ?)", id)
+	default:
+		q = q.Where("id = ?", id)
 	}
 	var book Book
 	err := q.Take(&book).Error
@@ -201,6 +220,9 @@ var importID = regexp.MustCompile("\x00[0-9]{1,3}\x00")
 
 func appendDocuments(db *gorm.DB, batch ImportDocuments) ([]DocumentSummary, error) {
 	bookID, parentID, entries := batch.BookID, batch.ParentID, batch.Documents
+	if parentID != nil && batch.SectionID != nil {
+		return nil, huma.Error422UnprocessableEntity("子文档跟随父文档，不能单独指定分组")
+	}
 	// 序列不保证连续。锁手册前预取整批 ID，先解析附件归属和章节互链，再渲染 HTML。
 	var ids []int64
 	if err := db.Raw("SELECT nextval(pg_get_serial_sequence('documents', 'id')) FROM generate_series(1, ?)", len(entries)).Scan(&ids).Error; err != nil {
@@ -246,7 +268,7 @@ func appendDocuments(db *gorm.DB, batch ImportDocuments) ([]DocumentSummary, err
 	}
 	result := make([]DocumentSummary, len(entries))
 	err := db.Transaction(func(tx *gorm.DB) error {
-		if _, err := lockBook(tx, bookID, 0); err != nil {
+		if _, err := lockBook(tx, "book", bookID); err != nil {
 			return err
 		}
 		if parentID != nil {
@@ -254,8 +276,8 @@ func appendDocuments(db *gorm.DB, batch ImportDocuments) ([]DocumentSummary, err
 				return err
 			}
 		}
-		var last int64
-		if err := tx.Raw("SELECT coalesce(max(position), 0) FROM documents WHERE book_id = ? AND parent_id IS NOT DISTINCT FROM ?", bookID, parentID).Scan(&last).Error; err != nil {
+		next, err := reservePositions(tx, batch, ids)
+		if err != nil {
 			return err
 		}
 
@@ -266,8 +288,8 @@ func appendDocuments(db *gorm.DB, batch ImportDocuments) ([]DocumentSummary, err
 				positions[*p]++
 				s.ParentID, s.Position = &ids[*p], positions[*p]
 			} else {
-				last++
-				s.ParentID, s.Position = parentID, int32(min(last, math.MaxInt32))
+				s.ParentID, s.SectionID, s.Position = parentID, batch.SectionID, int32(min(next, math.MaxInt32))
+				next++
 			}
 			docs[i].DocumentSummary = s
 		}
@@ -314,109 +336,41 @@ func duplicateDocument(db *gorm.DB, id int64, input DuplicateDocument) (Duplicat
 
 	// 正文渲染期间不占用写锁。锁定后复核版本，并按原文档的最新位置插入同级副本。
 	err = db.Transaction(func(tx *gorm.DB) error {
-		bookID, err := lockBook(tx, 0, id)
+		bookID, err := lockBook(tx, "document", id)
 		if err != nil {
 			return err
 		}
 		var current Document
-		if err := tx.Select("parent_id, version").Clauses(clause.Locking{Strength: "UPDATE"}).Take(&current, id).Error; err != nil {
+		if err := tx.Select("parent_id, section_id, version").Clauses(clause.Locking{Strength: "UPDATE"}).Take(&current, id).Error; err != nil {
 			return err
 		}
 		if current.Version != input.Version {
 			return huma.Error409Conflict(changed)
 		}
-		var siblings []int64
-		if err := tx.Model(&Document{}).Where("book_id = ? AND parent_id IS NOT DISTINCT FROM ?", bookID, current.ParentID).
-			Order("position, id").Pluck("id", &siblings).Error; err != nil {
+		order, err := loadOrder(tx, bookID)
+		if err != nil {
 			return err
 		}
-		at := slices.Index(siblings, id) + 1
+		parent := order.parent[id]
+		at := slices.Index(order.children[parent], id) + 1
+		position, err := order.insert(tx, parent, at, []int64{targetID})
+		if err != nil {
+			return err
+		}
 		result.Document.Content = content
-		if err := tx.Raw(`INSERT INTO documents (id, book_id, parent_id, title, content, html, visible, position)
-			VALUES (?, ?, ?, ?, ?, ?, false, ?)`+returningSummary,
-			targetID, bookID, current.ParentID, title, content, html, at+1).Scan(&result.Document.DocumentSummary).Error; err != nil {
+		if err := tx.Raw(`INSERT INTO documents (id, book_id, parent_id, section_id, title, content, html, visible, position)
+			VALUES (?, ?, ?, ?, ?, ?, ?, false, ?)`+returningSummary,
+			targetID, bookID, current.ParentID, current.SectionID, title, content, html, position).Scan(&result.Document.DocumentSummary).Error; err != nil {
 			return err
 		}
-		var parentID int64
-		if current.ParentID != nil {
-			parentID = *current.ParentID
-		}
-		if err := orderSiblings(tx, parentID, slices.Insert(siblings, at, targetID)); err != nil {
-			return err
-		}
-		return listDocuments(tx, bookID, &result.Documents)
+		return listDirectory(tx, bookID, false, &result.DocumentList)
 	})
 	return result, err
 }
 
-func moveDocument(db *gorm.DB, id int64, move MoveDocument) ([]DocumentSummary, error) {
-	var docs []DocumentSummary
-	err := db.Transaction(func(tx *gorm.DB) error {
-		bookID, err := lockBook(tx, 0, id)
-		if err != nil {
-			return err
-		}
-		if err := listDocuments(tx, bookID, &docs); err != nil {
-			return err
-		}
-		parents := make(map[int64]int64, len(docs))
-		siblings := make(map[int64][]int64)
-		for _, d := range docs {
-			var parent int64
-			if d.ParentID != nil {
-				parent = *d.ParentID
-			}
-			parents[d.ID] = parent
-			if d.ID != id {
-				siblings[parent] = append(siblings[parent], d.ID)
-			}
-		}
-		from, hasSource := parents[id]
-		to, hasTarget := parents[move.TargetID]
-		if !hasSource || !hasTarget {
-			return gorm.ErrRecordNotFound
-		}
-		for p, depth := move.TargetID, 0; p != 0; p, depth = parents[p], depth+1 {
-			if p == id || depth >= len(parents) {
-				return huma.Error409Conflict("不能将文档移到自身或子文档中")
-			}
-		}
-		if move.Placement == "inside" {
-			to = move.TargetID
-			siblings[to] = append(siblings[to], id)
-		} else {
-			index := slices.Index(siblings[to], move.TargetID)
-			if move.Placement == "after" {
-				index++
-			}
-			siblings[to] = slices.Insert(siblings[to], index, id)
-		}
-		if from != to {
-			if err := orderSiblings(tx, from, siblings[from]); err != nil {
-				return err
-			}
-		}
-		if err := orderSiblings(tx, to, siblings[to]); err != nil {
-			return err
-		}
-		return listDocuments(tx, bookID, &docs)
-	})
-	return docs, err
-}
-
-func orderSiblings(tx *gorm.DB, parentID int64, ids []int64) error {
-	if len(ids) == 0 {
-		return nil
-	}
-	list := clause.Expr{SQL: "?", Vars: []any{ids}, WithoutParentheses: true}
-	return tx.Exec(`UPDATE documents AS d SET parent_id = nullif(?::bigint, 0), position = s.pos
-		FROM unnest(ARRAY[?]::bigint[]) WITH ORDINALITY AS s(id, pos)
-		WHERE d.id = s.id AND (coalesce(d.parent_id, 0) <> ? OR d.position <> s.pos)`, parentID, list, parentID).Error
-}
-
 var slugPattern = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(-[\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*$`)
 
-const summaryFields = `id, book_id, parent_id, slug, title, position, version, updated_at, ` + accessFields
+const summaryFields = `id, book_id, parent_id, section_id, slug, title, position, version, updated_at, ` + accessFields
 const returningSummary = ` RETURNING ` + summaryFields
 
 func normalizeSlug(value string) string {
@@ -440,7 +394,7 @@ func setSlug(db *gorm.DB, id int64, value string) (DocumentSummary, error) {
 
 func deleteDocument(db *gorm.DB, id int64, cascade bool) error {
 	return db.Transaction(func(tx *gorm.DB) error {
-		bookID, err := lockBook(tx, 0, id)
+		bookID, err := lockBook(tx, "document", id)
 		if err != nil {
 			return err
 		}

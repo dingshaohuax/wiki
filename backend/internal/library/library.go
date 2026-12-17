@@ -59,6 +59,15 @@ type Book struct {
 
 func (Book) TableName() string { return "books" }
 
+type Section struct {
+	ID       int64  `json:"id"`
+	BookID   int64  `json:"bookId"`
+	Title    string `json:"title"`
+	Position int32  `json:"position"`
+}
+
+func (Section) TableName() string { return "book_sections" }
+
 type DocumentDraft struct {
 	Title    string `json:"title" maxLength:"180"`
 	Content  string `json:"content" maxLength:"2000000"`
@@ -66,10 +75,11 @@ type DocumentDraft struct {
 }
 
 type DocumentSummary struct {
-	ID       int64   `json:"id"`
-	BookID   int64   `json:"bookId"`
-	ParentID *int64  `json:"parentId"`
-	Slug     *string `json:"slug"`
+	ID        int64   `json:"id"`
+	BookID    int64   `json:"bookId"`
+	SectionID *int64  `json:"sectionId"`
+	ParentID  *int64  `json:"parentId"`
+	Slug      *string `json:"slug"`
 	Access
 	Locked    bool      `json:"locked,omitempty" gorm:"-"`
 	Title     string    `json:"title"`

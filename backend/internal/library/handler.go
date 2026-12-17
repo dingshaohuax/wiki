@@ -49,9 +49,9 @@ type Catalog struct {
 }
 
 type Handbook struct {
-	Book      Book              `json:"book"`
-	Documents []DocumentSummary `json:"documents"`
-	Locked    bool              `json:"locked,omitempty"`
+	Book Book `json:"book"`
+	DocumentList
+	Locked bool `json:"locked,omitempty"`
 }
 
 type ArticleView struct {
@@ -79,8 +79,9 @@ type RecentDocuments struct {
 }
 
 type NewDocument struct {
-	BookID   int64  `json:"bookId" minimum:"1"`
-	ParentID *int64 `json:"parentId,omitempty" nullable:"true" minimum:"1"`
+	BookID    int64  `json:"bookId" minimum:"1"`
+	SectionID *int64 `json:"sectionId,omitempty" nullable:"true" minimum:"1"`
+	ParentID  *int64 `json:"parentId,omitempty" nullable:"true" minimum:"1"`
 	DocumentDraft
 }
 
@@ -138,9 +139,10 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 		if !canRead(ctx, "books", row.ID, row.ViewPwd) {
 			out.Body.Locked = true
 			out.Body.Documents = []DocumentSummary{}
+			out.Body.Sections = []Section{}
 			return &out, nil
 		}
-		err := listDocuments(documents(ctx, in.ReadOnly), row.ID, &out.Body.Documents)
+		err := listDirectory(db.WithContext(ctx), row.ID, in.ReadOnly || !auth.IsAdmin(ctx), &out.Body.DocumentList)
 		return &out, httpError(err)
 	})
 
@@ -274,6 +276,7 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 	registerAssets(api, admin, db, storage)
 	registerSiteSettings(api, admin, db)
 	registerPermissions(api, admin, db)
+	registerSections(admin, db)
 
 	huma.Post(admin, "/api/categories", func(ctx context.Context, in *body[CategoryDraft]) (*body[Category], error) {
 		return saveCategory(db.WithContext(ctx), 0, in.Body)
@@ -305,7 +308,8 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 	huma.Post(admin, "/api/documents", func(ctx context.Context, in *body[NewDocument]) (*body[Document], error) {
 		d := in.Body
 		docs, err := appendDocuments(db.WithContext(ctx), ImportDocuments{
-			BookID: d.BookID, ParentID: d.ParentID, Documents: []ImportEntry{{Title: d.Title, Content: d.Content}},
+			BookID: d.BookID, ParentID: d.ParentID, SectionID: d.SectionID,
+			Documents: []ImportEntry{{Title: d.Title, Content: d.Content}},
 		})
 		if err != nil {
 			return nil, httpError(err)
@@ -352,10 +356,6 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 		}
 		return &body[importResult]{out}, httpError(err)
 	}, created, func(op *huma.Operation) { op.MaxBodyBytes = 32 << 20 })
-	huma.Put(admin, "/api/documents/{id}/move", func(ctx context.Context, in *update[MoveDocument]) (*body[DocumentList], error) {
-		docs, err := moveDocument(db.WithContext(ctx), in.ID, in.Body)
-		return &body[DocumentList]{DocumentList{docs}}, httpError(err)
-	})
 	huma.Put(admin, "/api/documents/{id}/slug", func(ctx context.Context, in *update[DocumentSlug]) (*body[DocumentSummary], error) {
 		doc, err := setSlug(db.WithContext(ctx), in.ID, in.Body.Slug)
 		return &body[DocumentSummary]{doc}, httpError(err)

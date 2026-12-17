@@ -52,7 +52,7 @@ bash deploy/install-wiki.sh
 
 | 对外入口 | Nginx 转发到 | systemd 服务 | PostgreSQL 数据库 `wiki` |
 | --- | --- | --- | --- |
-| `https://wiki.example.com` | `127.0.0.1:18081` | `wiki.service` | `wiki_web` 读写 `wiki` 下的 5 张表 |
+| `https://wiki.example.com` | `127.0.0.1:18081` | `wiki.service` | `wiki_web` 读写 `wiki` 下的 6 张表 |
 | `https://comments.example.com` | `127.0.0.1:23366` | `artalk.service` | `wiki_artalk` 管理 `artalk.atk_*`，从 `wiki.comment_pages` 读取公开路径 |
 
 **首次部署顺序**
@@ -130,7 +130,7 @@ systemctl daemon-reload
 
 ## 初始化数据库
 
-**Wiki 直接运行时默认会建表。** 只要已创建数据库、连接账号有创建 schema 和表的权限，且没有设置 `WIKI_AUTO_MIGRATE=false`，Wiki 就会执行内嵌的 [schema.sql](../backend/internal/library/schema.sql)。单独运行 Wiki 时可以采用这种方式。
+**Wiki 直接运行时默认会建表。** 建表需要 PostgreSQL 15 或更高版本的服务端。只要已创建数据库、连接账号有创建 schema 和表的权限，且没有设置 `WIKI_AUTO_MIGRATE=false`，Wiki 就会执行内嵌的 [schema.sql](../backend/internal/library/schema.sql)。单独运行 Wiki 时可以采用这种方式。
 
 本方案让数据库管理员负责建表，服务日常只用受限账号。因此首次执行一次下列脚本，[配置模板](../.env.example) 已设置 `WIKI_AUTO_MIGRATE=false`。不要把 `postgres` 管理员密码交给应用。
 
@@ -170,7 +170,7 @@ runuser -u postgres -- psql -X -d wiki -f - < deploy/artalk/init.sql
 unset WIKI_DB_PASSWORD ATK_DB_PASSWORD ATK_APP_KEY
 ```
 
-- [Wiki 授权脚本](wiki-role.sql) 设置 `wiki_web` 默认的 `search_path=wiki`。首次建表会写入默认站点设置和单管理员记录，`categories`、`books`、`documents` 为空。无需执行 `demo.sql`。
+- [Wiki 授权脚本](wiki-role.sql) 设置 `wiki_web` 默认的 `search_path=wiki`。首次建表会写入默认站点设置和单管理员记录，`categories`、`books`、`book_sections`、`documents` 为空。无需执行 `demo.sql`。
 - [Artalk 初始化脚本](artalk/init.sql) 创建 `artalk` 并为 `wiki_artalk` 设置 `search_path=artalk`，评论表由 Artalk 自己建。上述 `psql` 命令使用宿主机的 PostgreSQL 16 客户端，角色脚本用 `\getenv` 读取密码。
 
 ### 邮件、会话与站点配置

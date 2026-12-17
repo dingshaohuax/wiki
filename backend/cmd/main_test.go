@@ -309,6 +309,7 @@ func TestWiki(t *testing.T) {
 		checkCleanup(t, tx, cookie, request)
 	}()
 	checkDuplicateDocument(t, cookie, request, checkHTML)
+	checkSections(t, cookie, request)
 	request("POST", "books", `{"categoryId":1,"path":"default","title":"默认公开","cover":"","description":"","position":0}`, cookie, 201)
 	request("GET", "books/default", "", nil, 200)
 	// 预期的外键冲突会中止测试事务，回到保存点后继续检查会话。
