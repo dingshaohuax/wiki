@@ -22,9 +22,18 @@ CREATE TABLE IF NOT EXISTS books (
 
 CREATE INDEX IF NOT EXISTS books_category_idx ON books(category_id);
 
+CREATE TABLE IF NOT EXISTS book_sections (
+    id bigserial PRIMARY KEY,
+    book_id bigint NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    title varchar(120) NOT NULL CHECK (btrim(title) <> ''),
+    position integer NOT NULL DEFAULT 0,
+    UNIQUE (book_id, id)
+);
+
 CREATE TABLE IF NOT EXISTS documents (
     id bigserial PRIMARY KEY,
     book_id bigint NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    section_id bigint,
     parent_id bigint CHECK (parent_id <> id),
     slug varchar(80),
     title varchar(180) NOT NULL CHECK (btrim(title) <> ''),
@@ -38,6 +47,8 @@ CREATE TABLE IF NOT EXISTS documents (
     updated_at timestamptz NOT NULL DEFAULT now(),
     UNIQUE (book_id, slug),
     UNIQUE (book_id, id),
+    -- 只能关联同一手册的分组。解散分组时保留文档及其所属手册。
+    CONSTRAINT documents_section_fk FOREIGN KEY (book_id, section_id) REFERENCES book_sections(book_id, id) ON DELETE SET NULL (section_id),
     -- 子文档和父文档必须属于同一本手册。
     CONSTRAINT documents_parent_fk FOREIGN KEY (book_id, parent_id) REFERENCES documents(book_id, id) ON DELETE CASCADE
 );

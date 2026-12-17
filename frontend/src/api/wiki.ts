@@ -15,6 +15,7 @@ export type Book = Access & {
   id: number; categoryId: number; title: string; description: string; cover: string
   path: string; position: number
 }
+export type BookSection = { id: number; bookId: number; title: string; position: number }
 export type Library = { categories: Category[]; books: (Book & { documentCount: number })[] }
 export type RecentDocument = {
   id: number; title: string; slug: string | null; bookTitle: string; bookPath: string; excerpt: string; image?: string
@@ -22,7 +23,7 @@ export type RecentDocument = {
 }
 export type DocumentSummary = Access & {
   id: number; bookId: number; title: string; position: number; updatedAt: string; version: number
-  parentId: number | null; slug: string | null; locked?: boolean
+  parentId: number | null; sectionId: number | null; slug: string | null; locked?: boolean
 }
 export type DocumentNode = DocumentSummary & { children: DocumentNode[] }
 export type DocumentPlacement = 'before' | 'after' | 'inside'

@@ -251,6 +251,7 @@ html:not([data-reader-booting]) #root:has(~ #initial-article) .reader-shell {
 .reader-book { gap: 13px; margin: 0 10px 24px; line-height: 1.42; font-size: 17px; }
 .reader-book > img { flex: none; width: 42px; height: 50px; border-radius: 5px; object-fit: cover; }
 .reader-book .icon-btn { margin-inline-start: auto; }
+.reader-book .reader-menu button { padding-inline: .75rem; white-space: nowrap; }
 .reader-chapter > a { display: block; border-radius: 8px; color: var(--playground-nav-text); text-decoration: none; }
 .reader-chapter > a:hover { background: var(--playground-hover, #f1f1f1); color: var(--ink); }
 .reader-chapter > a[aria-current] { background: var(--playground-hover, rgb(127 163 255 / 16%)); color: var(--playground-accent, #07f); }
@@ -272,8 +273,8 @@ html:not([data-reader-booting]) #root:has(~ #initial-article) .reader-shell {
 }
 .chapter-dialog::backdrop { background: #0005; }
 .chapter-dialog .md-editor-dialog-form { gap: 14px; }
-.chapter-dialog p, .chapter-dialog input { font-size: 14px; line-height: 1.5; }
-.chapter-dialog input { min-width: 0; padding: 8px 12px; border: 1px solid var(--playground-control-border); background: var(--playground-surface); border-radius: 6px; }
+.chapter-dialog :is(p, input, select) { font-size: 14px; line-height: 1.5; }
+.chapter-dialog :is(input, select) { min-width: 0; padding: 8px 12px; border: 1px solid var(--playground-control-border); background: var(--playground-surface); border-radius: 6px; }
 .chapter-dialog .chapter-hint { color: var(--muted); }
 .duplicate-hint > div + div { margin-top: 12px; }
 .duplicate-hint svg { vertical-align: -.14em; margin-inline-end: 6px; font-size: 16px; }

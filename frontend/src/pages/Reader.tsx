@@ -2,20 +2,21 @@ import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect
 import { Link, useBlocker, useLocation, useNavigate, useParams } from 'react-router'
 import Editor, { AssetActionContext, EditorDialog, type EditorTheme } from '@dingshaohuax/md-editor'
 import {
-  LuArrowLeft, LuArrowRight, LuBookOpen, LuEyeOff, LuFilePlus2, LuMenu,
+  LuArrowLeft, LuArrowRight, LuBookOpen, LuEyeOff, LuFilePlus2, LuListPlus, LuMenu, LuPlus,
 } from 'react-icons/lu'
-import { permissionOf, request, type Access, type Article, type Book, type DocumentNode, type DocumentPlacement, type DocumentSummary, type Permission, type Session } from '../api/wiki'
+import { permissionOf, request, type Access, type Article, type Book, type BookSection, type DocumentNode, type DocumentSummary, type Permission, type Session } from '../api/wiki'
 import { isSvgCover, uploadFile } from '../api/upload'
 import useAssetAction from '../components/useAssetAction'
 import { replaceAssetLink } from '../components/documentLinks'
 import { duplicateContent } from '../components/duplicateDocument'
 import DocumentDialog, { type DocumentAction } from '../components/DocumentDialog'
+import SectionDialog, { type SectionAction } from '../components/SectionDialog'
 import { BookPermissionButton, PermissionDialog, UnlockForm } from '../components/Permission'
 import AssetCopyDialog, { type AssetConfirmation } from '../components/AssetCopyDialog'
 import { existingRichAssets, resolveAssets, resolvePastedAssets, richAssetPaste, type AssetEdit } from '../components/assetCopy'
 import Comments from '../components/Comments'
 import DocumentSidebar from '../components/DocumentSidebar'
-import { chapterPath, documentTree, findChapter, flatten, type Move } from './documentTree'
+import { chapterPath, documentTree, findChapter, flatten, rootDocuments, type Move } from './documentTree'
 import { finishReaderBoot, syncDocumentPage, takeInitialDocument } from './documentPage'
 import ReaderTools, { type Mode } from '../components/ReaderTools'
 import type { SourceEditorHandle } from '../components/source'
@@ -28,8 +29,10 @@ import { useSite } from '../components/Site'
 const SourceEditor = lazy(() => import('../components/source'))
 const preference = 'wiki:editable'
 const unavailable = '这篇文档暂不可见'
-type Manual = { book: Book; documents: DocumentSummary[]; locked?: boolean }
+type Directory = { documents: DocumentSummary[]; sections: BookSection[] }
+type Manual = Directory & { book: Book; locked?: boolean }
 type PermissionAction = { type: 'permission'; node?: DocumentNode }
+type Action = DocumentAction | PermissionAction | SectionAction
 type Operation = { state: 'saving' | 'error' | 'feedback'; message: string } | { state: 'saved'; savedAt: number }
 type RichSnapshot = { raw: string; rendered: string }
 
@@ -72,7 +75,7 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
     return 'read'
   })
   const [busy, setBusy] = useState(false)
-  const [dialog, setDialog] = useState<DocumentAction | PermissionAction | 'reload'>()
+  const [dialog, setDialog] = useState<Action | 'reload'>()
   const [assetConfirmation, setAssetConfirmation] = useState<AssetConfirmation>()
   const [dialogError, setDialogError] = useState('')
   const [operation, setOperation] = useState<Operation>()
@@ -80,7 +83,8 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
   const [moves, setMoves] = useState<Move[]>([])
   const queue = useRef<Move[]>([])
   const importInput = useRef<HTMLInputElement>(null)
-  const importParent = useRef<number | null>(null)
+  const importTarget = useRef<{ parentId: number | null; sectionId?: number }>({ parentId: null })
+  const newSection = useRef<number>(undefined)
   const { instance, connectEditor, resetOutline, outline, setOutline, anchor, setAnchor, previewBody,
     panel, setPanel, closePanel, toggleOutline, jump } = useReaderNavigation()
   const [loading, setLoading] = useState<{ id?: number; slow?: boolean }>()
@@ -105,12 +109,13 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
   const base = `/book/${path}`
   const name = article?.title.trim() || untitled
 
-  const { roots, documents } = useMemo(() => {
-    const nodes = documentTree(page?.documents ?? [], moves)
-    const documents = flatten(nodes)
+  const { directory, roots, documents } = useMemo(() => {
+    const directory = documentTree(page?.documents ?? [], page?.sections, moves)
+    const roots = rootDocuments(directory)
+    const documents = flatten(roots)
     const current = documents.find(node => node.id === article?.id)
     if (current) current.title = name
-    return { roots: nodes, documents }
+    return { directory, roots, documents }
   }, [page, moves, article?.id, name])
   const index = documents.findIndex(d => d.id === article?.id)
   const current = documents[index]
@@ -154,7 +159,7 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
 
   async function loadManual(editing: boolean, key?: string, existing?: Article) {
     const manual = await request<Manual>(`/api/books/${encodeURIComponent(path)}${editing ? '' : '?readonly=true'}`)
-    const chapter = findChapter(flatten(documentTree(manual.documents)), key)
+    const chapter = findChapter(flatten(rootDocuments(documentTree(manual.documents, manual.sections))), key)
     if (manual.locked || chapterPath(manual.documents, chapter).some(d => d.locked)) {
       return { manual, doc: undefined, error: '' }
     }
@@ -263,6 +268,11 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
     document.querySelector('.reader-chapters [aria-current]')?.scrollIntoView({ block: 'nearest' })
     inserted.current = null
   }, [article?.id])
+  useLayoutEffect(() => {
+    if (!newSection.current) return
+    document.querySelector(`.reader-chapters [data-section-id="${newSection.current}"]`)?.scrollIntoView({ block: 'nearest' })
+    newSection.current = undefined
+  }, [page?.sections])
 
   function replaceChapter(node?: DocumentSummary) {
     const target = node ? href(node) : base
@@ -377,10 +387,26 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
     return true
   }
 
-  async function move(id: number, targetId: number, placement: DocumentPlacement) {
+  async function saveMove({ id, sourceType, targetId, targetType, placement }: Move) {
+    const scope = sourceType === 'section' ? 'sections' : 'documents'
+    const result = await request<Directory>(`/api/${scope}/${id}/move`, 'PUT', { targetId, targetType, placement })
+    setPage(prev => {
+      if (!prev) return prev
+      // 移动响应可能比刚刚完成的标题保存更早生成。
+      const old = new Map(prev.documents.map(d => [d.id, d]))
+      const documents = result.documents.map(d => {
+        const latest = old.get(d.id)
+        return latest && latest.version > d.version
+          ? { ...d, title: latest.title, version: latest.version, updatedAt: latest.updatedAt } : d
+      })
+      return { ...prev, documents, sections: result.sections }
+    })
+  }
+
+  async function move(change: Move) {
     if (busy || dialog || !editing) return
     const list = queue.current
-    list.push({ id, targetId, placement })
+    list.push(change)
     setMoves(list.slice())
     if (list.length > 1) return
 
@@ -388,20 +414,8 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
     setOperation(undefined)
     let moveError: Operation | undefined
     while (list.length) {
-      const { id, targetId, placement } = list[0]
       try {
-        const result = await request<{ documents: DocumentSummary[] }>(`/api/documents/${id}/move`, 'PUT', { targetId, placement })
-        setPage(prev => {
-          if (!prev) return prev
-          // 移动响应可能比刚刚完成的标题保存更早生成。
-          const old = new Map(prev.documents.map(d => [d.id, d]))
-          const documents = result.documents.map(d => {
-            const latest = old.get(d.id)
-            return latest && latest.version > d.version
-              ? { ...d, title: latest.title, version: latest.version, updatedAt: latest.updatedAt } : d
-          })
-          return { book, documents }
-        })
+        await saveMove(list[0])
       } catch (e) {
         moveError = { state: 'error', message: (e as Error).message }
         setOperation(moveError)
@@ -412,9 +426,9 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
     setOperation(moveError ?? { state: 'saved', savedAt: Date.now() })
   }
 
-  function pickFile(parentId: number | null) {
+  function pickFile(parentId: number | null, sectionId?: number) {
     if (moving || locked) return
-    importParent.current = parentId
+    importTarget.current = { parentId, sectionId }
     importInput.current?.click()
   }
 
@@ -424,7 +438,7 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
     void navigate(href(doc), { state: { from, chapterId: doc.id } })
   }
 
-  async function create(parentId: number | null, file?: File) {
+  async function create(parentId: number | null, sectionId?: number, file?: File) {
     if (moving || locked) return
     if (!editing && !await changeMode('write')) return
     closePanel()
@@ -434,15 +448,17 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
     try {
       if (!await flush()) return
       setOperation({ state: 'saving', message: file ? '正在导入…' : '正在插入…' })
+      const target = { bookId: book.id, parentId, sectionId }
       let first: Article
+      let added: DocumentSummary[]
       if (file) {
         const { readDocuments } = await import('../components/importDocuments')
         const imported = await readDocuments(file, message => setOperation({ state: 'saving', message }))
         setOperation({ state: 'saving', message: '正在保存文档…' })
         const result = await request<{ documents: DocumentSummary[]; firstContent?: string }>('/api/documents/import', 'POST', {
-          bookId: book.id, parentId, documents: imported.documents, resolveLinks: imported.resolveLinks || undefined,
+          ...target, documents: imported.documents, resolveLinks: imported.resolveLinks || undefined,
         })
-        setPage(prev => prev && { book, documents: [...prev.documents, ...result.documents] })
+        added = result.documents
         first = { ...result.documents[0], content: result.firstContent ?? imported.documents[0].content }
         const assets = imported.assetCount ? `、${imported.assetCount} 个附件` : ''
         setMissingLinks(imported.missing)
@@ -450,9 +466,18 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
         const notice = hidden ? `，其中 ${hidden} 篇受限文档已隐藏` : ''
         setOperation({ state: 'feedback', message: `已导入 ${result.documents.length} 篇文档${assets}${notice}` })
       } else {
-        first = await request<Article>('/api/documents', 'POST', { title: untitled, content: '', bookId: book.id, parentId })
-        setPage(prev => prev && { book, documents: [...prev.documents, first] })
+        first = await request<Article>('/api/documents', 'POST', { ...target, title: untitled, content: '' })
+        added = [first]
         setOperation(undefined)
+      }
+      setPage(prev => prev && { ...prev, documents: [...prev.documents, ...added] })
+      if (sectionId) {
+        // 在分组末尾插入会改变后续分组和文档的位置。刷新失败时仍可打开已创建的文档。
+        try {
+          setPage(await request<Manual>(`/api/books/${encodeURIComponent(path)}`))
+        } catch {
+          setOperation({ state: 'error', message: '文档已创建，目录顺序未同步，请刷新页面。' })
+        }
       }
       openInserted(first, !file)
     } catch (e) {
@@ -462,10 +487,48 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
     }
   }
 
-  function ask(action: DocumentAction | PermissionAction) {
+  function ask(action: Action) {
     if (moving || locked) return
     setDialogError('')
     setDialog(action)
+  }
+
+  async function confirmSection(value: string) {
+    if (!dialog || dialog === 'reload' || dialog.type !== 'section' || busy) return
+    setBusy(true)
+    setDialogError('')
+    try {
+      if (dialog.action === 'assign') {
+        const { node } = dialog
+        const targetId = value ? Number(value) : node.sectionId
+        if (targetId) await saveMove({ id: node.id, targetType: 'section', targetId, placement: value ? 'inside' : 'after' })
+        setOperation({ state: 'feedback', message: value ? '已移入分组' : '已移出分组' })
+      } else if (dialog.action === 'dissolve') {
+        const { id } = dialog.section
+        await request(`/api/sections/${id}`, 'DELETE')
+        setPage(prev => prev && {
+          ...prev,
+          sections: prev.sections.filter(s => s.id !== id),
+          documents: prev.documents.map(d => d.sectionId === id ? { ...d, sectionId: null } : d),
+        })
+        setOperation({ state: 'feedback', message: '已解散分组，文档已保留' })
+      } else {
+        const creating = dialog.action === 'create'
+        const section = creating
+          ? await request<BookSection>('/api/sections', 'POST', { bookId: book.id, title: value })
+          : await request<BookSection>(`/api/sections/${dialog.section.id}`, 'PUT', { title: value })
+        if (creating) newSection.current = section.id
+        setPage(prev => prev && {
+          ...prev, sections: creating ? [...prev.sections, section] : prev.sections.map(s => s.id === section.id ? section : s),
+        })
+        setOperation({ state: 'feedback', message: creating ? '已新建分组' : '分组名称已更新' })
+      }
+      setDialog(undefined)
+    } catch (e) {
+      setDialogError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
   }
 
   async function prepareDuplicate(node: DocumentNode) {
@@ -516,7 +579,7 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
   }
 
   async function confirmAction(slug: string) {
-    if (!dialog || dialog === 'reload' || dialog.type === 'permission' || busy) return
+    if (!dialog || dialog === 'reload' || dialog.type === 'permission' || dialog.type === 'section' || busy) return
     const { type, node } = dialog
     const url = `/api/documents/${node.id}`
     setBusy(true)
@@ -524,9 +587,9 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
     try {
       if (dialog.type === 'duplicate') {
         const { content, externalCount } = dialog.draft
-        const result = await request<{ document: Article; documents: DocumentSummary[] }>(
+        const result = await request<Directory & { document: Article }>(
           url + '/duplicate', 'POST', { version: node.version, content })
-        setPage({ book, documents: result.documents })
+        setPage({ book, documents: result.documents, sections: result.sections })
         setDialog(undefined)
         setOperation({ state: 'feedback', message: '已创建隐藏副本' + (externalCount ? `，${externalCount} 项资源保留原链接` : '') })
         openInserted(result.document, true)
@@ -534,7 +597,7 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
       }
       if (type === 'slug') {
         const result = await request<DocumentSummary>(url + '/slug', 'PUT', { slug })
-        setPage(prev => prev && { book, documents: prev.documents.map(d =>
+        setPage(prev => prev && { ...prev, documents: prev.documents.map(d =>
           d.id === node.id ? { ...d, slug: result.slug } : d) })
         setOperation({ state: 'feedback', message: '链接已更新' })
         setDialog(undefined)
@@ -548,7 +611,7 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
         return
       }
       await request(url + (node.children.length ? '?cascade=true' : ''), 'DELETE')
-      setPage(prev => prev && { book, documents: prev.documents.filter(d => !subtree.has(d.id)) })
+      setPage(prev => prev && { ...prev, documents: prev.documents.filter(d => !subtree.has(d.id)) })
       setDialog(undefined)
       setOperation({ state: 'feedback', message: '已删除' })
       if (!selected) return
@@ -690,7 +753,8 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
     {editing && <input hidden ref={importInput} type="file" accept=".md,.markdown,.zip" onChange={e => {
       const file = e.currentTarget.files?.[0]
       e.currentTarget.value = ''
-      if (file) finishInput(() => void create(importParent.current, file))
+      const { parentId, sectionId } = importTarget.current
+      if (file) finishInput(() => void create(parentId, sectionId, file))
     }} />}
     <nav className="reader-mobile" aria-label="移动端导航">
       <button aria-controls="reader-chapters" aria-expanded={panel === 'chapters'}
@@ -707,11 +771,21 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
         <strong>{book.title}</strong>
         {editing && <BookPermissionButton permission={permissionOf(book)} disabled={locked || moving}
           onClick={() => ask({ type: 'permission' })} />}
-        {editing && <button className="icon-btn" title="新建文档" aria-label="新建文档" disabled={locked || moving}
-          onClick={() => finishInput(() => void create(null))}><LuFilePlus2 /></button>}
+        {editing && <>
+          <button className="icon-btn" title="新建文档或分组" aria-label="新建文档或分组" disabled={locked || moving}
+            popoverTarget="reader-create"><LuPlus /></button>
+          <div id="reader-create" className="reader-menu" popover="auto" onClickCapture={e => e.currentTarget.hidePopover()}>
+            <button onClick={() => finishInput(() => void create(null))}><LuFilePlus2 />新建文档</button>
+            <button onClick={() => ask({ type: 'section', action: 'create' })}><LuListPlus />新建分组</button>
+          </div>
+        </>}
       </div>
-      <DocumentSidebar nodes={roots} selectedId={loading?.id ?? selected?.id} editable={editing} disabled={locked} moving={moving}
+      <DocumentSidebar nodes={directory} selectedId={loading?.id ?? selected?.id} editable={editing} disabled={locked} moving={moving}
         chapterLink={chapterLink}
+        onInsertInSection={id => finishInput(() => void create(null, id))} onImportInSection={id => pickFile(null, id)}
+        onRenameSection={section => ask({ type: 'section', action: 'rename', section })}
+        onDissolveSection={section => ask({ type: 'section', action: 'dissolve', section })}
+        onAssignSection={node => ask({ type: 'section', action: 'assign', node })}
         onInsertChild={id => finishInput(() => void create(id))} onImportChild={pickFile}
         onDuplicate={node => finishInput(() => void prepareDuplicate(node))}
         onConvertAssets={() => finishInput(convertAssets)}
@@ -799,7 +873,9 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
     {dialog === 'reload' ? <EditorDialog form className="chapter-dialog" title="重新加载服务器版本"
       confirmLabel="重新加载" onConfirm={reload} onDismiss={() => setDialog(undefined)}>
       <p>重新加载将丢弃本地未保存的修改。确定继续吗？</p>
-    </EditorDialog> : dialog?.type === 'permission' ? <PermissionDialog
+    </EditorDialog> : dialog?.type === 'section' ? <SectionDialog dialog={dialog} sections={page.sections}
+      busy={busy} error={dialogError} onCancel={() => setDialog(undefined)} onConfirm={confirmSection} />
+    : dialog?.type === 'permission' ? <PermissionDialog
       scope={dialog.node ? 'document' : 'book'} title={dialog.node?.title ?? book.title}
       permission={permissionOf(dialog.node ?? book)} nested={!!dialog.node?.children.length}
       inherited={dialog.node && inheritedHint(book, documents, dialog.node)}
