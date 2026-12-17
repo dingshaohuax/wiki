@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Editor, { type EditorTheme } from '@dingshaohuax/md-editor'
 import { LuEyeOff } from 'react-icons/lu'
-import { request, type Article, type Session } from '../api/wiki'
+import { commentConfig, request, type Article, type Session } from '../api/wiki'
 import Comments from '../components/Comments'
 import { UnlockForm } from '../components/Permission'
 import ReaderOutline from '../components/ReaderOutline'
@@ -31,7 +31,7 @@ export default function ArticleReader({ id, appearance, session }: Props) {
   const article = view?.article
   const locked = view?.locked
   const pending = !outline || !!previewBody
-  const commentsServer = view?.public && !pending ? session?.artalkServer : undefined
+  const comments = view?.public && !pending ? commentConfig(session) : undefined
 
   useEffect(() => {
     if (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))) {
@@ -95,15 +95,14 @@ export default function ArticleReader({ id, appearance, session }: Props) {
     <article className="reader-paper" data-md-editor-layout="readonly" aria-busy={pending} inert={!!panel}>
       {pending && <DocumentSkeleton />}
       <div className="reader-document" data-pending={pending || undefined} inert={pending}>
-        <ReaderHeading article={article} voteButton={commentsServer ? voteButton : undefined} />
+        <ReaderHeading article={article} voteButton={comments ? voteButton : undefined} />
         <div className="reader-body">
           <Editor theme={appearance} defaultValue={article.content} editable={false} scrollMode="page"
             onCreate={({ editor }) => { connectEditor(editor) }}
             onOutlineChange={setOutline} onActiveAnchorChange={setAnchor} />
         </div>
       </div>
-      {commentsServer && <Comments server={commentsServer} dark={appearance === 'dark'}
-        article={article} voteButton={voteButton} canManage={session?.commentAdmin} />}
+      {comments && <Comments {...comments} dark={appearance === 'dark'} article={article} voteButton={voteButton} />}
     </article>
     <ReaderOutline items={previewBody ? undefined : outline} activeId={anchor}
       mobileOpen={panel === 'outline'} jump={pending ? undefined : jump} />

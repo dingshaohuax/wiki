@@ -15,14 +15,19 @@ import (
 )
 
 type Client struct {
+	Site  string
 	base  string
 	login map[string]string
 	mu    sync.Mutex
 	token string
 }
 
-func New(server, name, email, password string) *Client {
-	return &Client{base: server + "/api/v2", login: map[string]string{"name": name, "email": email, "password": password}}
+func New(server, site, name, email, password string) *Client {
+	return &Client{
+		Site:  site,
+		base:  server + "/api/v2",
+		login: map[string]string{"name": name, "email": email, "password": password},
+	}
 }
 
 var httpClient = &http.Client{
