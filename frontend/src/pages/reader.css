@@ -664,7 +664,7 @@ textarea.reader-title:focus { box-shadow: 0 1px var(--accent); }
 @media (max-width: 370px) {
   .reader-header .brand img { display: none; }
   .reader-tools { gap: 0; }
-  .topbar { padding-inline: 6px; }
+  .reader-header .topbar { padding-inline: 6px; }
   .reader-meta { column-gap: 5px; }
   .reader-meta > span, .reader-meta > button { margin-left: 0; }
 }
