@@ -49,7 +49,8 @@ type Catalog struct {
 }
 
 type Handbook struct {
-	Book Book `json:"book"`
+	Book         Book   `json:"book"`
+	CategoryName string `json:"categoryName"`
 	DocumentList
 	Locked bool `json:"locked,omitempty"`
 }
@@ -137,12 +138,15 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 		var out body[Handbook]
 		var row struct {
 			Book
-			ViewPwd string
+			ViewPwd      string
+			CategoryName string
 		}
-		if err := books(ctx).Select(bookFields+", view_pwd").Where("path = ?", in.Path).Take(&row).Error; err != nil {
+		const fields = bookFields + ", view_pwd, (SELECT name FROM categories WHERE id = books.category_id) AS category_name"
+		if err := books(ctx).Select(fields).Where("path = ?", in.Path).Take(&row).Error; err != nil {
 			return nil, httpError(err)
 		}
 		out.Body.Book = row.Book
+		out.Body.CategoryName = row.CategoryName
 		if !canRead(ctx, "books", row.ID, row.ViewPwd) {
 			out.Body.Locked = true
 			out.Body.Documents = []DocumentSummary{}

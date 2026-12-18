@@ -202,7 +202,14 @@ func TestWiki(t *testing.T) {
 	request("PUT", "documents/1/slug", `{"slug":"概览"}`, cookie, 200)
 	checkLink("/doc/1?atk_comment=23&atk_notify_key=demo&other=ignored",
 		"/book/public/"+url.PathEscape("概览")+"?atk_comment=23&atk_notify_key=demo")
-	request("PUT", "categories/1", `{"name":"知识库","description":"","cover":"`+cover+`"}`, cookie, 200)
+	request("PUT", "categories/1", `{"name":"开发笔记","description":"","cover":"`+cover+`"}`, cookie, 200)
+	var handbook library.Handbook
+	if err := json.Unmarshal(request("GET", "books/public", "", nil, 200).Body.Bytes(), &handbook); err != nil {
+		t.Fatal(err)
+	}
+	if handbook.Book.CategoryID != 1 || handbook.CategoryName != "开发笔记" {
+		t.Fatalf("阅读页应返回所属分类编号和最新名称，得到 %d %q", handbook.Book.CategoryID, handbook.CategoryName)
+	}
 	request("POST", "documents/import", `{"bookId":1,"documents":[
 		{"parentIndex":null,"title":"父文档","content":""},
 		{"parentIndex":0,"title":"子文档","content":""},

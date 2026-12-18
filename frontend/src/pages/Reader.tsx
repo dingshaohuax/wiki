@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect
 import { Link, useBlocker, useLocation, useNavigate, useParams } from 'react-router'
 import Editor, { AssetActionContext, EditorDialog, type EditorTheme } from '@dingshaohuax/md-editor'
 import {
-  LuArrowLeft, LuArrowRight, LuBookOpen, LuEyeOff, LuFilePlus2, LuListPlus, LuPlus,
+  LuArrowLeft, LuArrowRight, LuBookOpen, LuEyeOff, LuFilePlus2, LuFolder, LuListPlus, LuPlus,
 } from 'react-icons/lu'
 import { commentConfig, permissionOf, request, type Access, type Article, type Book, type BookSection, type DocumentNode, type DocumentSummary, type Permission, type Session } from '../api/wiki'
 import { isSvgCover, uploadFile } from '../api/upload'
@@ -31,7 +31,7 @@ const SourceEditor = lazy(() => import('../components/source'))
 const preference = 'wiki:editable'
 const unavailable = '这篇文档暂不可见'
 type Directory = { documents: DocumentSummary[]; sections: BookSection[] }
-type Manual = Directory & { book: Book; locked?: boolean }
+type Manual = Directory & { book: Book; categoryName: string; locked?: boolean }
 type PermissionAction = { type: 'permission'; node?: DocumentNode }
 type Action = DocumentAction | PermissionAction | SectionAction
 type Operation = { state: 'saving' | 'error' | 'feedback'; message: string } | { state: 'saved'; savedAt: number }
@@ -338,7 +338,7 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
     ? <div className="reader-feedback" role="alert">{error}<Link className="btn" to={from ?? '/recent'}>返回知识库</Link></div>
     : <ReaderSkeleton />
 
-  const { book } = page
+  const { book, categoryName } = page
   const showSkeleton = loading?.slow || (!passwordTarget && !error && documents.length > 0 && (!article || waitingForEditor))
   // 读写切换会复用正文，评论和点赞以刚加载的只读目录为准。
   const showComments = publicPath && !showSkeleton && comments
@@ -591,7 +591,7 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
         const { content, externalCount } = dialog.draft
         const result = await request<Directory & { document: Article }>(
           url + '/duplicate', 'POST', { version: node.version, content })
-        setPage({ book, documents: result.documents, sections: result.sections })
+        setPage(prev => prev && { ...prev, documents: result.documents, sections: result.sections })
         setDialog(undefined)
         setOperation({ state: 'feedback', message: '已创建隐藏副本' + (externalCount ? `，${externalCount} 项资源保留原链接` : '') })
         openInserted(result.document, true)
@@ -767,7 +767,13 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
     <aside className="reader-chapters" id="reader-chapters" inert={panel === 'outline'}>
       <div className="reader-book">
         <img src={book.cover || '/covers/sea.svg'} data-svg={isSvgCover(book.cover)} alt="" />
-        <strong>{book.title}</strong>
+        <div className="reader-book-info">
+          <strong>{book.title}</strong>
+          {categoryName && <Link className="reader-book-category" to={`/category/${book.categoryId}`}
+            aria-label={`查看分类「${categoryName}」`} title={categoryName}>
+            <LuFolder aria-hidden /><span>{categoryName}</span>
+          </Link>}
+        </div>
         {editing && <BookPermissionButton permission={permissionOf(book)} disabled={locked || moving}
           onClick={() => ask({ type: 'permission' })} />}
         {editing && <>

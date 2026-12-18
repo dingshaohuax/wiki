@@ -245,6 +245,15 @@ html:not([data-reader-booting]) #root:has(~ #initial-article) .reader-shell {
 }
 .reader-book { gap: 13px; margin: 0 10px 24px; line-height: 1.42; font-size: 17px; }
 .reader-book > img { flex: none; width: 42px; height: 50px; border-radius: 5px; object-fit: cover; }
+.reader-book-info { min-width: 0; }
+.reader-book-category {
+  display: flex; align-items: center; gap: 5px;
+  width: fit-content; max-width: 100%; min-height: 24px;
+  font-size: 13px; color: var(--muted);
+}
+.reader-book-category svg { flex: none; }
+.reader-book-category span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reader-book-category:is(:hover, :focus-visible) { color: var(--accent); }
 .reader-book .icon-btn { margin-inline-start: auto; }
 .reader-book .reader-menu button { padding-inline: .75rem; white-space: nowrap; }
 .reader-chapter .reader-menu button:not(.danger) { color: inherit; }
