@@ -412,7 +412,7 @@ html:not([data-reader-booting]) #root:has(~ #initial-article) .reader-shell {
 .reader-outline-empty {
   margin: 0;
   padding-inline: var(--outline-inset);
-  color: var(--playground-nav-text);
+  color: color-mix(in srgb, var(--playground-muted) 88%, var(--playground-surface));
   font-size: 14px;
   line-height: 1.4rem;
 }

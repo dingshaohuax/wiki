@@ -56,7 +56,7 @@ export default function ReaderOutline({ items, activeId, mobileOpen, jump }: {
         <button className="reader-outline-item" aria-current={id === activeId ? 'location' : undefined}
           style={{ paddingInlineStart: (level - firstLevel) * 12 }} disabled={!jump} onClick={() => jump?.(id)}>{title}</button>
       </li>)}
-    </ul> : <p className="reader-outline-empty">添加标题后，目录会显示在这里。</p>}
+    </ul> : <p className="reader-outline-empty">暂无页内导航</p>}
     <hr className="reader-outline-divider" />
     <button className="reader-outline-top" disabled={!jump} onClick={() => jump?.(null)}><LuCircleChevronUp size={16} />回到顶部</button>
   </nav>
