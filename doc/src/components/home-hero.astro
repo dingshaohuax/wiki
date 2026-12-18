@@ -1,0 +1,294 @@
+---
+import Hero from '@astrojs/starlight/components/Hero.astro';
+import { Icon } from '@astrojs/starlight/components';
+
+const base = import.meta.env.BASE_URL;
+const chapters = [
+  { title: '创建第一本手册', href: './guide/writing/', icon: 'pencil' },
+  { title: '从 Markdown 或 ZIP 导入文档', href: './guide/transfer/', icon: 'add-document' },
+  { title: '设置手册和章节的访问权限', href: './guide/permissions/', icon: 'padlock' },
+] as const;
+const guides = [
+  { title: '阅读与分享', description: '搜索手册，分享独立阅读链接', href: './guide/reading/', icon: 'open-book' },
+  { title: '服务器部署', description: '安装 Wiki，配置评论和上传', href: './deployment/', icon: 'server' },
+  { title: '开发指南', description: '构建程序，运行自动化测试', href: './development/build/', icon: 'code-branch' },
+] as const;
+---
+
+{Astro.locals.starlightRoute.id === '' ? (
+  <div class="home" style={{ '--logo': `url(${base}logo.svg)`, '--cover': `url(${base}covers/sea.svg)` }}>
+    <div class="introduction">
+      <Hero />
+      <nav class="handbook" aria-labelledby="handbook-title">
+        <h2 id="handbook-title">写作手册</h2>
+        {chapters.map(({ title, href, icon }) => (
+          <a href={href}>
+            <Icon name={icon} size="1.25rem" />
+            {title}
+            <Icon name="right-caret" />
+          </a>
+        ))}
+      </nav>
+    </div>
+    <nav class="guides" aria-label="文档快捷入口">
+      {guides.map(({ title, description, href, icon }) => (
+        <a href={href}>
+          <span class="guide-icon"><Icon name={icon} size="1.5rem" /></span>
+          <span>
+            <strong>{title}</strong>
+            <span class="description">{description}</span>
+          </span>
+          <Icon name="right-caret" />
+        </a>
+      ))}
+    </nav>
+  </div>
+) : <Hero />}
+
+<style>
+  :global(.sl-container:has(> .home)) {
+    max-width: 75rem;
+    margin-inline: auto;
+  }
+  :global(.home ~ footer:not(:has(a))) {
+    display: none;
+  }
+
+  :global(.page:has(.home)) {
+    --home-accent: #087b56;
+    --home-ink: #182d27;
+    --home-muted: #586862;
+    --home-paper: #fff;
+    --home-line: #dce5e0;
+    --home-wash: #eff6f2;
+    background: radial-gradient(ellipse at 73% 28%, #e0f2e9 0, transparent 43%), #fafcfb;
+  }
+
+  :global([data-theme='dark'] .page:has(.home)) {
+    --home-accent: #74d8b0;
+    --home-ink: #eef5f2;
+    --home-muted: #b0bfb9;
+    --home-paper: #202825;
+    --home-line: #35453f;
+    --home-wash: #2b3933;
+    background: radial-gradient(ellipse at 73% 28%, #1a362c 0, transparent 43%), #151a18;
+  }
+
+  .home {
+    padding-inline: clamp(0rem, 2vw, 1.5rem);
+    color: var(--home-ink);
+  }
+
+  .introduction {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6%;
+    align-items: center;
+    padding-block: clamp(4rem, 10vh, 8rem);
+  }
+
+  .home :global(.hero) {
+    display: block;
+    padding: 0;
+  }
+  .home :global(.hero .copy) {
+    gap: 1.5rem;
+  }
+  .home :global(h1) {
+    display: flex;
+    align-items: center;
+    font-size: clamp(3.6875rem, 6.1vw, 5.75rem);
+    line-height: 1.06;
+    color: var(--home-ink);
+    letter-spacing: -0.035em;
+    word-spacing: 0.035em;
+    font-weight: 700;
+  }
+  .home :global(h1)::before {
+    content: '';
+    flex: none;
+    width: 0.95em;
+    aspect-ratio: 1;
+    margin-inline-end: 0.15em;
+    background: var(--logo) center / contain no-repeat;
+  }
+  .home :global(.tagline) {
+    color: var(--home-muted);
+    max-width: 25em;
+    line-height: 1.85;
+    font-size: clamp(1rem, 1.35vw, 1.125rem);
+    text-wrap: balance;
+  }
+  .home :global(.tagline strong) {
+    display: block;
+    margin-bottom: 0.75rem;
+    font-size: clamp(1.375rem, 2.1vw, 1.75rem);
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--home-ink);
+  }
+  .home :global(.actions) {
+    gap: 0.875rem;
+  }
+  .home :global(.sl-link-button) {
+    border-radius: 0.625rem;
+    padding: 0.85rem 1.25rem;
+    min-height: 3rem;
+    font-weight: 550;
+    font-size: 1rem;
+  }
+  .home :global(.sl-link-button.primary) {
+    color: #fff;
+    background: #087b56;
+    border-color: #087b56;
+    box-shadow: 0 3px 8px #0051381a;
+  }
+  .home :global(.sl-link-button.primary:hover) {
+    background: #056644;
+  }
+  .home :global(.sl-link-button.secondary) {
+    color: var(--home-ink);
+    background: var(--home-paper);
+    border-color: var(--home-line);
+  }
+  .home :global(.sl-link-button.secondary:hover) {
+    border-color: var(--home-accent);
+  }
+
+  .handbook {
+    background: var(--home-paper);
+    border: 1px solid var(--home-line);
+    border-radius: 1.125rem;
+    box-shadow: 0 2rem 4rem -1.5rem #16362927;
+    width: min(100%, 36rem);
+    overflow: hidden;
+  }
+  .handbook h2 {
+    background: #e1f0e9 var(--cover) right center / cover no-repeat;
+    color: #183f3c;
+    font-size: clamp(1.25rem, 2vw, 1.5rem);
+    padding: 2rem 1.5rem;
+  }
+  .handbook a {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    margin-inline: 1.5rem;
+    padding-block: 1.125rem;
+    color: inherit;
+    text-decoration: none;
+  }
+  .handbook a + a {
+    border-top: 1px solid var(--home-line);
+  }
+  .handbook a :global(svg:first-child) {
+    color: var(--home-accent);
+  }
+  .handbook a:hover {
+    color: var(--home-accent);
+  }
+
+  .guides {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    padding-block: 2.25rem;
+    border-top: 1px solid var(--home-line);
+  }
+  .guides a {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    color: var(--home-ink);
+    text-decoration: none;
+    padding: 0.25rem clamp(1rem, 2.3vw, 2.25rem);
+  }
+  .guides a:first-child {
+    padding-inline-start: 0;
+  }
+  .guides a:last-child {
+    padding-inline-end: 0;
+  }
+  .guides a + a {
+    border-inline-start: 1px solid var(--home-line);
+  }
+  .guide-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 3rem;
+    height: 3rem;
+    border-radius: 0.875rem;
+    background: var(--home-wash);
+    color: var(--home-accent);
+  }
+  .guides strong {
+    font-size: 1.125rem;
+    font-weight: 600;
+  }
+  .description {
+    display: block;
+    color: var(--home-muted);
+    font-size: 0.875rem;
+  }
+  .home nav a > :global(svg:last-child) {
+    margin-inline-start: auto;
+    color: var(--home-muted);
+    flex-shrink: 0;
+  }
+  .guides a:hover strong,
+  .home nav a:hover > :global(svg:last-child) {
+    color: var(--home-accent);
+  }
+
+  @media (max-width: 58rem) {
+    .introduction {
+      grid-template-columns: minmax(0, 1fr);
+      padding-block: 3rem;
+      gap: 3rem;
+      justify-items: center;
+    }
+    .home :global(.hero .stack) {
+      text-align: center;
+      gap: 1.5rem;
+    }
+    .home :global(.hero .copy) {
+      align-items: center;
+      gap: 1rem;
+    }
+    .home :global(.actions) {
+      justify-content: center;
+    }
+    .guides {
+      max-width: 36rem;
+      margin-inline: auto;
+      display: block;
+      padding-block: 0;
+    }
+    .guides a {
+      padding: 1.25rem 0;
+    }
+    .guides a + a {
+      border-inline-start: 0;
+      border-block-start: 1px solid var(--home-line);
+    }
+  }
+  @media (max-width: 30rem) {
+    .home {
+      padding-inline: 0;
+    }
+    .home :global(h1) {
+      font-size: clamp(2.75rem, 13.8vw, 3.6875rem);
+    }
+    .home :global(.tagline) {
+      font-size: 0.9375rem;
+    }
+    .home :global(.actions) {
+      gap: 0.5rem;
+    }
+    .home :global(.sl-link-button) {
+      padding: 0.75rem;
+      font-size: 0.875rem;
+      min-height: 2.75rem;
+    }
+  }
+</style>

@@ -1,0 +1,14 @@
+---
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+---
+
+<StarlightPage frontmatter={{
+  title: '找不到这篇文档',
+  template: 'splash',
+  pagefind: false,
+  hero: {
+    title: '404',
+    tagline: '找不到这篇文档。请使用顶部搜索查找内容，或返回首页浏览指南。',
+    actions: [{ text: '返回文档首页', link: import.meta.env.BASE_URL, icon: 'right-arrow' }],
+  },
+}} />

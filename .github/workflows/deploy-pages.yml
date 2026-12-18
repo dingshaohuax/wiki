@@ -1,0 +1,74 @@
+name: 发布 Wiki 文档到 GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'doc/**'
+      - 'frontend/public/**'
+      - '.github/workflows/deploy-pages.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: 构建文档
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: doc/pnpm-lock.yaml
+      - uses: actions/configure-pages@v6
+        id: pages
+      - name: 安装文档依赖
+        run: pnpm --dir doc install --frozen-lockfile
+      - name: 构建静态站点
+        env:
+          PAGES_BASE_URL: ${{ steps.pages.outputs.base_url }}
+        run: pnpm --dir doc build
+      - name: 检查入口、资源路径和搜索索引
+        working-directory: doc/dist
+        env:
+          BASE_PATH: ${{ steps.pages.outputs.base_path }}
+        run: |
+          test -s index.html
+          test -s getting-started/index.html
+          test -s deployment/index.html
+          test -s 404.html
+          test -s logo.svg
+          test -s covers/sea.svg
+          test -s pagefind/pagefind.js
+          grep -Fq "href=\"${BASE_PATH}/_astro/" index.html
+          grep -Fq "href=\"${BASE_PATH}/logo.svg\"" index.html
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: doc/dist
+
+  deploy:
+    name: 发布文档
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v5
+        id: deployment

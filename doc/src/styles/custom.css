@@ -1,0 +1,87 @@
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-has-toc] {
+    scroll-behavior: smooth;
+  }
+}
+
+.site-title {
+  gap: 0.5rem;
+}
+
+.site-title img {
+  height: 1.5rem;
+}
+
+/* 文档三栏共享宽度上限，避免超宽屏上目录独占剩余留白。 */
+:root[data-has-sidebar] {
+  --sl-sidebar-width: 16rem;
+  --sl-content-width: 60rem;
+  --docs-toc-width: 15rem;
+  --docs-layout-width: calc(
+    var(--sl-sidebar-width) + var(--sl-content-width) +
+    2 * var(--sl-content-pad-x) + var(--docs-toc-width)
+  );
+}
+
+/* 原生 pre（例如 MDX 示例）也在块内滚动，不撑宽整个页面。 */
+[data-has-sidebar] .sl-markdown-content pre:not(:where(.not-content *)) {
+  overflow-x: auto;
+}
+
+@media screen and (min-width: 50rem) {
+  :root[data-has-sidebar] {
+    --sl-content-pad-x: 2rem;
+  }
+
+  [data-has-sidebar] .page {
+    max-width: var(--docs-layout-width);
+    margin-inline: auto;
+  }
+
+  /* 固定定位的导航和页头也要跟随居中的页面容器。 */
+  [data-has-sidebar] .sidebar-pane {
+    inset-inline-start: max(0rem, calc((100% - var(--docs-layout-width)) / 2));
+  }
+
+  [data-has-sidebar] .page > .header {
+    padding-inline: max(
+      var(--sl-nav-pad-x),
+      calc((100% - var(--docs-layout-width)) / 2 + var(--sl-nav-pad-x))
+    );
+  }
+
+  [data-has-sidebar] .header > .header {
+    grid-template-columns:
+      calc(var(--sl-sidebar-width) - var(--sl-nav-pad-x) - var(--sl-nav-gap))
+      minmax(0, 1fr) auto;
+  }
+
+  [data-has-sidebar] .main-pane .sl-container {
+    margin-inline: auto;
+  }
+}
+
+/* 与 Starlight 桌面目录的显示断点一致。 */
+@media screen and (min-width: 72rem) {
+  [data-has-sidebar] .main-pane {
+    --sl-content-margin-inline: auto;
+    flex: 1;
+    min-width: 0;
+    width: 100%;
+  }
+
+  [data-has-sidebar] .right-sidebar-container {
+    flex: 0 0 var(--docs-toc-width);
+    width: var(--docs-toc-width);
+    margin-inline-start: 0;
+  }
+
+  [data-has-sidebar] .right-sidebar {
+    width: var(--docs-toc-width);
+  }
+
+  [data-has-sidebar] .right-sidebar-panel > .sl-container {
+    width: 100%;
+    max-width: none;
+  }
+}

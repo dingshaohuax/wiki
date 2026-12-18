@@ -13,7 +13,7 @@
 
 ## 自动发布
 
-当前服务器已在 Nginx UI 分成 `wiki` 和 `artalk` 两个站点。日常更新只需将代码合入 `main`，在 GitHub Actions 查看 **Build & Deploy Wiki**。也可手动选择 `main` 重新运行该工作流。
+当前服务器已在 Nginx UI 分成 `wiki` 和 `artalk` 两个站点。应用代码合入 `main` 后，在 GitHub Actions 查看 **Build & Deploy Wiki**。仅修改文档或两个发布工作流时不会重启服务。如需重新部署，可手动选择 `main` 运行该工作流。
 
 1. 发布前核对本次变更有无新增配置、数据库结构或授权要求。生产配置在 `/opt/wiki/.env`，按需对照[模板](../.env.example)补齐。涉及数据库时先备份。
 2. Actions 测试部署脚本，构建 Linux amd64 程序，上传并校验发布包，更新 `wiki.service` 并重启。**发布脚本不会同步本地 `.env`、执行数据库迁移、更新 Artalk 容器或修改评论策略。**

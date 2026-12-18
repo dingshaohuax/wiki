@@ -3,6 +3,12 @@ name: Build & Deploy Wiki
 on:
   push:
     branches: [main]
+    # 单独更新文档或发布流程时不重启服务，仍可在 Actions 手动发布。
+    paths-ignore:
+      - 'doc/**'
+      - '**/*.md'
+      - '.github/workflows/deploy.yml'
+      - '.github/workflows/deploy-pages.yml'
   workflow_dispatch:
 
 permissions:
