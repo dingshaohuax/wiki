@@ -24,10 +24,10 @@ index 03171762640c7398262dbf9a6066fe71d127125b..759f9e2c83c4d3952b2861c6a83f18a5
    /** Markdown loaded when the editor is created. */
    defaultValue?: string;
 diff --git a/dist/index.js b/dist/index.js
-index 589731df12b518ae9d5c64cef0bada250578ec32..88a0fb23864d01e3a4ebe95538f7759390d55799 100644
+index 2f91406bb232d6b39692b5713fe9dbe190e7043f..8d9134d6f0759d9510292a785ffdc9088185e42d 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -36,6 +36,25 @@ import { Switch } from "@base-ui/react/switch";
+@@ -37,6 +37,25 @@ import { Switch } from "@base-ui/react/switch";
  import katex from "katex";
  // src/components/editor-controls.ts
  const EditorControlsContext = createContext(null);
@@ -53,11 +53,11 @@ index 589731df12b518ae9d5c64cef0bada250578ec32..88a0fb23864d01e3a4ebe95538f77593
  // src/extensions/html-attribute.ts
  const htmlAttributes = /([^\s"'<>/=`]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
  function readHtmlAttribute(attributes, attribute) {
-@@ -488,1 +507,2 @@ function AttachmentCard({ node, editor, getPos, selected }) {
+@@ -489,1 +508,2 @@ function AttachmentCard({ node, editor, getPos, selected }) {
 -				href && /* @__PURE__ */ jsx("a", {
 +				editable && href && jsx(AssetAction, { editor, node, getPos }),
 +				href && /* @__PURE__ */ jsx("a", {
-@@ -3822,7 +3842,9 @@ function useFileUpload(editor, editable, onUpload) {
+@@ -4880,7 +4900,9 @@ function useFileUpload(editor, editable, onUpload) {
  					const error = getMediaFileError(fileKind, file);
  					if (error) throw new Error(error);
  				}
@@ -68,7 +68,7 @@ index 589731df12b518ae9d5c64cef0bada250578ec32..88a0fb23864d01e3a4ebe95538f77593
  				if (!src) throw new Error(`上传服务未返回有效的${label}地址。`);
  				return {
  					src,
-@@ -6567,1 +6589,6 @@ function MediaMenu({ editor, viewportPaddingTop, portalContainer, dialogOpen, on
+@@ -7649,1 +7671,6 @@ function MediaMenu({ editor, viewportPaddingTop, portalContainer, dialogOpen, on
 -						/* @__PURE__ */ jsxs("button", {
 +						target && jsx(AssetAction, {
 +							editor, node: target.node, getPos: () => getFrameTarget(editor, target.frame)?.position
@@ -76,6 +76,6 @@ index 589731df12b518ae9d5c64cef0bada250578ec32..88a0fb23864d01e3a4ebe95538f77593
 +						/* @__PURE__ */ jsx("button", {
 +							className: "asset-delete",
 +							title: `删除${label}`,
-@@ -6576,1 +6603,1 @@ function MediaMenu({ editor, viewportPaddingTop, portalContainer, dialogOpen, on
+@@ -7658,1 +7685,1 @@ function MediaMenu({ editor, viewportPaddingTop, portalContainer, dialogOpen, on
 -							children: [/* @__PURE__ */ jsx(LuTrash2, { "aria-hidden": "true" }), "删除"]
 +							children: /* @__PURE__ */ jsx(LuTrash2, { "aria-hidden": "true" })
