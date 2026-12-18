@@ -26,7 +26,8 @@ type CategoryDraft struct {
 }
 
 type Category struct {
-	ID int64 `json:"id"`
+	UserID int64 `json:"-"`
+	ID     int64 `json:"id"`
 	CategoryDraft
 }
 
@@ -52,7 +53,9 @@ type Access struct {
 }
 
 type Book struct {
-	ID int64 `json:"id"`
+	UserID   int64  `json:"-"`
+	ID       int64  `json:"id"`
+	Username string `json:"username" gorm:"->"`
 	BookDraft
 	Access
 }

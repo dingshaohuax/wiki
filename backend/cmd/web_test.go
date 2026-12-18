@@ -22,7 +22,8 @@ func TestWebRoutes(t *testing.T) {
 	parsePage(index).registerIndex(mux, func(*http.Request) *library.SiteSettings { return settings })
 	for path, label := range map[string]string{
 		"/": "最近发布", "/recent?q=go": "最近发布", "/books": "全部手册", "/category/1": "全部手册",
-		"/book/vue": "手册", "/guestbook": "留言板", "/admin/cleanup": "资源清理", "/admin/settings": "站点设置",
+		"/review": "注册审核", "/admin/users": "用户管理",
+		"/account/profile": "个人资料", "/guestbook": "留言板", "/admin/cleanup": "资源清理", "/admin/settings": "站点设置",
 	} {
 		response := httptest.NewRecorder()
 		mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
@@ -38,11 +39,18 @@ func TestWebRoutes(t *testing.T) {
 	}
 	mux = http.NewServeMux()
 	registerWeb(mux, nil)
-	for _, path := range []string{"/assets/missing.js", "/api/missing", "/book/vue/1/extra"} {
+	for _, path := range []string{"/assets/missing.js", "/api/missing", "/book/vue/1", "/mine", "/admin/missing", "/covers/missing", "/src/app.tsx", "/person/a/b/c"} {
 		response := httptest.NewRecorder()
 		mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
 		if response.Code != http.StatusNotFound {
 			t.Errorf("GET %s 返回 %d，预期 404", path, response.Code)
+		}
+	}
+	for _, path := range []string{"/logo.svg", "/covers/sea.svg"} {
+		response := httptest.NewRecorder()
+		mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+		if response.Code != http.StatusOK || !strings.Contains(response.Header().Get("Content-Type"), "image/svg+xml") {
+			t.Errorf("GET %s 未返回静态资源", path)
 		}
 	}
 }

@@ -46,7 +46,7 @@ function ExportDialog({ article, book, chapters, restricted, close }: ExportOpti
         const inherited = all ? !doc.parentId && book && (!book.visible || book.passwordProtected) : restricted
         articles.push(inherited || !item.visible || item.passwordProtected ? { ...doc, visible: false } : doc)
       }
-      const blob = await exportDocuments(articles, location.origin, setProgress, signal, book?.path)
+      const blob = await exportDocuments(articles, location.origin, setProgress, signal, book)
       signal.throwIfAborted()
       download(blob, (all ? '全部章节' : title) + '.zip')
       close()

@@ -4,8 +4,8 @@
 </h1>
 
 <p align="center">
-  <strong>可独立部署的个人 Markdown 知识库</strong><br />
-  用可视化或源码模式写作，按分类整理手册，为整本手册或单个章节设置访问权限。
+  <strong>可独立部署的 Markdown 知识库</strong><br />
+  一个站点支持多位作者独立写作，按手册或章节选择公开、密码访问或隐藏。
 </p>
 
 <p align="center">
@@ -28,7 +28,15 @@
 2. 将 `PGSQL_PARAMS` 指向独立的开发库。本地 HTTP 设置 `COOKIE_SECURE=false` 和 `WIKI_TRUST_PROXY=false`。首次使用空库时，使用能创建 schema 和表的账号并设置 `WIKI_AUTO_MIGRATE=true`。
 3. 运行 `task dev`，打开 [http://localhost:5174/](http://localhost:5174/)。
 
-本地写作时，设置 `USER_EMAIL` 和 `AUTH_LOG_CODE=true` 后重启。连续点击首页左上角图标 5 次，输入邮箱并点「获取验证码」，用终端里的验证码登录。详见[本地运行](https://dingshaohuax.github.io/wiki/getting-started/)。
+本地写作时，设置 `USER_EMAIL`、`USER_USERNAME` 和 `AUTH_LOG_CODE=true` 后重启。点击首页右上角「登录」，输入邮箱并点「获取验证码」，用终端里的验证码登录。详见[本地运行](https://dingshaohuax.github.io/wiki/getting-started/)。
+
+## 开放注册
+
+站长由 `USER_EMAIL` 和 `USER_USERNAME` 初始化。用户名用于登录和公开主页地址，首次确定后固定，昵称可重复、可修改。例如 `/dingshaohua` 是作者主页，`/dingshaohua/python` 是该作者的手册。
+
+站点默认关闭注册。在头像菜单 →「站点设置」启用「允许注册」，即可选择是否需要管理员审核。两种模式都要验证邮箱。启用审核还要配置站点根地址 `WIKI_PUBLIC_URL`，站长会通过邮件收到一次性审批链接。
+
+**已有库升级前**，请先阅读[迁移步骤](deploy/README.md#从单管理员版本升级)。只有站长的多人版执行 [upgrade-usernames.sql](deploy/upgrade-usernames.sql)。单管理员版先执行 [upgrade-multi-user.sql](deploy/upgrade-multi-user.sql)，再执行用户名升级脚本。空库直接使用新版建表脚本。
 
 ## 核心依赖
 

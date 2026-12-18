@@ -162,7 +162,7 @@ func moveEntry(db *gorm.DB, kind string, id int64, move MoveDocument) (DocumentL
 		if _, err := order.insert(tx, to, index, []int64{source}); err != nil {
 			return err
 		}
-		return listDirectory(tx, bookID, false, &list)
+		return listDirectory(tx, bookID, true, false, &list)
 	})
 	return list, err
 }

@@ -1,22 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router'
-import { LuArrowLeft, LuCheck, LuCircleCheck, LuEye, LuGlobe, LuImage, LuUpload, LuX } from 'react-icons/lu'
+import { LuArrowLeft, LuCheck, LuCircleCheck, LuEye, LuGlobe, LuImage, LuUpload, LuUserPlus, LuX } from 'react-icons/lu'
 import { coverInput, previewCover, uploadFile } from '../api/upload'
 import type { SiteSettings } from '../api/wiki'
 import { SiteBrand, useSite } from '../components/Site'
 import SiteBanner from '../components/SiteBanner'
 import './settings.css'
 
-type Picture = string | { file: File; src: string }
+export type Picture = string | { file: File; src: string }
 type Draft = Omit<SiteSettings, 'icon' | 'banner'> & { icon: Picture; banner: Picture }
 
-function preview(value: Picture) {
+export function preview(value: Picture) {
   if (typeof value !== 'string') return value.src
   const url = value.trim()
-  return /^(https?:\/\/|\/api\/assets\/site-)/i.test(url) ? url : ''
+  return /^(https?:\/\/|\/api\/assets\/(site|profile)-)/i.test(url) ? url : ''
 }
 
-function ImageField({ label, value, change, onError }: {
+export function ImageField({ label, value, change, onError }: {
   label: string; value: Picture; change: (value: Picture) => void; onError: (message: string) => void
 }) {
   const input = useRef<HTMLInputElement>(null)
@@ -78,7 +78,7 @@ export default function Settings() {
 
   async function submit() {
     if (busy || !dirty) return
-    const { name, brand, title, subtitle, icon, banner } = form
+    const { name, brand, title, subtitle, icon, banner, allowRegistration, requireApproval } = form
     if (!name.trim() || !brand.trim() || !title.trim()) return setError('请填写站点名称、顶栏名称和首页标题。')
     const controller = new AbortController()
     upload.current = controller
@@ -88,7 +88,7 @@ export default function Settings() {
       const picture = async (value: Picture, target: 'site-icon' | 'site-banner') => typeof value === 'string'
         ? value.trim() : (await uploadFile(target, value.file, controller.signal)).url
       await save({
-        name, brand, title, subtitle,
+        name, brand, title, subtitle, allowRegistration, requireApproval,
         icon: await picture(icon, 'site-icon'),
         banner: await picture(banner, 'site-banner'),
       }, controller.signal)
@@ -130,6 +130,19 @@ export default function Settings() {
             </div>
             <ImageField label="站点图标" value={form.icon} change={icon => change({ icon })} onError={setError} />
             <small>顶栏和浏览器标签页共用，建议使用正方形图片。</small>
+          </section>
+          <section>
+            <h2><LuUserPlus />用户注册</h2>
+            <label className="settings-toggle">允许注册
+              <input type="checkbox" role="switch" name="allowRegistration" checked={form.allowRegistration}
+                onChange={e => change({ allowRegistration: e.target.checked })} />
+            </label>
+            <small>关闭后已有账号仍能登录。</small>
+            <label className="settings-toggle">注册需要管理员审核
+              <input type="checkbox" role="switch" name="requireApproval" checked={form.requireApproval}
+                disabled={!form.allowRegistration} onChange={e => change({ requireApproval: e.target.checked })} />
+            </label>
+            <small>开启审核需配置 <code>WIKI_PUBLIC_URL</code>，管理员通过邮件审批。免审核注册仍需验证邮箱。</small>
           </section>
           <section>
             <h2><LuImage />首页横幅</h2>

@@ -33,6 +33,7 @@ func TestDocumentSEO(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := tx.Exec(`
+		INSERT INTO users (id, is_admin, email, username) VALUES (1, true, 'admin@example.com', 'owner');
 		INSERT INTO categories(name) VALUES ('开发');
 		INSERT INTO books(category_id, title, path, visible) VALUES
 			(1, '手册', 'vue', true), (1, '内部手册', 'private', false), (1, '其他', 'other', true);
@@ -68,7 +69,10 @@ func TestDocumentSEO(t *testing.T) {
 		return res
 	}
 	slug := url.PathEscape("入门")
-	for _, path := range []string{"/book/vue/1?atk_comment=3", "/book/vue/" + slug} {
+	if res := get("/owner"); res.Code != http.StatusOK || !strings.Contains(res.Body.String(), "<title>owner · 丁的知识库</title>") {
+		t.Fatal("没有设置昵称时个人主页应显示用户名")
+	}
+	for _, path := range []string{"/owner/vue/1?atk_comment=3", "/owner/vue/" + slug} {
 		res := get(path)
 		body := res.Body.String()
 		if res.Code != http.StatusOK || res.Header().Get("Cache-Control") != "no-store" || strings.Count(body, "<title>") != 1 {
@@ -77,7 +81,7 @@ func TestDocumentSEO(t *testing.T) {
 		for _, want := range []string{
 			"<title>Vue &amp; Go · 手册 · 丁的知识库</title>", `name="description" content="公开正文"`,
 			`<link rel="icon" href="/logo.svg">`, `id="site-settings"`,
-			`rel="canonical" href="https://wiki.example.com/book/vue/` + slug + `"`,
+			`rel="canonical" href="https://wiki.example.com/owner/vue/` + slug + `"`,
 			`<html data-initial-article`, `id="root"`, `type="module"`, "<article", `<h1 class="reader-title">Vue &amp; Go</h1>`,
 			`<div class="initial-body"><p id="cached"><strong>公开正文</strong></p>`,
 		} {
@@ -106,13 +110,13 @@ func TestDocumentSEO(t *testing.T) {
 		!strings.Contains(html, "<strong>公开正文</strong>") {
 		t.Errorf("独立阅读页缺少当前文档信息：%d %s", article.Code, html)
 	}
-	for _, unexpected := range []string{"手册", "/book/vue", "新文档", "内部章节", "initial-document"} {
+	for _, unexpected := range []string{"手册", "/owner/vue", "新文档", "内部章节", "initial-document"} {
 		if strings.Contains(html, unexpected) {
 			t.Errorf("独立阅读首屏不应包含 %q", unexpected)
 		}
 	}
-	numbered := get("/book/vue/5?from=recent").Body.String()
-	if !strings.Contains(numbered, `rel="canonical" href="https://wiki.example.com/book/vue/5"`) ||
+	numbered := get("/owner/vue/5?from=recent").Body.String()
+	if !strings.Contains(numbered, `rel="canonical" href="https://wiki.example.com/owner/vue/5"`) ||
 		!strings.Contains(numbered, `name="description" content="图片后的第一段"`) {
 		t.Errorf("未设置 Slug 时应使用数字链接并跳过开头的图片：%s", numbered)
 	}
@@ -136,11 +140,12 @@ func TestDocumentSEO(t *testing.T) {
 		Name: "丁 & 丙", Brand: "Wiki", Title: "编程", Subtitle: "</script><script>alert(1)</script>",
 		Icon: "https://example.org/icon.png?a=1&b=2", Banner: "https://example.org/banner.jpg",
 	}
+	site.RequireApproval = true
 	if err := tx.Where("singleton").Updates(&site).Error; err != nil {
 		t.Fatal(err)
 	}
 	for path, title := range map[string]string{
-		"/book/vue/1": "Vue &amp; Go · 手册", "/article/1": "Vue &amp; Go", "/book/vue/hidden": "手册",
+		"/owner/vue/1": "Vue &amp; Go · 手册", "/article/1": "Vue &amp; Go", "/owner/vue/hidden": "手册",
 	} {
 		body := get(path).Body.String()
 		head, _, _ := strings.Cut(body, "</head>")
@@ -155,7 +160,8 @@ func TestDocumentSEO(t *testing.T) {
 	}
 	// 未取得前端模板时，直接显示静态正文，不进入阅读器的启动流程。
 	static := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/book/vue/1", nil)
+	req := httptest.NewRequest(http.MethodGet, "/owner/vue/1", nil)
+	req.SetPathValue("username", "owner")
 	req.SetPathValue("path", "vue")
 	req.SetPathValue("id", "1")
 	documentHandler(tx, nil)(static, req)
@@ -170,7 +176,7 @@ func TestDocumentSEO(t *testing.T) {
 	if err := tx.Exec("UPDATE documents SET html = '' WHERE id = 1").Error; err != nil {
 		t.Fatal(err)
 	}
-	fallback := get("/book/vue/1").Body.String()
+	fallback := get("/owner/vue/1").Body.String()
 	if !strings.Contains(fallback, "<pre>**公开正文**\n\n&lt;script&gt;alert(1)&lt;/script&gt;") || strings.Contains(fallback, "<script>alert") {
 		t.Errorf("HTML 为空字符串时应安全转义 Markdown：%s", fallback)
 	}
@@ -178,7 +184,7 @@ func TestDocumentSEO(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, path := range []string{
-		"/book/vue/hidden", "/book/vue/3", "/book/private/4", "/book/other/1", "/book/vue/missing", "/book/vue/01",
+		"/owner/vue/hidden", "/owner/vue/3", "/owner/private/4", "/owner/other/1", "/owner/vue/missing", "/owner/vue/01",
 		"/article/5", "/article/2", "/article/3", "/article/4", "/article/01", "/article/missing", "/article/999",
 	} {
 		res := get(path)
@@ -189,5 +195,39 @@ func TestDocumentSEO(t *testing.T) {
 			strings.Contains(body, "内部") || strings.Contains(body, "公开正文") {
 			t.Errorf("GET %s 应返回禁止索引且不含文档内容的 404 前端页面，实际 %d：%s", path, res.Code, body)
 		}
+	}
+	// 两位作者即使同昵称、同手册路径、同章节 Slug，链接也要指向各自的文档。
+	if err := tx.Exec(`
+		UPDATE users SET nickname = '丁 & 丁', bio = '生活 <笔记>' WHERE id = 1;
+		INSERT INTO users (email, username, nickname) VALUES ('test@example.com', 'apix', '丁 & 丁');
+		INSERT INTO categories (user_id, name) VALUES (2, '开发');
+		INSERT INTO books (user_id, category_id, title, path) VALUES (2, 2, '同名手册', 'vue');
+		INSERT INTO documents (book_id, title, content, slug) VALUES (4, '另一篇', '独立正文', '入门');
+	`).Error; err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string][]string{
+		"/owner?category=1": {"<title>丁 &amp; 丁 · 丁 &amp; 丙</title>", `name="description" content="生活 &lt;笔记&gt;"`, `href="https://wiki.example.com/owner"`},
+		"/owner/vue":        {"<title>手册 · 丁 &amp; 丙</title>", `href="https://wiki.example.com/owner/vue"`},
+		"/apix/vue":         {"<title>同名手册 · 丁 &amp; 丙</title>", `href="https://wiki.example.com/apix/vue"`},
+		"/owner/vue/1":      {"公开正文", `href="https://wiki.example.com/owner/vue/` + slug + `"`},
+		"/apix/vue/" + slug: {"独立正文", `href="https://wiki.example.com/apix/vue/` + slug + `"`},
+	} {
+		res := get(path)
+		body := res.Body.String()
+		for _, text := range want {
+			if res.Code != http.StatusOK || !strings.Contains(body, text) || strings.Contains(body, "admin@example.com") || strings.Contains(body, "test@example.com") {
+				t.Fatalf("GET %s 公开元数据错误，期望 %s，状态码 %d", path, text, res.Code)
+			}
+		}
+	}
+	for _, path := range []string{"/missing", "/apix/vue/1", "/owner/vue/6", "/owner/private/4", "/owner/vue/5"} {
+		res := get(path)
+		if res.Code != http.StatusNotFound || res.Header().Get("X-Robots-Tag") != "noindex" || strings.Contains(res.Body.String(), "<article") {
+			t.Errorf("GET %s 不应显示不存在或受限的内容", path)
+		}
+	}
+	if res := get("/owner/private"); res.Code != 200 || res.Header().Get("X-Robots-Tag") != "noindex" || strings.Contains(res.Body.String(), "内部手册") {
+		t.Fatal("隐藏手册应只返回前端入口")
 	}
 }

@@ -18,7 +18,7 @@ COOKIE_SECURE=false
 WIKI_TRUST_PROXY=false
 ```
 
-数据库已经初始化时，保留模板的 `WIKI_AUTO_MIGRATE=false`。直接运行程序且未设置此变量时，Wiki 默认执行 [schema.sql](https://github.com/dingshaohuax/wiki/blob/main/backend/internal/library/schema.sql)。数据库连接使用 `wiki` 作为 `search_path`，建表脚本不会迁移 `public` 下的旧表，也不会给旧表补列。
+数据库已经初始化时，保留模板的 `WIKI_AUTO_MIGRATE=false`。旧版开发库请在启动前[升级数据库](../deployment/#升级已有数据库)。直接运行程序且未设置此变量时，Wiki 默认执行 [schema.sql](https://github.com/dingshaohuax/wiki/blob/main/backend/internal/library/schema.sql)。数据库连接使用 `wiki` 作为 `search_path`，建表脚本不会迁移 `public` 下的旧表，也不会给旧表补列。
 
 :::caution[开发环境与线上数据分开]
 首次运行可把 Redis、邮件、Artalk 和多吉云配置留空。连接正式评论服务会直接改动线上评论。定时清理默认开启，与正式站共用存储空间可能误删附件。
@@ -26,12 +26,15 @@ WIKI_TRUST_PROXY=false
 
 ## 启动并登录
 
-如果要体验写作，在 `.env` 中加上管理员邮箱并开启本地验证码。**仅限本地调试**，验证码会写入后端终端，不会发送邮件。只看公开内容可以跳过这项配置。
+如果要体验写作，在 `.env` 中填写唯一站长的用户名和邮箱，并开启本地验证码。**仅限本地调试**，验证码会写入后端终端，不会发送邮件。只看公开内容可以将 `USER_EMAIL` 留空。
 
 ```dotenv
+USER_USERNAME=owner
 USER_EMAIL=admin@example.com
 AUTH_LOG_CODE=true
 ```
+
+首次启动时，Wiki 会按这些配置创建站长账号，示例中的主页为 `/owner`。用户名也用于密码登录。请在首次启动前选好[符合要求的用户名](../guide/account/#申请注册)，初始化后保持 `USER_USERNAME` 不变。
 
 运行以下命令。Task 会安装前端依赖并启动 Vite 和 Go。
 
@@ -39,9 +42,11 @@ AUTH_LOG_CODE=true
 task dev
 ```
 
-1. 打开 [http://localhost:5174/](http://localhost:5174/)，连续点击左上角站点图标或顶栏名称 5 次。
+1. 打开 [http://localhost:5174/](http://localhost:5174/)，点击右上角「登录」。
 2. 填写 `USER_EMAIL` 中的邮箱，点击「获取验证码」，输入后端终端中的 6 位验证码登录。
-3. 在「全部手册」中[创建第一本手册](../guide/writing/)，或在头像菜单中[设置登录密码](../guide/account/)。
+3. 点头像 →「我的主页」→「全部手册」[创建第一本手册](../guide/writing/)。你还可以到「个人资料」[设置昵称和头像](../guide/account/#设置个人主页)。
+
+默认关闭用户注册。要在本机体验审核流程，请在 `.env` 加入 `WIKI_PUBLIC_URL=http://localhost:5174`，重启后到「站点设置」[开放注册](../guide/account/#管理注册)。打开无痕窗口，用另一个邮箱提交申请。开启本地验证码时，审核链接也会写入后端终端。
 
 ### 想先看示例内容
 

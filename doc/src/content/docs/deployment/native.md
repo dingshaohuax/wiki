@@ -27,7 +27,7 @@ description: 在全新 Ubuntu 主机上安装 Wiki、Artalk、PostgreSQL 和 Ngi
 
 | 配置文件 | 需要核对的内容 |
 | --- | --- |
-| `/opt/wiki/.env` | `PGSQL_PARAMS` 使用 `wiki_web`，保留 `WIKI_AUTO_MIGRATE=false`。需要管理员登录时填写收件邮箱和 SMTP 配置 |
+| `/opt/wiki/.env` | `PGSQL_PARAMS` 使用 `wiki_web`，保留 `WIKI_AUTO_MIGRATE=false`。需要站长登录时填写固定的 `USER_USERNAME`、`USER_EMAIL` 和 SMTP 配置。启用注册审核还需填写 `WIKI_PUBLIC_URL` |
 | `/etc/zhiyu/artalk.env` | 使用 `wiki_artalk` 和同一个数据库。`ATK_SITE_DEFAULT` 与 Wiki 的 `ARTALK_SITE` 一致，可信来源包含两个 HTTPS 域名 |
 
 用[创建管理员和设置评论权限](https://github.com/dingshaohuax/wiki/blob/main/deploy/native/README.md#创建管理员和设置评论权限)中的 `systemd-run` 命令加载服务的环境文件和工作目录。直接运行 `artalk admin` 可能把账号写到默认的 SQLite 数据库。
@@ -60,4 +60,4 @@ curl -fsS http://127.0.0.1:18081/api/session
 
 - **备份**时保存 PostgreSQL 整库、两个服务的配置、Artalk 数据目录、systemd 和 Nginx 配置。备份含凭据，需加密异机保存。多吉云对象另行备份。
 - **恢复**时在隔离环境中准备同名角色、原有密码和空库。恢复后核对 `search_path`、数据库授权与评论策略，避免在已有评论库上重跑 `init.sql`。
-- **升级**前核对表结构并保留旧程序。回滚二进制文件不会撤销数据库变更。具体命令见[升级与备份](https://github.com/dingshaohuax/wiki/blob/main/deploy/native/README.md#升级与备份)。
+- **升级**前保留旧程序，按原库版本[升级已有数据库](../#升级已有数据库)。回滚二进制文件不会撤销数据库变更。具体命令见[升级与备份](https://github.com/dingshaohuax/wiki/blob/main/deploy/native/README.md#升级与备份)。

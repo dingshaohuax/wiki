@@ -11,6 +11,20 @@
 
 服务器命令默认在 root 的 Bash 中执行。开发机、Wiki 和 Artalk 各用各的配置，**不要把整个本地 `.env` 复制到服务器**。
 
+## 从单管理员版本升级
+
+1. 以下升级适用于只有站长的已有站点。先处理完待审申请，停止旧服务并备份 PostgreSQL。空库直接用新版建表脚本。
+2. 用表所有者按下表执行脚本，各执行一次。将用户名脚本中的 `dingshaohua` 换成你的站长用户名。如果使用自定义运行角色，请把第一个脚本中的 `wiki_web` 换成实际角色。
+
+   | 原数据库 | 执行顺序 |
+   | --- | --- |
+   | 单管理员版，有 `wiki.users.singleton` | 先执行 [upgrade-multi-user.sql](upgrade-multi-user.sql)，再执行 [upgrade-usernames.sql](upgrade-usernames.sql) |
+   | 多人版，有 `wiki.books.user_id`，还没有 `wiki.site_settings.allow_registration` | 只执行 [upgrade-usernames.sql](upgrade-usernames.sql)，无论是否已经执行过原主页升级脚本 |
+
+   例如在项目根目录执行 `psql -X -v ON_ERROR_STOP=1 -d wiki -f deploy/upgrade-usernames.sql`。原有文档、附件、密码仍然保留，旧 `/book/…` 地址需改成 `/用户名/…`。回退旧版时需恢复对应的数据库备份。
+3. 在 `/opt/wiki/.env` 填入 `USER_EMAIL` 与 `USER_USERNAME`，后者必须和脚本中的用户名一致。配置好 SMTP 后再启动服务，生产环境保持 `AUTH_LOG_CODE=false`。
+4. 注册默认关闭。站长可在「站点设置」中打开「允许注册」，并决定是否需要管理员审核。若启用审核，请在启动前配置 `WIKI_PUBLIC_URL=https://wiki.example.com`，用实际站点根地址替换示例。关闭注册后已有用户仍可登录，待审核的申请仍可通过邮件处理。
+
 ## 自动发布
 
 当前服务器已在 Nginx UI 分成 `wiki` 和 `artalk` 两个站点。应用代码合入 `main` 后，在 GitHub Actions 查看 **Build & Deploy Wiki**。仅修改文档或两个发布工作流时不会重启服务。如需重新部署，可手动选择 `main` 运行该工作流。
@@ -129,7 +143,7 @@ curl -fsSiG "https://$COMMENTS_HOST/api/v2/comments" \
 
 | 检查 | 预期结果 |
 | --- | --- |
-| Wiki 管理员 | 主站左上角图标或顶栏名称连续点 5 次，首次使用邮箱验证码登录。在「账户安全」设置用户名和密码，退出后再次登录 |
+| Wiki 管理员 | 点击主站右上角「登录」，首次使用邮箱验证码登录。在「账户安全」设置密码，退出后用固定用户名和密码再次登录 |
 | Artalk 管理员 | 访问评论域名下的 `/sidebar/`，用 Artalk 管理员邮箱和密码登录。与 Wiki 管理员是两个账户 |
 | 评论与留言 | 在 `/guestbook` 发表一条测试留言，刷新仍可见。新建公开手册和公开文档，能留言、回复和点赞 |
 | 访问权限 | 公开文档的 `/doc/{ID}` 会跳转到正文。隐藏父文档或为手册设密后，未登录用户不能读取子文档的原评论。重新公开后评论恢复 |
@@ -150,7 +164,7 @@ curl -sSG "https://$COMMENTS_HOST/api/v2/comments" \
 
 1. 进入[云存储控制台](https://console.dogecloud.com/oss) → 空间管理 → 目标空间 → 加速域名。确认[自定义加速域名](https://docs.dogecloud.com/oss/manual-config-domain)已绑定该空间，HTTPS 证书有效，CNAME 已生效。
 2. 在该域名的「操作」列点「修改配置」，也可以从融合 CDN 的「域名列表」点进同一个域名。在「访问控制」页找到「URL 鉴权」，点编辑并开启。按[多吉云 URL 鉴权文档](https://docs.dogecloud.com/cdn/manual-auth-key)设置独立的鉴权密钥并保存，覆盖整个域名，不给公开文档或文件扩展名设例外。请勿复用云存储 API 密钥。Wiki 自动生成 `auth_key` 参数，失效时间由后端设为签发后 60 秒。
-3. 在空间的「加速域名」页停用仍可访问的 `.oss.dogecdn.com` 测试域名。检查同一空间的其他域名和源站入口，确保不能匿名直读 `wiki/assets/` 下的文件。域名鉴权无法限制通过其他公开入口发起的访问。
+3. 在空间的「加速域名」页停用仍可访问的 `.oss.dogecdn.com` 测试域名。检查同一空间的其他域名和源站入口，确保不能匿名直读 `wiki/assets/` 和 `wiki/users/` 下的文件。CDN 使用独立于 Wiki 网页的域名，两个目录只供当前站点使用。域名鉴权无法限制通过其他公开入口发起的访问。
 
 ### Wiki 服务端
 
@@ -172,5 +186,5 @@ API 密钥需能[按前缀列出文件](https://docs.dogecloud.com/oss/api-file-
 
 1. 先上传一张无敏感信息的图片到公开手册的可见文档并保存。用未登录的无痕窗口打开文档，在开发者工具的「网络」中勾选「停用缓存」。站内 `/api/assets/doc-…/…` 应返回 302，随后浏览器请求带 `?auth_key=…` 的 CDN 地址并显示图片。
 2. 立即从该 CDN 地址删去问号及后面的全部参数，再请求应被拒绝。等待超过 60 秒后，重新请求刚才完整的 CDN 地址也应被拒绝。重新访问公开的站内地址则会得到新的有效签名。
-3. 把手册改为私密并保存。访客再请求原站内地址应得到 404，管理员仍能预览。已签发的 CDN 地址在剩余有效期内仍可用。已下载或已缓存的副本无法收回。
+3. 把手册改为私密并保存。访客再请求原站内地址应得到 404，作者仍能预览。已签发的 CDN 地址在剩余有效期内仍可用。已下载或已缓存的副本无法收回。
 4. 把同一张图片改名后选为公开手册或分类的封面。检查云端只有一份对象，封面使用独立站内地址，原私密文档的地址仍对访客返回 404。

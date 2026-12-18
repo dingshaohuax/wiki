@@ -2,13 +2,16 @@ package library
 
 import (
 	"context"
+	"os"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/dingshaohuax/wiki/backend/internal/auth"
 	"gorm.io/gorm"
 )
 
 type SiteSettings struct {
+	auth.RegistrationSettings
 	Name     string `json:"name" maxLength:"80"`
 	Brand    string `json:"brand" maxLength:"24"`
 	Title    string `json:"title" maxLength:"80"`
@@ -25,7 +28,7 @@ func LoadSiteSettings(db *gorm.DB) (SiteSettings, error) {
 	return settings, err
 }
 
-func registerSiteSettings(api, admin huma.API, db *gorm.DB) {
+func registerSiteSettings(api, member, admin huma.API, db *gorm.DB) {
 	const path = "/api/site-settings"
 	huma.Get(api, path, func(ctx context.Context, _ *struct{}) (*body[SiteSettings], error) {
 		settings, err := LoadSiteSettings(db.WithContext(ctx))
@@ -42,11 +45,14 @@ func registerSiteSettings(api, admin huma.API, db *gorm.DB) {
 		if s.Name == "" || s.Brand == "" || s.Title == "" {
 			return nil, huma.Error422UnprocessableEntity("站点名称、顶栏名称和首页标题不能为空")
 		}
-		if !validCover(s.Icon, siteIcon) {
+		if !validCover(s.Icon, siteIcon, 1) {
 			return nil, huma.Error422UnprocessableEntity("站点图标地址无效")
 		}
-		if !validCover(s.Banner, siteBanner) {
+		if !validCover(s.Banner, siteBanner, 1) {
 			return nil, huma.Error422UnprocessableEntity("首页横幅地址无效")
+		}
+		if s.AllowRegistration && s.RequireApproval && strings.TrimSpace(os.Getenv("WIKI_PUBLIC_URL")) == "" {
+			return nil, huma.Error422UnprocessableEntity("启用注册审核前，请配置 WIKI_PUBLIC_URL 并重启服务")
 		}
 		// 显式写入空值，允许清空副标题和恢复默认图片。
 		result := db.WithContext(ctx).Where("singleton").Select("*").Updates(s)
@@ -58,7 +64,7 @@ func registerSiteSettings(api, admin huma.API, db *gorm.DB) {
 	type documentSettings struct {
 		ReferenceAssets bool `json:"referenceAssets"`
 	}
-	huma.Get(admin, documentPath, func(ctx context.Context, _ *struct{}) (*body[documentSettings], error) {
+	huma.Get(member, documentPath, func(ctx context.Context, _ *struct{}) (*body[documentSettings], error) {
 		var out body[documentSettings]
 		err := db.WithContext(ctx).Table("site_settings").Select("reference_assets").
 			Where("singleton").Take(&out.Body).Error

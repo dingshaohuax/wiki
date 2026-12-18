@@ -15,7 +15,8 @@ type Run = {
 }
 type Status = { configured: boolean; settings: Settings; nextRun?: string; lastRun?: Run }
 type FileItem = { name: string; size: number; uploadedAt: string }
-type Scan = { bucket: string; total: number; totalBytes: number; used: number; candidates: FileItem[] }
+type Usage = { userId: number; count: number; bytes: number }
+type Scan = { bucket: string; total: number; totalBytes: number; used: number; usage: Usage[]; candidates: FileItem[] }
 
 const endpoint = '/api/admin/cleanup'
 const batchSize = 100
@@ -30,7 +31,9 @@ function bytes(size: number) {
   return Number(size.toFixed(2)) + ' ' + units[unit]
 }
 function space(files: FileItem[]) { return bytes(files.reduce((sum, file) => sum + file.size, 0)) }
-function filename(file: FileItem) { return file.name.replace(/^[\w-]{22}_\d{8}-\d{6}_/, '') }
+function filename(file: FileItem) {
+  return file.name.startsWith('private:') ? '成员文件 · ' + file.name.slice(8, 16) : file.name.replace(/^[\w-]{22}_\d{8}-\d{6}_/, '')
+}
 
 export default function Cleanup() {
   const { state } = useLocation()
@@ -62,6 +65,7 @@ export default function Cleanup() {
         const result = await request<Scan>(endpoint + '/scan', 'POST')
         if (result.bucket !== settings.bucket) throw new Error('存储空间已更换，请重新加载后扫描。')
         result.candidates.sort((a, b) => b.size - a.size)
+        result.usage.sort((a, b) => a.userId - b.userId)
         setScan(result)
       } else if (action === 'enable' || action === 'disable') {
         const status = await request<Status>(endpoint, 'PUT', { enabled: action === 'enable', bucket: settings.bucket })
@@ -85,7 +89,7 @@ export default function Cleanup() {
   return <main className="wrap cleanup">
     <Link className="back-link" to={state?.from ?? '/recent'} state={state?.returnState}><LuArrowLeft />返回知识库</Link>
     <h1>资源清理</h1>
-    <p>核对已保存的文档、分类和手册封面、站点图标及首页横幅。请确保多吉云的 <code>{settings.bucket && settings.bucket + '/'}wiki/assets/</code> 目录仅供本站使用。</p>
+    <p>按用户核对文档、封面和站点图片。成员文件名已隐藏，上传未满 24 小时的文件会保留。请确保多吉云的 <code>wiki/assets/</code> 和 <code>wiki/users/</code> 目录仅供本站使用。</p>
     {error && <p role="alert">{error} <button className="btn" onClick={() => location.reload()}>重新加载</button></p>}
     <div className="cleanup-layout">
       <section className="cleanup-storage">
@@ -123,11 +127,11 @@ export default function Cleanup() {
       cancelRef={cancel} initialFocusRef={cancel} onDismiss={() => setConfirm(undefined)}
       confirmLabel={confirm === 'enable' ? '确认开启' : '永久删除'} onConfirm={() => submit(confirm === 'enable' ? 'enable' : 'run')}>
       <p>{confirm === 'enable'
-        ? `每天北京时间 ${settings.time} 自动删除未引用的文件。刚上传但尚未保存到知识库的文件也会被删除。`
+        ? `每天北京时间 ${settings.time} 自动删除上传已满 24 小时且未被引用的文件。请先完成编辑和导入。`
         : `已选 ${confirm.length} 个文件，共 ${space(confirm)}。删除前会重新核对已保存的引用，请先完成编辑和导入。`}</p>
       {Array.isArray(confirm) && <ul>{confirm.map(file =>
-        <li key={file.name} title={file.name}><bdi>{filename(file)}</bdi> · {bytes(file.size)}</li>)}</ul>}
-      <p className="danger">请确认没有其他站点使用 {settings.bucket}/wiki/assets/。删除后无法恢复。</p>
+        <li key={file.name} title={filename(file)}><bdi>{filename(file)}</bdi> · {bytes(file.size)}</li>)}</ul>}
+      <p className="danger">请确认 {settings.bucket} 下的 wiki/assets/ 和 wiki/users/ 仅供本站使用。删除后无法恢复。</p>
     </Dialog>}
   </main>
 }
@@ -161,8 +165,15 @@ function Results({ scan, blocked, select }: { scan: Scan; blocked: boolean; sele
         <span style={{ flex: used }} /><span style={{ flex: candidates.length }} />
       </div>
       <div className="cleanup-legend">
-        <span>使用中 {used}</span><span>可清理 {candidates.length}</span>
+        <span>引用或保护中 {used}</span><span>可清理 {candidates.length}</span>
       </div>
+      <details className="cleanup-usage">
+        <summary>按用户查看存储占用</summary>
+        <ul>{scan.usage.map(user => <li key={user.userId}>
+          <span>用户 #{user.userId}{user.userId === 1 && '（站长，含站点图片）'}</span>
+          <span>{user.count} 个文件</span><strong>{bytes(user.bytes)}</strong>
+        </li>)}</ul>
+      </details>
     </div>
     {!candidates.length ? <div className="empty"><LuCircleCheck /><h2>没有可清理的文件</h2></div>
       : <>
@@ -186,7 +197,7 @@ function Results({ scan, blocked, select }: { scan: Scan; blocked: boolean; sele
         </div>
         <ul key={start} className="cleanup-files" aria-label="可清理的文件">
           {page.map(file => <li key={file.name}>
-            <label title={file.name}>
+            <label title={filename(file)}>
               <input type="checkbox" checked={checked.has(file.name)} disabled={blocked} onChange={e => {
                 const next = new Set(checked)
                 if (e.target.checked) next.add(file.name)

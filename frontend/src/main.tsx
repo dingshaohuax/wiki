@@ -18,6 +18,9 @@ const Reader = lazy(() => import('./pages/Reader'))
 const ArticleReader = lazy(() => import('./pages/ArticleReader'))
 const Cleanup = lazy(() => import('./pages/Cleanup'))
 const Settings = lazy(() => import('./pages/Settings'))
+const Profile = lazy(() => import('./pages/Profile'))
+const Users = lazy(() => import('./pages/Users'))
+const Review = lazy(() => import('./pages/Review'))
 
 function LoadError({ message = '阅读器加载失败' }: { message?: string }) {
   useLayoutEffect(() => {
@@ -38,25 +41,27 @@ function Home() {
   return <Navigate replace to={{ pathname, search: params.toString(), hash }} />
 }
 
-function App({ page }: { page: 'recent' | 'books' | 'book' | 'article' | 'guestbook' | 'cleanup' | 'settings' }) {
-  const { path, id = '' } = useParams()
+function App({ page: route }: { page: 'recent' | 'books' | 'book' | 'article' | 'guestbook' | 'cleanup' | 'settings' | 'users' | 'profile' }) {
+  const { username = '', path, id = '' } = useParams()
+  const [params, setParams] = useSearchParams()
+  const page = username && route === 'recent' && (params.has('category') || params.get('view') === 'books') ? 'books' : route
   const { state } = useLocation()
   const { site, titleSuffix } = useSite()
   const standalone = page === 'article'
   const reading = page === 'book' || standalone
+  const managing = page === 'cleanup' || page === 'settings' || page === 'users' || page === 'profile'
   const [theme, setTheme] = useState(readTheme)
   const [session, setSession] = useState<Session>()
   const [error, setError] = useState('')
   const [account, setAccount] = useState<'auth' | 'security' | 'documents' | { saved: string }>()
   const brandClicks = useRef({ count: 0, last: 0 })
-  const [params, setParams] = useSearchParams()
   const articleRoot = params.get('root') || id
   const search = params.get('q') ?? ''
   const searchLabel = page === 'recent' ? '搜索文档' : '搜索手册'
   const input = useRef<HTMLInputElement>(null)
 
   function handleBrandClick(e: MouseEvent<HTMLAnchorElement>) {
-    if (!session?.loginEnabled || session.admin || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+    if (!session?.loginEnabled || session.userId || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
     const clicks = brandClicks.current
     clicks.count = e.timeStamp - clicks.last > 1000 ? 1 : clicks.count + 1
     clicks.last = e.timeStamp
@@ -79,9 +84,11 @@ function App({ page }: { page: 'recent' | 'books' | 'book' | 'article' | 'guestb
       if (reading) return
       syncDocumentPage()
     }
-    const title = { recent: '最近发布', books: '全部手册', book: '手册', article: '独立阅读', guestbook: '留言板', cleanup: '资源清理', settings: '站点设置' }
+    if (username && !reading) return
+    const title = { recent: '最近发布', books: '全部手册', book: '手册', article: '独立阅读',
+      guestbook: '留言板', cleanup: '资源清理', settings: '站点设置', users: '用户管理', profile: '个人资料' }
     document.title = title[page] + titleSuffix
-  }, [page, titleSuffix])
+  }, [page, username, titleSuffix])
 
   useEffect(() => {
     request<Session>('/api/session').then(setSession).catch(e => setError(e.message))
@@ -108,7 +115,7 @@ function App({ page }: { page: 'recent' | 'books' | 'book' | 'article' | 'guestb
       <div className={reading ? 'reader-wrap topbar' : 'wrap topbar'}>
         {standalone ? <div className="brand">{brand}</div>
           : <Link to="/recent" className="brand" onClick={handleBrandClick} onBlur={() => { brandClicks.current.count = 0 }}>{brand}</Link>}
-        {page === 'book' && <Link to={state?.from ?? '/recent'} className="back-link" aria-label="返回知识库"><LuArrowLeft /><span>知识库</span></Link>}
+        {page === 'book' && <Link to={state?.from ?? '/' + encodeURIComponent(username)} className="back-link" aria-label="返回知识库"><LuArrowLeft /><span>知识库</span></Link>}
         {(page === 'recent' || page === 'books') && <label className="search">
           <LuSearch />
           <input ref={input} placeholder={searchLabel + '…'} aria-label={searchLabel} value={search}
@@ -119,8 +126,10 @@ function App({ page }: { page: 'recent' | 'books' | 'book' | 'article' | 'guestb
         <div className="reader-tools">
           {reading && <div id="reader-controls" />}
           <ReaderTheme theme={theme} onChange={setTheme} />
-          {!standalone && session?.admin && <AccountMenu onDocuments={() => setAccount('documents')}
-            onSecurity={() => setAccount('security')} onLogout={() => setAccount('auth')} />}
+          {!standalone && session && (session.userId
+            ? <AccountMenu session={session} onDocuments={() => setAccount('documents')}
+              onSecurity={() => setAccount('security')} onLogout={() => setAccount('auth')} />
+            : session.loginEnabled && <button className="login" onClick={() => setAccount('auth')}>登录</button>)}
         </div>
       </div>
     </header>
@@ -128,18 +137,23 @@ function App({ page }: { page: 'recent' | 'books' | 'book' | 'article' | 'guestb
     {error && !standalone && <LoadError message={error} />}
     {reading && (standalone || !error) && <Suspense fallback={<ReaderSkeleton standalone={standalone} />}>
       {standalone && id && <ArticleReader key={articleRoot} id={id} root={articleRoot} appearance={theme.appearance} session={session} />}
-      {page === 'book' && path && <Reader key={path} appearance={theme.appearance} path={path} session={session} />}
+      {page === 'book' && path && <Reader key={username + '/' + path} appearance={theme.appearance} username={username} path={path} session={session} />}
     </Suspense>}
-    {!reading && page !== 'cleanup' && page !== 'settings' && session && <Suspense fallback={<progress className="library-progress" aria-label="正在加载知识库" />}>
-      <Library session={session} search={search} page={page} dark={theme.appearance === 'dark'} />
+    {!reading && !managing && session && <Suspense fallback={<progress className="library-progress" aria-label="正在加载知识库" />}>
+      <Library key={username} username={username} session={session} search={search} page={page} dark={theme.appearance === 'dark'} />
     </Suspense>}
-    {(page === 'cleanup' || page === 'settings') && session && (session.admin
-      ? <Suspense fallback={<div className="notice">正在加载…</div>}>{page === 'cleanup' ? <Cleanup /> : <Settings />}</Suspense>
+    {managing && session && ((page === 'profile' ? session.userId : session.admin)
+      ? <Suspense fallback={<div className="notice">正在加载…</div>}>
+        {page === 'profile' ? <Profile onSaved={({ avatar }) => {
+          setSession({ ...session, avatar })
+          setAccount({ saved: '个人资料已保存' })
+        }} /> : page === 'users' ? <Users /> : page === 'cleanup' ? <Cleanup /> : <Settings />}
+      </Suspense>
       : <Navigate replace to="/recent" />)}
     {account === 'auth' && session && <AuthDialog session={session} close={() => setAccount(undefined)} />}
     {account === 'documents' && session?.admin && <DocumentSettingsDialog close={() => setAccount(undefined)}
       onSaved={() => setAccount({ saved: '文档设置已保存' })} />}
-    {account === 'security' && session?.admin && <PasswordDialog session={session} close={() => setAccount(undefined)}
+    {account === 'security' && session && !!session.userId && <PasswordDialog session={session} close={() => setAccount(undefined)}
       onSaved={updated => {
         setSession(updated)
         setAccount({ saved: '账户设置已保存' })
@@ -153,11 +167,15 @@ const router = createBrowserRouter([
   { path: '/recent', element: <App page="recent" /> },
   { path: '/books', element: <App page="books" /> },
   { path: '/category/:categoryId', element: <App page="books" /> },
-  { path: '/book/:path/:docKey?', element: <App page="book" />, errorElement: <LoadError /> },
   { path: '/article/:id', element: <App page="article" />, errorElement: <LoadError /> },
   { path: '/guestbook', element: <App page="guestbook" /> },
   { path: '/admin/cleanup', element: <App page="cleanup" /> },
   { path: '/admin/settings', element: <App page="settings" /> },
+  { path: '/admin/users', element: <App page="users" /> },
+  { path: '/account/profile', element: <App page="profile" /> },
+  { path: '/review', element: <Suspense fallback={<div className="notice">正在加载…</div>}><Review /></Suspense> },
+  { path: '/:username', element: <App page="recent" /> },
+  { path: '/:username/:path/:docKey?', element: <App page="book" />, errorElement: <LoadError /> },
 ], {
   // 慢启动时用户可能已经在阅读静态正文，保留首次挂载时的滚动位置。
   hydrationData: document.getElementById('initial-article') ? {} : undefined,

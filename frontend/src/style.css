@@ -27,6 +27,14 @@ button:disabled { cursor: not-allowed; opacity: .48 }
   box-shadow: inset 0 -2px currentColor;
 }
 input:is([type=checkbox], [type=radio]):focus-visible { box-shadow: 0 2px currentColor }
+input[role=switch] {
+  appearance: none; flex: none; width: 40px; height: 23px; padding: 3px; cursor: pointer;
+  background: color-mix(in srgb, var(--ink) 31%, var(--playground-surface)); border-radius: 15px;
+}
+input[role=switch]:disabled { cursor: not-allowed }
+input[role=switch]::after { content: ''; display: block; width: 17px; height: 17px; border-radius: 50%; background: white }
+input[role=switch]:checked { background: var(--playground-primary) }
+input[role=switch]:checked::after { transform: translateX(17px) }
 button, a { -webkit-tap-highlight-color: transparent }
 .btn, .icon-btn, .back-link {
   display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
@@ -53,14 +61,18 @@ button, a { -webkit-tap-highlight-color: transparent }
 .wrap.topbar .reader-tools > button { width: 36px; justify-content: center; color: var(--accent) }
 .wrap.topbar .reader-tools > button svg { font-size: 18px }
 .topbar .reader-tools > .account-avatar {
-  flex: none; width: 36px; padding: 0; justify-content: center; border-radius: 50%; color: var(--accent);
+  flex: none; width: 36px; height: 36px; padding: 0; justify-content: center; border-radius: 50%; color: var(--accent);
   background: color-mix(in srgb, var(--accent) 12%, var(--playground-surface));
 }
 .topbar .reader-tools > .account-avatar:is(:hover, :has(+ :popover-open)) {
   background: color-mix(in srgb, var(--accent) 20%, var(--playground-surface));
 }
 .topbar .reader-tools > .account-avatar svg { font-size: 20px; stroke-width: 2 }
+:is(.account-avatar, .profile-avatar) img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover }
+:is(.account-avatar, .profile-avatar) img:not([hidden]) + * { display: none }
+.topbar .reader-tools > button.login { width: auto; color: var(--accent); white-space: nowrap }
 #account-menu { position-anchor: auto; min-width: 154px; border-radius: 12px; padding: 5px; margin-top: 4px }
+#account-menu strong { display: block; padding: 10px 12px; font-size: 14px; max-width: 15em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
 #account-menu :is(a, button) { padding-inline: 12px; min-height: 40px; gap: 10px }
 #account-menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 8px }
 .account-saved {
@@ -94,6 +106,14 @@ button, a { -webkit-tap-highlight-color: transparent }
   font: 500 40px/1.3 'Yuanti SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   letter-spacing: .06em; overflow-wrap: anywhere;
 }
+.profile-title { display: flex; align-items: center; gap: .4em; letter-spacing: normal }
+.profile-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.profile-name small { display: block; white-space: normal; margin-top: 3px; color: inherit; opacity: .8; font-size: 14px; font-weight: 400 }
+.profile-avatar {
+  flex: none; display: grid; place-items: center; width: 1.85em; height: 1.85em; border-radius: 50%;
+  color: #fff; background: #367675; box-shadow: 0 0 0 2px #ffffff8a;
+}
+.profile-avatar span { font-size: .8em }
 .markdown-description { overflow-wrap: anywhere }
 .markdown-description.banner { line-height: 1.7; font-size: 15px; color: #436466; margin-top: 10px; letter-spacing: .035em }
 .markdown-description.compact { line-height: 1.6; font-size: 14px; color: var(--muted); margin-top: 7px }
@@ -128,6 +148,9 @@ html[data-vizel-theme="dark"] .hero :is(.markdown-description, .stats, .stats sv
 .categories .tab:focus-visible { background: var(--playground-hover, #edf4ff); box-shadow: none }
 .categories .tab[aria-current=page] { font-weight: 650 }
 .categories .tab[aria-current=page]::after { position: absolute; content: ''; inset: auto 0 0; height: 3px; border-radius: 3px; background: var(--accent) }
+.share-profile { margin-left: auto; min-width: 0; height: 36px }
+input.share-profile { max-width: 24em; padding: 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--playground-surface) }
+.settings .profile-url { margin-top: 14px; color: var(--accent); overflow-wrap: anywhere }
 .library:has(> .wiki-comments) { padding-bottom: 16px }
 .wiki-comments { position: relative }
 .wiki-comments > .artalk { min-height: 0 }
@@ -201,6 +224,7 @@ html[data-vizel-theme="dark"] .hero :is(.markdown-description, .stats, .stats sv
 .book-group h2 a { text-align: left; overflow-wrap: anywhere }
 .book-group h2 a:hover { color: var(--accent) }
 .book-group h2 span { font-size: 13px; font-weight: 400; color: var(--muted); white-space: nowrap }
+.book-group h2 .author { color: var(--muted); font-size: 13px; font-weight: 400 }
 .book {
   border: 1px solid var(--line); overflow: hidden; border-radius: 14px;
   position: relative; box-shadow: 0 2px 4px #15333c05;
@@ -247,7 +271,7 @@ html[data-vizel-theme="dark"] .hero :is(.markdown-description, .stats, .stats sv
 .recent-docs img { grid-area: 1 / 2 / 4; align-self: center; margin-left: 40px; width: 168px; aspect-ratio: 7 / 4; object-fit: cover; border-radius: 10px }
 .post-meta, .post-meta span, .post-meta time { display: flex; align-items: center; gap: 6px }
 .post-meta { grid-area: 3 / 1; align-self: start; flex-wrap: wrap; gap: 7px 14px; margin-top: 10px; color: var(--muted); font-size: 13px }
-.post-meta span { font-weight: 500 }
+.post-meta span { font-weight: 500; overflow-wrap: anywhere }
 .post-meta svg { flex: none; font-size: 15px }
 .post-meta time { font-variant-numeric: tabular-nums }
 @media (min-width: 851px) {
@@ -286,7 +310,7 @@ dialog.modal::backdrop { background: #15293155; backdrop-filter: blur(3px) }
 .modal .md-editor-dialog-title { font-size: 21px }
 .modal form { gap: 16px }
 .modal :where(label), .cover-selected { font-weight: 530; display: flex; flex-direction: column; gap: 7px; overflow-wrap: anywhere }
-.modal input:not([type=checkbox], [type=radio]), .modal textarea, .category-select button, .path-field {
+.modal input:not([type=checkbox], [type=radio]), .modal textarea, .modal select, .category-select button, .path-field {
   width: 100%; font-size: 14px; font-weight: 400; padding: 9px 12px; line-height: 1.5;
   border: 1px solid var(--playground-control-border); background: var(--playground-surface); border-radius: 8px; min-width: 0;
 }
@@ -306,10 +330,8 @@ dialog.modal::backdrop { background: #15293155; backdrop-filter: blur(3px) }
 .code-field, .cover-field { display: flex; gap: 10px; align-items: flex-end }
 .code-field label, .cover-field > :first-child { flex: 1; min-width: 0 }
 .code-field .btn { min-width: 7.5em; font-variant-numeric: tabular-nums }
-.auth-message { display: grid; word-break: keep-all; overflow-wrap: anywhere; text-wrap: balance }
-.auth-message > span { grid-area: 1 / 1 }
-/* 按提示实际换行后的高度占位，避免发送前后弹窗跳动。 */
-.auth-message [aria-hidden] { visibility: hidden }
+.auth-message { word-break: keep-all; overflow-wrap: anywhere; text-wrap: balance }
+.auth-form #username-hint { margin-top: -9px; line-height: 1.5 }
 .category-select button {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   transition: border-color .15s;
@@ -359,6 +381,7 @@ form:has(.cover-field) label, .cover-selected {
 .modal .path-field { display: flex; padding: 0 }
 .path-field span {
   display: flex; align-items: center; padding: 0 10px; white-space: nowrap; color: var(--muted);
+  max-width: 55%; overflow: hidden; text-overflow: ellipsis;
   border-right: 1px solid var(--line); border-radius: 7px 0 0 7px; background: color-mix(in srgb, var(--ink) 4%, transparent);
 }
 .modal .path-field input { border: 0; padding-left: 10px }
@@ -392,6 +415,7 @@ form:has(.cover-field) label, .cover-selected {
   .markdown-description.banner { max-width: 70%; font-size: 13px; letter-spacing: 0 }
   .hero-image { width: 40% }
   .hero.custom .hero-text { width: 74% }
+  .library .hero.site-banner .hero-text:has(.profile-title) { width: 100% }
   .hero.site-banner .hero-image { mask-image: linear-gradient(to right, #0001, #0002 57%, #000b) }
   .hero.custom .markdown-description { max-width: 100% }
   .stats { font-size: 12px; gap: 8px 0 }

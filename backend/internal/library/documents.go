@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/dingshaohuax/wiki/backend/internal/auth"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/extension"
 	"golang.org/x/text/cases"
@@ -65,7 +66,7 @@ type DocumentVisibility struct {
 	Visible bool `json:"visible"`
 }
 
-func listDirectory(db *gorm.DB, bookID int64, readOnly bool, list *DocumentList) error {
+func listDirectory(db *gorm.DB, bookID int64, owner, readOnly bool, list *DocumentList) error {
 	var rows []struct {
 		DocumentSummary
 		ViewPwd string
@@ -80,7 +81,7 @@ func listDirectory(db *gorm.DB, bookID int64, readOnly bool, list *DocumentList)
 	list.Documents = make([]DocumentSummary, len(rows))
 	visibleSections := make(map[int64]bool)
 	for i, row := range rows {
-		row.Locked = !canRead(db.Statement.Context, "documents", row.ID, row.ViewPwd)
+		row.Locked = !owner && !canRead(db.Statement.Context, "documents", row.ID, row.ViewPwd)
 		list.Documents[i] = row.DocumentSummary
 		if readOnly && row.SectionID != nil && row.ParentID == nil {
 			visibleSections[*row.SectionID] = true
@@ -115,9 +116,10 @@ func documentHTML(content string) string {
 }
 
 // 直达链接与阅读器一样，允许使用当前 Slug 或原始数字 ID。
-func PublicDocumentPage(db *gorm.DB, path, key string) (DocumentPage, error) {
+func PublicDocumentPage(db *gorm.DB, username, path, key string) (DocumentPage, error) {
 	var page DocumentPage
-	q := PublicDocuments(db).Select("documents.*, b.title AS book_title").Where("b.path = ?", path)
+	q := PublicDocuments(db).Select("documents.*, b.title AS book_title").
+		Where("u.username = ? AND b.path = ?", username, path)
 	key = normalizeSlug(key)
 	if id, err := strconv.ParseInt(key, 10, 64); err == nil && id > 0 && strconv.FormatInt(id, 10) == key {
 		q = q.Where("documents.id = ?", id)
@@ -196,7 +198,7 @@ func documentPreview(markdown string) (string, string) {
 
 // 修改目录前先锁同一行手册，避免并发修改导致目录成环或误删新子文档。
 func lockBook(tx *gorm.DB, kind string, id int64) (int64, error) {
-	q := tx.Select("id").Clauses(clause.Locking{Strength: "UPDATE"})
+	q := tx.Select("id").Where("user_id = ?", auth.UserID(tx.Statement.Context)).Clauses(clause.Locking{Strength: "UPDATE"})
 	switch kind {
 	case "document":
 		q = q.Where("id = (SELECT book_id FROM documents WHERE id = ?)", id)
@@ -312,7 +314,7 @@ func appendDocuments(db *gorm.DB, batch ImportDocuments) ([]DocumentSummary, err
 func duplicateDocument(db *gorm.DB, id int64, input DuplicateDocument) (DuplicateResult, error) {
 	var result DuplicateResult
 	var source Document
-	if err := db.Select("title, content, version").Take(&source, id).Error; err != nil {
+	if err := db.Select("title, content, version").Where(ownedBook, auth.UserID(db.Statement.Context)).Take(&source, id).Error; err != nil {
 		return result, err
 	}
 	// 客户端只标记需要换址的资源，去掉标记后必须与已保存的正文完全一致。
@@ -368,7 +370,7 @@ func duplicateDocument(db *gorm.DB, id int64, input DuplicateDocument) (Duplicat
 			targetID, bookID, current.ParentID, current.SectionID, title, content, html, position).Scan(&result.Document.DocumentSummary).Error; err != nil {
 			return err
 		}
-		return listDirectory(tx, bookID, false, &result.DocumentList)
+		return listDirectory(tx, bookID, true, false, &result.DocumentList)
 	})
 	return result, err
 }
@@ -389,7 +391,7 @@ func setSlug(db *gorm.DB, id int64, value string) (DocumentSummary, error) {
 	if slug != "" && (utf8.RuneCountInString(slug) > 80 || !slugPattern.MatchString(slug) || strings.Trim(slug, "0123456789") == "") {
 		return doc, huma.Error422UnprocessableEntity("路径最多 80 字，可用文字、数字和短横线，不能为纯数字")
 	}
-	result := db.Raw(`UPDATE documents SET slug = nullif(?, '') WHERE id = ?`+returningSummary, slug, id).Scan(&doc)
+	result := db.Raw(`UPDATE documents SET slug = nullif(?, '') WHERE id = ? AND `+ownedBook+returningSummary, slug, id, auth.UserID(db.Statement.Context)).Scan(&doc)
 	var pgErr interface{ SQLState() string }
 	if errors.Is(result.Error, gorm.ErrDuplicatedKey) || (errors.As(result.Error, &pgErr) && pgErr.SQLState() == "23505") {
 		return doc, huma.Error409Conflict("本手册已使用这个文档路径")

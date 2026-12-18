@@ -17,12 +17,33 @@ cd /root/wiki-release
 tar -xzf /root/wiki.tar.gz
 ```
 
-1. **准备数据库。** 新建空库后，按[初始化数据库](https://github.com/dingshaohuax/wiki/blob/main/deploy/README.md#初始化数据库)依次运行建表脚本和 `deploy/wiki-role.sql`。已有库先备份，再对照 [schema.sql](https://github.com/dingshaohuax/wiki/blob/main/backend/internal/library/schema.sql) 核对列和授权。建表脚本不会补齐旧表缺失的列。
+1. **准备数据库。** 新建空库后，按[初始化数据库](https://github.com/dingshaohuax/wiki/blob/main/deploy/README.md#初始化数据库)依次运行建表脚本和 `deploy/wiki-role.sql`。旧版站点请先[升级已有数据库](#升级已有数据库)。
 2. **生成配置。** 运行 `bash deploy/install-wiki.sh`。缺少 `/opt/wiki/.env` 时，脚本会创建模板后退出。**已有配置时脚本会直接尝试安装和重启，请先检查配置。**
 3. **连接数据库。** 在 `/opt/wiki/.env` 的 `PGSQL_PARAMS` 填入宿主机可访问的地址、数据库名和 `wiki_web` 的凭据，保留 `WIKI_AUTO_MIGRATE=false`。systemd 不会展开文件中的变量引用。
 4. **启动服务。** 若第 2 步只生成了模板，再运行一次 `bash deploy/install-wiki.sh`。用 `systemctl is-active wiki` 确认结果为 `active`。
 
-首次启用管理员登录时，对照[环境变量模板](https://github.com/dingshaohuax/wiki/blob/main/.env.example)填写 `USER_EMAIL` 和 SMTP 发信配置。线上保留 `AUTH_LOG_CODE=false`、`COOKIE_SECURE=true`，通过 HTTPS 登录。修改配置后，执行 `systemctl restart wiki`。需要评论时再[接入 Artalk](./artalk/)。
+首次启用登录时，对照[环境变量模板](https://github.com/dingshaohuax/wiki/blob/main/.env.example)填写唯一站长的 `USER_USERNAME`、`USER_EMAIL` 和 SMTP 发信配置。服务启动时创建站长账号。**用户名同时决定公开主页地址，创建后请保持 `USER_USERNAME` 不变**，与数据库不一致时服务会拒绝启动。将 `USER_EMAIL` 留空可使站点只供阅读。
+
+站点默认关闭注册。如需审核新用户，把 `WIKI_PUBLIC_URL` 填为站点根地址，例如 `https://wiki.example.com`。线上保留 `AUTH_LOG_CODE=false`、`COOKIE_SECURE=true`，通过 HTTPS 登录。修改环境变量后执行 `systemctl restart wiki`，登录后到「站点设置」[选择注册方式](../guide/account/#管理注册)。需要评论时再[接入 Artalk](./artalk/)。
+
+## 升级已有数据库
+
+下面的升级脚本适用于**只有站长一个账号且没有待审申请**的旧库。旧版申请缺少用户名，仍有待审申请时请等其过期后再升级。新建空库直接使用 [schema.sql](https://github.com/dingshaohuax/wiki/blob/main/backend/internal/library/schema.sql) 建表，跳过本节。
+
+停止旧服务，备份 PostgreSQL。检查 [deploy/upgrade-usernames.sql](https://github.com/dingshaohuax/wiki/blob/main/deploy/upgrade-usernames.sql) 里的站长用户名，默认值为 `dingshaohua`。如需调整，请在执行前修改脚本，并在 `/opt/wiki/.env` 里把 `USER_USERNAME` 设为同一个值。用表所有者从项目根目录或安装包解压目录执行对应脚本，**每个脚本只执行一次**。
+
+| 原数据库 | 执行顺序 |
+| --- | --- |
+| 多人版，有 `wiki.books.user_id`，包括已升级个人主页的版本 | 只执行 `deploy/upgrade-usernames.sql` |
+| 单管理员版，有 `wiki.users.singleton` | 先执行 [deploy/upgrade-multi-user.sql](https://github.com/dingshaohuax/wiki/blob/main/deploy/upgrade-multi-user.sql)，成功后再执行 `deploy/upgrade-usernames.sql` |
+
+单管理员版若使用自定义运行账号，请先把 `upgrade-multi-user.sql` 授权段中的 `wiki_web` 换成实际角色。以下命令适用于库名为 `wiki` 的多人版。
+
+```bash
+psql -X -v ON_ERROR_STOP=1 -d wiki -f deploy/upgrade-usernames.sql
+```
+
+全部脚本成功后再启动新版。升级保留已有手册归属，无需移动云端文件。**新版只使用以用户名开头的手册和章节地址**。请检查已分享的链接及正文中的站内引用，按需更新为 `/{用户名}/{手册路径}` 或 `/{用户名}/{手册路径}/{文档 ID 或 Slug}`。独立阅读链接 `/article/{文档 ID}` 仍可使用。`WIKI_AUTO_MIGRATE` 不会给旧表补列，回退旧版时也需恢复对应的数据库备份。
 
 ## 配置反向代理
 

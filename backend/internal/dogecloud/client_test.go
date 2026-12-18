@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -67,9 +68,10 @@ const (
 )
 
 func TestObjectKey(t *testing.T) {
+	client := testClient(t)
 	now := time.Date(2026, 12, 15, 16, 5, 6, 0, time.UTC)
 	for _, filename := range []string{"download.jpeg", "源码.tar.gz", "README"} {
-		if key := objectKey(hash, now, filename); key != "wiki/assets/"+hash+"_20261216-000506_"+filename {
+		if key := client.objectKey(hash, now, filename); key != "wiki/assets/"+hash+"_20261216-000506_"+filename {
 			t.Errorf("文件路径未保留指纹、北京时间与原名：%q", key)
 		}
 	}
@@ -296,6 +298,48 @@ func TestConcurrentWebP(t *testing.T) {
 	})
 }
 
+func TestConcurrentUsers(t *testing.T) {
+	type prefixKey struct{}
+	client := testClient(t)
+	if client.ForUser(0) != nil || client.ForUser(-1) != nil {
+		t.Fatal("无效用户不能获得目录")
+	}
+	synctest.Test(t, func(t *testing.T) {
+		client.http.Transport = transport(func(req *http.Request) (*http.Response, error) {
+			q := req.URL.Query()
+			prefix := req.Context().Value(prefixKey{}).(string)
+			if req.Method == "GET" {
+				if q.Get("prefix") != prefix+hash+"_" {
+					t.Errorf("查重目录有误：%s", req.URL)
+				}
+				return reply(miss)
+			}
+			time.Sleep(time.Second)
+			key := q.Get("key")
+			if !strings.HasPrefix(key, prefix+hash+"_") {
+				t.Errorf("写入目录有误：%s", key)
+			}
+			return reply(fmt.Sprintf(`{"code":200,"data":{"bucket":"wiki","key":%q}}`, key))
+		})
+		var wg sync.WaitGroup
+		for id, prefix := range map[int64]string{1: directory, 2: "wiki/users/2/assets/"} {
+			wg.Go(func() {
+				files := client.ForUser(id)
+				ctx := context.WithValue(t.Context(), prefixKey{}, prefix)
+				item, err := files.Upload(ctx, "demo.txt", "text/plain", "", []byte(file))
+				if err != nil || item.Reused || !ValidObjectName(item.Name) {
+					t.Errorf("相同内容不能跨用户复用：%+v, %v", item, err)
+				}
+				link, err := files.SignedURL(item.Name)
+				if err != nil || !strings.HasPrefix(link, "https://cdn.example.com/"+prefix+item.Name+"?") {
+					t.Errorf("下载目录有误：%s, %v", link, err)
+				}
+			})
+		}
+		wg.Wait()
+	})
+}
+
 func TestCancelFirstUpload(t *testing.T) {
 	client := testClient(t)
 	synctest.Test(t, func(t *testing.T) {
@@ -419,7 +463,7 @@ func TestReadAssetLimit(t *testing.T) {
 func TestReadSignedCover(t *testing.T) {
 	client := testClient(t)
 	const name = "封面 #1 +（%？）.webp"
-	key := objectKey(hash, time.Now(), name)
+	key := client.objectKey(hash, time.Now(), name)
 	storedName := strings.TrimPrefix(key, directory)
 	start := time.Now().Unix()
 	client.http.Transport = transport(func(req *http.Request) (*http.Response, error) {

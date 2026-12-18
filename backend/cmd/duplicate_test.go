@@ -35,14 +35,14 @@ func checkDuplicateDocument(t *testing.T, cookie *http.Cookie,
 	request("PUT", path, `{"title":"`+strings.Repeat("长", 180)+`","content":"**修订**","version":1}`, cookie, 200)
 	request("PUT", path+"/slug", `{"slug":"original"}`, cookie, 200)
 	request("PUT", path+"/permission", `{"permission":"password","password":"chapter-secret"}`, cookie, 200)
-	before := request("GET", "books/duplicate", "", cookie, 200).Body.String()
+	before := request("GET", "books/duplicate?username=owner", "", cookie, 200).Body.String()
 	const body = `{"version":2,"content":"**修订**"}`
 	request("POST", path+"/duplicate", body, nil, 401)
 	request("POST", "documents/999999/duplicate", body, cookie, 404)
 	request("POST", path+"/duplicate", `{"content":"**修订**"}`, cookie, 422)
 	request("POST", path+"/duplicate", `{"version":1,"content":"**修订**"}`, cookie, 409)
 	request("POST", path+"/duplicate", `{"version":2,"content":"其它内容"}`, cookie, 409)
-	if request("GET", "books/duplicate", "", cookie, 200).Body.String() != before {
+	if request("GET", "books/duplicate?username=owner", "", cookie, 200).Body.String() != before {
 		t.Fatal("创建副本失败后目录发生变化")
 	}
 

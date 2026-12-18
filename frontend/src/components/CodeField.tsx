@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react'
 import { request } from '../api/wiki'
 
 type Props = {
-  email?: string; usernameOnly?: boolean; hidden?: boolean; busy: boolean
+  email?: string; applying?: boolean; hidden?: boolean; busy: boolean
   code: string; onChange: (code: string) => void; onError: (error: string) => void
 }
 
-export default function CodeField({ email, usernameOnly, hidden, busy, code, onChange, onError }: Props) {
+export default function CodeField({ email, applying, hidden, busy, code, onChange, onError }: Props) {
   const [wait, setWait] = useState(0)
   const [sending, setSending] = useState(false)
   useEffect(() => {
@@ -20,8 +20,8 @@ export default function CodeField({ email, usernameOnly, hidden, busy, code, onC
     onError('')
     onChange('')
     try {
-      if (email !== undefined) await request('/api/auth/code', 'POST', { email: email.trim() })
-      else await request(usernameOnly ? '/api/auth/password/code?usernameOnly=true' : '/api/auth/password/code', 'POST')
+      if (email !== undefined) await request(applying ? '/api/auth/apply/code' : '/api/auth/code', 'POST', { email: email.trim() })
+      else await request('/api/auth/password/code', 'POST')
       setWait(60)
     } catch (e) {
       onError((e as Error).message)

@@ -56,8 +56,8 @@ function CommentDialog({ action, done, close }: {
   </Dialog>
 }
 
-export default function Comments({ server, site, dark, article, voteButton, canManage }: {
-  server: string; site: string; dark: boolean; article?: Article; voteButton?: RefObject<HTMLButtonElement | null>; canManage?: boolean
+export default function Comments({ server, site, userId, dark, article, voteButton, canManage }: {
+  server: string; site: string; userId: number; dark: boolean; article?: Article; voteButton?: RefObject<HTMLButtonElement | null>; canManage?: boolean
 }) {
   const root = useRef<HTMLDivElement>(null)
   const instance = useRef<Artalk | null>(null)
@@ -76,7 +76,7 @@ export default function Comments({ server, site, dark, article, voteButton, canM
     async function load() {
       const [{ default: Artalk }] = await Promise.all([import('artalk'), import('artalk/Artalk.css')])
       if (!active || !root.current) return
-      const draftKey = commentDraftKey(server, site, pageKey)
+      const draftKey = commentDraftKey(server, site, pageKey, userId)
       const draft = localStorage.getItem(draftKey) || ''
       const widget = Artalk.init({
         el: root.current, server: import.meta.env.DEV ? location.origin + '/artalk' : server,
@@ -160,7 +160,7 @@ export default function Comments({ server, site, dark, article, voteButton, canM
       instance.current?.destroy()
       instance.current = null
     }
-  }, [server, site, pageKey, pageTitle, attempt, voteButton, canManage])
+  }, [server, site, pageKey, userId, pageTitle, attempt, voteButton, canManage])
 
   useEffect(() => { instance.current?.setDarkMode(dark) }, [dark])
 

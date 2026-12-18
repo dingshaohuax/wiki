@@ -1,5 +1,6 @@
 import { strToU8, Zip, ZipDeflate, ZipPassThrough } from 'fflate'
-import type { Article } from '../api/wiki'
+import type { Article, Book } from '../api/wiki'
+import { bookURL } from '../api/paths.ts'
 import { normalizeSlug } from '../pages/documentTree.ts'
 import { chapterComment, markdownAttachment } from './zipMetadata.ts'
 import { documentLinks, linkSuffix } from './documentLinks.ts'
@@ -57,9 +58,10 @@ async function download(path: string, name: string, signal: AbortSignal) {
 }
 
 // 目录先序，先为所有章节分配路径，正文可以链接后面的章节。
-function chapterPaths(articles: Article[], bookPath?: string) {
+function chapterPaths(articles: Article[], book?: Book) {
   const paths = new Map<number, string>()
   const routes = new Map<string, string>()
+  const url = book && bookURL(book.username, book.path)
   for (const { id, parentId, title, slug } of articles) {
     const parent = parentId && paths.get(parentId)
     const base = fileName(title) + (articles.length > 1 ? '-' + id : '')
@@ -67,19 +69,19 @@ function chapterPaths(articles: Article[], bookPath?: string) {
     if (path.length > 4096 || path.split('/').length > 64) throw new Error(`「${title}」的目录过深或路径过长。`)
     paths.set(id, path)
     routes.set('/article/' + id, path)
-    if (bookPath) {
-      routes.set(`/book/${bookPath}/${id}`, path)
-      if (slug) routes.set(`/book/${bookPath}/${normalizeSlug(slug)}`, path)
+    if (url) {
+      routes.set(`${url}/${id}`, path)
+      if (slug) routes.set(`${url}/${normalizeSlug(slug)}`, path)
     }
   }
   return { paths, routes }
 }
 
 export async function exportDocuments(articles: Article[], origin: string, onProgress: (message: string) => void,
-  signal: AbortSignal, bookPath?: string): Promise<Blob> {
+  signal: AbortSignal, book?: Book): Promise<Blob> {
   signal.throwIfAborted()
   if (!articles.length || articles.length > 1000) throw new Error('一次可导出 1 至 1,000 篇文档。')
-  const { paths, routes } = chapterPaths(articles, bookPath)
+  const { paths, routes } = chapterPaths(articles, book)
 
   // 二进制附件不再压缩，直接将各段交给 Blob，避免生成整包的临时副本。
   const chunks: BlobPart[] = []

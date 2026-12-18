@@ -20,13 +20,38 @@ import (
 type loginCodes chan string
 
 func (codes loginCodes) Write(p []byte) (int, error) {
-	if m := regexp.MustCompile(`本地(?:登录|设置密码|修改密码|修改用户名)验证码 ([0-9]{6})`).FindSubmatch(p); m != nil {
+	if m := regexp.MustCompile(`本地(?:登录|设置密码|修改密码)验证码 ([0-9]{6})`).FindSubmatch(p); m != nil {
 		codes <- string(m[1])
 	}
 	return len(p), nil
 }
 
 var testSchema = "wiki_test_" + rand.Text()
+
+func testRequests(t *testing.T, handler *http.Handler) wikiRequest {
+	return func(method, path, body string, cookie *http.Cookie, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		if !strings.HasPrefix(path, "/") {
+			path = "/api/" + path
+		}
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		if method == "POST" && strings.Contains(path, "?filename=") && strings.HasSuffix(path, ".png") {
+			req.Header.Set("Content-Type", "image/png")
+		} else if method == "POST" && strings.HasSuffix(path, ".svg") {
+			req.Header.Set("Content-Type", "image/svg+xml")
+		}
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		res := httptest.NewRecorder()
+		(*handler).ServeHTTP(res, req)
+		if res.Code != status {
+			t.Fatalf("%s %s: got %d, want %d: %s", method, path, res.Code, status, res.Body)
+		}
+		return res
+	}
+}
 
 func TestWiki(t *testing.T) {
 	dsn := os.Getenv("TEST_PGSQL_PARAMS")
@@ -54,6 +79,8 @@ func TestWiki(t *testing.T) {
 	}
 
 	t.Setenv("USER_EMAIL", "admin@example.com")
+	t.Setenv("USER_USERNAME", "owner")
+	t.Setenv("WIKI_PUBLIC_URL", "")
 	t.Setenv("DOGECLOUD_ACCESS_KEY", "")
 	t.Setenv("ARTALK_SERVER", "https://comments.example.com/")
 	t.Setenv("AUTH_LOG_CODE", "true")
@@ -72,26 +99,7 @@ func TestWiki(t *testing.T) {
 	admin := newAdmin()
 	first, _ := newHandler(tx, admin)
 	handler := first
-	request := func(method, path, body string, cookie *http.Cookie, status int) *httptest.ResponseRecorder {
-		t.Helper()
-		if !strings.HasPrefix(path, "/") {
-			path = "/api/" + path
-		}
-		req := httptest.NewRequest(method, path, strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		if method == "POST" && strings.Contains(path, "?filename=") && strings.HasSuffix(path, ".png") {
-			req.Header.Set("Content-Type", "image/png")
-		}
-		if cookie != nil {
-			req.AddCookie(cookie)
-		}
-		res := httptest.NewRecorder()
-		handler.ServeHTTP(res, req)
-		if res.Code != status {
-			t.Fatalf("%s %s: got %d, want %d: %s", method, path, res.Code, status, res.Body)
-		}
-		return res
-	}
+	request := testRequests(t, &handler)
 	checkChapters := func(path string, session *http.Cookie, want ...int64) string {
 		t.Helper()
 		var list struct {
@@ -169,9 +177,9 @@ func TestWiki(t *testing.T) {
 	if err := tx.Raw("SELECT version = 1 AND updated_at = '2000-01-01' FROM documents WHERE id = 1").Scan(&unchanged).Error; err != nil || !unchanged {
 		t.Fatalf("仅刷新 HTML 时不应产生新修订：%v", err)
 	}
-	request("GET", "books/private", "", nil, 404)
+	request("GET", "books/private?username=owner", "", nil, 404)
 	request("PUT", "books/1", `{"categoryId":1,"path":"private","title":"手册","cover":"`+cover+`","description":"新简介","position":0}`, cookie, 200)
-	request("GET", "books/private", "", nil, 404)
+	request("GET", "books/private?username=owner", "", nil, 404)
 	request("GET", "documents/1", "", nil, 404)
 	request("GET", "/doc/1", "", cookie, 404)
 	checkChapters("documents/recent", nil)
@@ -198,13 +206,13 @@ func TestWiki(t *testing.T) {
 			t.Fatalf("文档永久链接应临时跳转至 %s，实际响应头 %v", want, headers)
 		}
 	}
-	checkLink("/doc/1", "/book/public/1")
+	checkLink("/doc/1", "/owner/public/1")
 	request("PUT", "documents/1/slug", `{"slug":"概览"}`, cookie, 200)
 	checkLink("/doc/1?atk_comment=23&atk_notify_key=demo&other=ignored",
-		"/book/public/"+url.PathEscape("概览")+"?atk_comment=23&atk_notify_key=demo")
+		"/owner/public/"+url.PathEscape("概览")+"?atk_comment=23&atk_notify_key=demo")
 	request("PUT", "categories/1", `{"name":"开发笔记","description":"","cover":"`+cover+`"}`, cookie, 200)
 	var handbook library.Handbook
-	if err := json.Unmarshal(request("GET", "books/public", "", nil, 200).Body.Bytes(), &handbook); err != nil {
+	if err := json.Unmarshal(request("GET", "books/public?username=owner", "", nil, 200).Body.Bytes(), &handbook); err != nil {
 		t.Fatal(err)
 	}
 	if handbook.Book.CategoryID != 1 || handbook.CategoryName != "开发笔记" {
@@ -223,16 +231,16 @@ func TestWiki(t *testing.T) {
 	checkChapters("documents/recent", nil, 1, 4, 3, 2)
 	checkPermissions(t, tx, handler, cookie, request, checkChapters)
 	const hide, show = `{"visible":false}`, `{"visible":true}`
-	checkChapters("books/public", nil, 1, 2, 3, 4)
+	checkChapters("books/public?username=owner", nil, 1, 2, 3, 4)
 	request("PUT", "documents/2/visibility", hide, nil, 401)
 	request("PUT", "documents/2/visibility", `{}`, cookie, 422)
 	request("PUT", "documents/99/visibility", hide, cookie, 404)
 	request("PUT", "documents/2/visibility", hide, cookie, 200)
 	request("PUT", "documents/2/slug", `{"slug":"hidden"}`, cookie, 200)
 	request("PUT", "documents/2", `{"title":"父文档","content":"新稿","version":1}`, cookie, 200)
-	checkChapters("books/public", nil, 1)
-	checkChapters("books/public?readonly=true", cookie, 1)
-	checkChapters("books/public", cookie, 1, 2, 3, 4)
+	checkChapters("books/public?username=owner", nil, 1)
+	checkChapters("books/public?username=owner&readonly=true", cookie, 1)
+	checkChapters("books/public?username=owner", cookie, 1, 2, 3, 4)
 	checkChapters("documents/recent", nil, 1)
 	checkChapters("documents/recent", cookie, 1)
 	var recent library.RecentDocuments
@@ -268,12 +276,12 @@ func TestWiki(t *testing.T) {
 	}
 
 	request("PUT", "documents/3/move", `{"targetId":1,"placement":"inside"}`, cookie, 200)
-	checkChapters("books/public", nil, 1, 3, 4)
+	checkChapters("books/public?username=owner", nil, 1, 3, 4)
 	request("PUT", "documents/3/move", `{"targetId":2,"placement":"inside"}`, cookie, 200)
 	request("GET", "documents/4", "", nil, 404)
 	request("PUT", "documents/4/visibility", hide, cookie, 200)
 	request("PUT", "documents/2/visibility", show, cookie, 200)
-	checkChapters("books/public", nil, 1, 2, 3)
+	checkChapters("books/public?username=owner", nil, 1, 2, 3)
 	checkChapters("documents/recent", nil, 1, 3, 2)
 	request("GET", "documents/4", "", nil, 404)
 	request("PUT", "documents/4/visibility", show, cookie, 200)
@@ -318,7 +326,7 @@ func TestWiki(t *testing.T) {
 	checkDuplicateDocument(t, cookie, request, checkHTML)
 	checkSections(t, cookie, request)
 	request("POST", "books", `{"categoryId":1,"path":"default","title":"默认公开","cover":"","description":"","position":0}`, cookie, 201)
-	request("GET", "books/default", "", nil, 200)
+	request("GET", "books/default?username=owner", "", nil, 200)
 	// 预期的外键冲突会中止测试事务，回到保存点后继续检查会话。
 	if err := tx.SavePoint("before_delete").Error; err != nil {
 		t.Fatal(err)

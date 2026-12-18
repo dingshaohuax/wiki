@@ -19,6 +19,8 @@ import (
 	"gorm.io/gorm"
 )
 
+const ownedBook = "book_id IN (SELECT id FROM books WHERE user_id = ?)"
+
 // 库里的 visible 表示允许匿名直接阅读，接口里的 visible 表示目录可见（含密码访问）。
 const listed = `(visible OR view_pwd <> '')`
 const accessFields = listed + ` AS visible, view_pwd <> '' AS password_protected`
@@ -40,7 +42,14 @@ const publicDocument = `documents.visible AND documents.view_pwd = '' AND (docum
 	` + ancestors + `SELECT bool_or(parent_id IS NULL) AND bool_and(view_pwd = '') FROM ancestors
 ))`
 
+func ownsDocument(db *gorm.DB, userID, id int64) (bool, error) {
+	var owned bool
+	err := db.Raw("SELECT EXISTS (SELECT FROM documents WHERE id = ? AND "+ownedBook+")", id, userID).Scan(&owned).Error
+	return owned, err
+}
+
 type guardedDocument struct {
+	UserID int64 `json:"-"`
 	Document
 	BookHash  string           `json:"-"`
 	Passwords map[int64]string `gorm:"serializer:json" json:"-"`
@@ -49,8 +58,8 @@ type guardedDocument struct {
 
 // 正文、附件引用或分享目录与各级密码在同一个数据库快照内核对，防止移动章节时沿用旧权限。
 func guardedDocumentQuery(db *gorm.DB, id int64, fields string) *gorm.DB {
-	return db.Model(&Document{}).Select(fields+", b.book_hash, chain.passwords").
-		Joins("JOIN (SELECT id AS bid, view_pwd AS book_hash FROM books WHERE "+listed+") b ON b.bid = documents.book_id").
+	return db.Model(&Document{}).Select(fields+", b.user_id, b.book_hash, chain.passwords").
+		Joins("JOIN (SELECT id AS bid, user_id, view_pwd AS book_hash FROM books WHERE "+listed+") b ON b.bid = documents.book_id").
 		Joins(`JOIN LATERAL (`+ancestors+`
 			SELECT json_object_agg(id, view_pwd) FILTER (WHERE view_pwd <> '') AS passwords,
 				json_object_agg(id, parent_id) FILTER (WHERE parent_id IS NOT NULL) AS parents
@@ -119,6 +128,9 @@ type ReadLock struct {
 }
 
 func (d guardedDocument) readLock(ctx context.Context, unlocking bool) *ReadLock {
+	if d.UserID != 0 && d.UserID == auth.UserID(ctx) {
+		return nil
+	}
 	if !canRead(ctx, "books", d.BookID, d.BookHash) {
 		return &ReadLock{"book", d.BookID}
 	}
@@ -168,21 +180,25 @@ func readCookieName(scope string, id int64) string {
 }
 
 // 每次设置密码都会生成新盐。旧签名随哈希变化失效，Cookie 不携带密码或哈希。
-func signature(hash, name, expires string) string {
+func signature(ctx context.Context, hash, name, expires string) string {
 	mac := hmac.New(sha256.New, []byte(hash))
+	// 共用浏览器切换账号时，不沿用上一个账号解锁的内容。
+	if userID := auth.UserID(ctx); userID != 0 {
+		name += "." + strconv.FormatInt(userID, 10)
+	}
 	mac.Write([]byte(name + "." + expires))
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
 func canRead(ctx context.Context, scope string, id int64, hash string) bool {
-	if hash == "" || auth.IsAdmin(ctx) {
+	if hash == "" {
 		return true
 	}
 	r, _ := ctx.Value(readerKey{}).(reader)
 	name := readCookieName(scope, id)
 	expires, sig, _ := strings.Cut(r.cookies[name], ".")
 	until, err := strconv.ParseInt(expires, 10, 64)
-	return err == nil && until > time.Now().Unix() && hmac.Equal([]byte(sig), []byte(signature(hash, name, expires)))
+	return err == nil && until > time.Now().Unix() && hmac.Equal([]byte(sig), []byte(signature(ctx, hash, name, expires)))
 }
 
 type PermissionInput struct {
@@ -192,9 +208,14 @@ type PermissionInput struct {
 
 func setPermission(db *gorm.DB, table string, id int64, input PermissionInput) (*body[Access], error) {
 	var out body[Access]
+	owner := "user_id = ?"
+	if table == "documents" {
+		owner = ownedBook
+	}
+	userID := auth.UserID(db.Statement.Context)
 	if input.Permission == "password" && input.Password == "" {
 		// 留空只允许保留已有密码，不能将无密码的文档意外设为公开。
-		err := db.Table(table).Select(accessFields).Where("id = ?", id).Take(&out.Body).Error
+		err := db.Table(table).Select(accessFields).Where("id = ? AND "+owner, id, userID).Take(&out.Body).Error
 		if err != nil {
 			return nil, httpError(err)
 		}
@@ -214,8 +235,8 @@ func setPermission(db *gorm.DB, table string, id int64, input PermissionInput) (
 		}
 		hash = string(encoded)
 	}
-	result := db.Raw("UPDATE "+table+" SET visible = ?, view_pwd = ? WHERE id = ? RETURNING "+accessFields,
-		input.Permission == "public", hash, id).Scan(&out.Body)
+	result := db.Raw("UPDATE "+table+" SET visible = ?, view_pwd = ? WHERE id = ? AND "+owner+" RETURNING "+accessFields,
+		input.Permission == "public", hash, id, userID).Scan(&out.Body)
 	return &out, affected(result)
 }
 
@@ -226,14 +247,14 @@ type readCookie struct {
 	Cookie http.Cookie `header:"Set-Cookie"`
 }
 
-func registerPermissions(api, admin huma.API, db *gorm.DB) {
+func registerPermissions(api, member huma.API, db *gorm.DB) {
 	secure := os.Getenv("COOKIE_SECURE") == "true"
 	var mu sync.Mutex
 	attempts := map[string]int{}
 	reset := time.Now().Add(time.Minute)
 	for _, scope := range []string{"books", "documents"} {
 		path := "/api/" + scope + "/{id}"
-		huma.Put(admin, path+"/permission", func(ctx context.Context, in *update[PermissionInput]) (*body[Access], error) {
+		huma.Put(member, path+"/permission", func(ctx context.Context, in *update[PermissionInput]) (*body[Access], error) {
 			return setPermission(db.WithContext(ctx), scope, in.ID, in.Body)
 		})
 		huma.Post(api, path+"/unlock", func(ctx context.Context, in *update[UnlockInput]) (*readCookie, error) {
@@ -279,7 +300,7 @@ func registerPermissions(api, admin huma.API, db *gorm.DB) {
 			mu.Unlock()
 			expires := strconv.FormatInt(time.Now().Add(readTTL).Unix(), 10)
 			return &readCookie{Cookie: http.Cookie{
-				Name: name, Value: expires + "." + signature(hash, name, expires),
+				Name: name, Value: expires + "." + signature(ctx, hash, name, expires),
 				MaxAge: int(readTTL.Seconds()), Path: "/api/", HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode,
 			}}, nil
 		})

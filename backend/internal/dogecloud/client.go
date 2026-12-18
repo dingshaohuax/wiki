@@ -33,12 +33,15 @@ type Client struct {
 	bucket, publicURL    string
 	authKey              string
 	http                 *http.Client
-	uploads              singleflight.Group
+	prefix               string
+	uploads              *singleflight.Group
 }
 
 // 密钥或存储配置无效时，禁止上传和读取附件。
 func FromEnv() *Client {
 	c := &Client{
+		prefix:    directory,
+		uploads:   new(singleflight.Group),
 		accessKey: strings.TrimSpace(os.Getenv("DOGECLOUD_ACCESS_KEY")),
 		secretKey: strings.TrimSpace(os.Getenv("DOGECLOUD_SECRET_KEY")),
 		bucket:    strings.TrimSpace(os.Getenv("DOGECLOUD_BUCKET")),
@@ -65,6 +68,19 @@ func FromEnv() *Client {
 
 func (c *Client) Bucket() string { return c.bucket }
 
+// 旧站点的附件、图标和横幅都在管理员目录，保留原路径和签名方式。
+func (c *Client) ForUser(id int64) *Client {
+	if c == nil || id <= 0 {
+		return nil
+	}
+	scoped := *c
+	scoped.prefix = directory
+	if id != 1 {
+		scoped.prefix = "wiki/users/" + strconv.FormatInt(id, 10) + "/assets/"
+	}
+	return &scoped
+}
+
 var beijing = time.FixedZone("UTC+8", 8*60*60)
 
 const (
@@ -85,13 +101,13 @@ type Asset struct {
 	ModifiedAt  time.Time `json:"-"` // 仅在清理时列举对象使用。
 }
 
-func objectKey(hash string, now time.Time, filename string) string {
-	return directory + hash + "_" + now.In(beijing).Format(timeFormat) + "_" + filename
+func (c *Client) objectKey(hash string, now time.Time, filename string) string {
+	return c.prefix + hash + "_" + now.In(beijing).Format(timeFormat) + "_" + filename
 }
 
 // 保留云端的完整文件名，站内链接和 CDN 链接使用同一个名字。
 func asset(key string, size int64, contentType string) Asset {
-	return Asset{Name: strings.TrimPrefix(key, directory), Size: size, ContentType: contentType}
+	return Asset{Name: path.Base(key), Size: size, ContentType: contentType}
 }
 
 func validHash(hash string) bool {
@@ -199,7 +215,7 @@ func (c *Client) Exists(ctx context.Context, name string) (bool, error) {
 	if !ValidObjectName(name) {
 		return false, huma.Error422UnprocessableEntity("文件名无效")
 	}
-	key := directory + name
+	key := c.prefix + name
 	after := ""
 	for {
 		result, err := c.list(ctx, key, after, 1)
@@ -227,7 +243,7 @@ func (c *Client) Find(ctx context.Context, hash string) (Asset, error) {
 	if !validHash(hash) {
 		return Asset{}, huma.Error422UnprocessableEntity("文件指纹无效")
 	}
-	prefix := directory + hash + "_"
+	prefix := c.prefix + hash + "_"
 	result, err := c.list(ctx, prefix, "", 1)
 	if err != nil {
 		return Asset{}, err
@@ -236,7 +252,7 @@ func (c *Client) Find(ctx context.Context, hash string) (Asset, error) {
 		return Asset{}, nil
 	}
 	file := result.Data.Files[0]
-	if !strings.HasPrefix(file.Key, prefix) || !ValidObjectName(strings.TrimPrefix(file.Key, directory)) {
+	if !strings.HasPrefix(file.Key, prefix) || !ValidObjectName(strings.TrimPrefix(file.Key, c.prefix)) {
 		return Asset{}, huma.Error502BadGateway("多吉云返回的文件信息无效")
 	}
 	if err := file.check(); err != nil {
@@ -288,7 +304,7 @@ func (c *Client) Upload(ctx context.Context, filename, contentType, sourceHash s
 	if mediaType == "" || mediaType == "application/octet-stream" {
 		mediaType = http.DetectContentType(data)
 	}
-	// 仅浏览器转码的 WebP 需要管理员客户端提供原图指纹，其余文件按实际上传内容计算。
+	// 仅浏览器转码的 WebP 需要客户端提供原图指纹，其余文件按实际上传内容计算。
 	if sourceHash == "" {
 		sourceHash = fingerprint(data)
 	} else if mediaType != "image/webp" || http.DetectContentType(data) != "image/webp" {
@@ -297,10 +313,10 @@ func (c *Client) Upload(ctx context.Context, filename, contentType, sourceHash s
 
 	// 预查与提交之间可能已有其他文档完成上传。合并同一指纹的并发提交，再查一次。
 	for {
-		result, err, shared := c.uploads.Do(sourceHash, func() (any, error) {
+		result, err, shared := c.uploads.Do(c.prefix+sourceHash, func() (any, error) {
 			asset, err := c.Find(ctx, sourceHash)
 			if err == nil && asset.Name == "" {
-				asset, err = c.put(ctx, objectKey(sourceHash, time.Now(), filename), filename, mediaType, data)
+				asset, err = c.put(ctx, c.objectKey(sourceHash, time.Now(), filename), filename, mediaType, data)
 			}
 			if err != nil && ctx.Err() != nil {
 				return nil, ctx.Err()
@@ -357,7 +373,7 @@ func (c *Client) SignedURL(name string) (string, error) {
 	if !ValidObjectName(name) {
 		return "", huma.Error404NotFound("附件不存在")
 	}
-	u, err := url.Parse(c.publicURL + "/" + directory + EscapeName(name))
+	u, err := url.Parse(c.publicURL + "/" + c.prefix + EscapeName(name))
 	if err != nil || c.authKey == "" {
 		return "", huma.Error503ServiceUnavailable("附件服务配置无效")
 	}

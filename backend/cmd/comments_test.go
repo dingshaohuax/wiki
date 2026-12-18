@@ -109,6 +109,7 @@ func TestCommentAdmin(t *testing.T) {
 	t.Setenv("ARTALK_ADMIN_EMAIL", "moderator@example.com")
 	t.Setenv("ARTALK_ADMIN_PASSWORD", "test-password")
 	t.Setenv("USER_EMAIL", "admin@example.com")
+	t.Setenv("USER_USERNAME", "owner")
 	t.Setenv("AUTH_LOG_CODE", "true")
 	t.Setenv("REDIS_ADDR", "")
 	admin, err := auth.New(nil)

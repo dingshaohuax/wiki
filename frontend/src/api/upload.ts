@@ -9,7 +9,7 @@ export const coverInput = {
   error: '请选择 JPG、PNG、WebP、GIF 或 SVG 图片',
   hint: '支持 JPG、PNG、WebP、GIF 和 SVG。SVG 原样保存，每张图片处理后不超过 5 MiB。',
 }
-type Target = number | 'import' | 'book-cover' | 'category-cover' | 'site-icon' | 'site-banner'
+type Target = number | 'import' | 'book-cover' | 'category-cover' | 'site-icon' | 'site-banner' | 'profile-avatar' | 'profile-banner'
 type Asset = { url: string; size: number; contentType: string }
 
 function uploadType(file: File) {

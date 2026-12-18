@@ -13,10 +13,17 @@ const bytes = new Uint8Array([0, 7, 9, 255])
 const binary = (body = bytes) => new Response(body, { headers: { 'Content-Type': 'application/octet-stream' } })
 
 async function archive(docs, progress = () => {}, signal = new AbortController().signal) {
-  const blob = await exportDocuments(docs, origin, progress, signal, 'guide')
+  const blob = await exportDocuments(docs, origin, progress, signal, { username: 'alice', path: 'guide' })
   assert.equal(blob.type, 'application/zip')
   return unzipSync(new Uint8Array(await blob.arrayBuffer()))
 }
+
+test('同名手册只改写当前作者的章节链接', async () => {
+  const doc = { ...article('[我的](/alice/guide/start) [其他](/bob/guide/start)'), slug: 'start' }
+  const files = await archive([doc])
+  const path = encodeURIComponent('文档.md')
+  assert.equal(strFromU8(files['文档.md']), `[我的](${path}) [其他](/bob/guide/start)`)
+})
 
 test('单篇导出保留格式、代码和外链，只下载同源站内附件并保留查询参数和锚点', async t => {
   const fetch = t.mock.method(globalThis, 'fetch', async (url, options) => {
@@ -49,9 +56,9 @@ test('章节导出按目录先序排列，数字链接、独立阅读和中文 S
   t.mock.method(globalThis, 'fetch', async () => binary())
   const chapters = [
     { ...article('[读子文档](/article/8?lang=zh#title)'), title: 'A #1' },
-    { id: 8, parentId: 7, title: 'B', content: '[父](/book/guide/7) [同级](/book/guide/%E6%8C%87%E5%8D%97)' },
-    { id: 9, parentId: 7, title: 'B', slug: '指南', content: '[下篇](' + origin + '/book/guide/10)' },
-    { id: 10, parentId: 9, title: 'C', content: `![图](${image}) [其它](/book/other/10) [未导出](/article/11)` },
+    { id: 8, parentId: 7, title: 'B', content: '[父](/alice/guide/7) [同级](/alice/guide/%E6%8C%87%E5%8D%97)' },
+    { id: 9, parentId: 7, title: 'B', slug: '指南', content: '[下篇](' + origin + '/alice/guide/10)' },
+    { id: 10, parentId: 9, title: 'C', content: `![图](${image}) [其它](/alice/other/10) [未导出](/article/11)` },
   ]
   const files = await archive(chapters)
   assert.deepEqual(Object.keys(files), [
@@ -61,7 +68,7 @@ test('章节导出按目录先序排列，数字链接、独立阅读和中文 S
   assert.equal(strFromU8(files['A #1-7/B-8.md']), '[父](../A%20%231-7.md) [同级](B-9.md)')
   assert.equal(strFromU8(files['A #1-7/B-9.md']), '[下篇](B-9/C-10.md)')
   assert.equal(strFromU8(files['A #1-7/B-9/C-10.md']),
-    '![图](../../assets/1/%E5%9B%BE%20%23%2B%25_%28100%25%29.webp) [其它](/book/other/10) [未导出](/article/11)')
+    '![图](../../assets/1/%E5%9B%BE%20%23%2B%25_%28100%25%29.webp) [其它](/alice/other/10) [未导出](/article/11)')
 })
 
 test('新旧地址按同一云端对象打包，文档权限各自校验，同名文件和 Markdown 附件不互相覆盖', async t => {

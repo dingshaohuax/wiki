@@ -3,7 +3,11 @@ package dogecloud
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -12,18 +16,28 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 )
 
+// 管理页只能选择其他用户的匿名对象。删除前按目录重新计算，令牌不能当作文件名。
+func (c *Client) CleanupID(name string) string {
+	if c.prefix == directory {
+		return name
+	}
+	mac := hmac.New(sha256.New, []byte(c.secretKey))
+	io.WriteString(mac, "cleanup:"+c.prefix+name)
+	return "private:" + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
 // ListAssets 仅列出 Wiki 上传的正常文件。整次扫描成功后才返回，避免清理使用不完整的列表。
 func (c *Client) ListAssets(ctx context.Context) ([]Asset, error) {
 	var assets []Asset
 	seen := make(map[string]bool)
 	after := ""
 	for {
-		page, err := c.list(ctx, directory, after, 1000)
+		page, err := c.list(ctx, c.prefix, after, 1000)
 		if err != nil {
 			return nil, err
 		}
 		for _, file := range page.Data.Files {
-			name, ok := strings.CutPrefix(file.Key, directory)
+			name, ok := strings.CutPrefix(file.Key, c.prefix)
 			if !ok || (file.Type != "" && file.Type != "file") {
 				continue
 			}
@@ -36,7 +50,7 @@ func (c *Client) ListAssets(ctx context.Context) ([]Asset, error) {
 			}
 			seen[name] = true
 
-			// putTime 从 Unix 纪元起按 100 纳秒计。时间只用于展示最近一次上传。
+			// putTime 从 Unix 纪元起按 100 纳秒计，保护期从较晚的上传时间算起。
 			if file.PutTime > 0 {
 				put := time.Unix(file.PutTime/10_000_000, file.PutTime%10_000_000*100).In(beijing)
 				if put.After(modified) {
@@ -67,7 +81,7 @@ func (c *Client) DeleteAssets(ctx context.Context, names []string) error {
 			return huma.Error422UnprocessableEntity("清理文件名无效或重复")
 		}
 		seen[name] = true
-		keys[i] = directory + name
+		keys[i] = c.prefix + name
 	}
 	body, err := json.Marshal(keys)
 	if err != nil {

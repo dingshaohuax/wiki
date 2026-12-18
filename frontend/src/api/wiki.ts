@@ -1,19 +1,29 @@
 export type Session = {
+  userId: number; allowRegistration: boolean; requireApproval: boolean; avatar?: string
   admin: boolean; username?: string; loginEnabled: boolean; passwordEnabled: boolean; passwordNeedsCode?: boolean
   artalkServer?: string; artalkSite?: string; commentAdmin?: boolean
 }
 
 export function commentConfig(session?: Session) {
   if (!session?.artalkServer || !session.artalkSite) return
-  return { server: session.artalkServer, site: session.artalkSite, canManage: session.commentAdmin }
+  return { server: session.artalkServer, site: session.artalkSite, userId: session.userId, canManage: session.admin && session.commentAdmin }
 }
 
-export function commentDraftKey(server: string, site: string, pageKey: string) {
-  return 'wiki:comment:' + JSON.stringify([server, site, pageKey])
+export function commentDraftKey(server: string, site: string, pageKey: string, userId: number) {
+  return 'wiki:comment:' + JSON.stringify([server, site, pageKey, userId])
 }
 
 export type SiteSettings = {
   name: string; brand: string; title: string; subtitle: string; icon: string; banner: string
+  allowRegistration: boolean; requireApproval: boolean
+}
+export type Profile = {
+  id: number; username: string; nickname: string; bio: string; avatar: string; banner: string
+}
+export function profileBooksURL(username: string, category?: number, search?: string) {
+  const params = new URLSearchParams(category ? { category: String(category) } : { view: 'books' })
+  if (search) params.set('q', search)
+  return `/${username}?${params}`
 }
 export type Category = { id: number; name: string; description: string; cover: string }
 export type Permission = 'public' | 'hidden' | 'password'
@@ -23,12 +33,12 @@ export function permissionOf(item: Access): Permission {
 }
 export type Book = Access & {
   id: number; categoryId: number; title: string; description: string; cover: string
-  path: string; position: number
+  username: string; path: string; position: number
 }
 export type BookSection = { id: number; bookId: number; title: string; position: number }
-export type Library = { categories: Category[]; books: (Book & { documentCount: number })[] }
+export type Library = { profile?: Profile; categories: Category[]; books: (Book & { documentCount: number })[] }
 export type RecentDocument = {
-  id: number; title: string; slug: string | null; bookTitle: string; bookPath: string; excerpt: string; image?: string
+  id: number; title: string; slug: string | null; username: string; bookTitle: string; bookPath: string; excerpt: string; image?: string
   createdAt: string | null; updatedAt: string; version: number
 }
 export type DocumentSummary = Access & {

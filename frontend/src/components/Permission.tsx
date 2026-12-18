@@ -8,7 +8,7 @@ const scopes = { book: '手册', document: '文档' }
 const options = {
   public: { label: '公开', Icon: LuGlobe, hint: '读者可以直接阅读' },
   password: { label: '密码访问', Icon: LuLockKeyhole, hint: '读者输入密码后才能阅读' },
-  hidden: { label: '隐藏', Icon: LuEyeOff, hint: '仅管理员可见，读者有链接也无法访问' },
+  hidden: { label: '隐藏', Icon: LuEyeOff, hint: '仅自己可见，读者有链接也无法访问' },
 }
 type Target = { scope: keyof typeof scopes; permission: Permission; inherited?: string }
 type FormProps = { title: string; busy: boolean; error: string }

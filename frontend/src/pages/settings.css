@@ -23,6 +23,8 @@
 .settings fieldset section + section { border-top: 1px solid var(--line); margin-top: 24px; padding-top: 24px }
 .settings-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px }
 .settings-field { display: grid; min-width: 0; margin-top: 16px; gap: 7px; font-weight: 550 }
+.settings-toggle { display: flex; align-items: center; justify-content: space-between; margin: 16px 0 6px; font-weight: 550; cursor: pointer }
+.settings-toggle:has(:disabled) { opacity: .55; cursor: not-allowed }
 .settings small { display: block; font-size: 13px; font-weight: 400; color: var(--muted) }
 .settings-field + small { margin-top: 6px }
 .settings fieldset > small { margin-top: 16px }

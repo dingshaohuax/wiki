@@ -11,6 +11,9 @@ BEGIN
 END;
 $guard$;
 
+-- 未配置站长时也能在只读站点浏览示例。
+INSERT INTO wiki.users (id, is_admin, username) VALUES (1, true, 'owner') ON CONFLICT (id) DO NOTHING;
+
 INSERT INTO wiki.categories (name, description, cover) VALUES
     ('前端开发', '浏览器里的交互、组件与界面细节', 'https://file-hub.dingshaohua.com/wiki/covers/vue.svg'),
     ('后端开发', '服务端编程、数据建模与查询', 'https://file-hub.dingshaohua.com/wiki/covers/go.svg'),

@@ -55,13 +55,17 @@ func (a *Auth) sessionKey(token, version string) string {
 }
 
 func (a *Auth) lookupSession(ctx context.Context, token string) (*session, error) {
-	account, err := a.loadAccount(ctx)
-	if err != nil {
+	prefix, _, _ := strings.Cut(token, ".")
+	id, err := strconv.ParseInt(prefix, 10, 64)
+	if err != nil || id <= 0 {
+		return nil, nil
+	}
+	account, err := a.loadAccount(ctx, "id", id)
+	if err != nil || account.ID == 0 {
 		return nil, err
 	}
 	current := &session{key: a.sessionKey(token, account.SessionVersion), account: account}
 	if a.redis != nil {
-		// 旧会话的值为 1，按已超过邮箱验证时限处理。
 		current.verifiedUntil, err = a.redis.Get(ctx, current.key).Int64()
 		if errors.Is(err, redis.Nil) {
 			return nil, nil

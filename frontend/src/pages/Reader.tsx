@@ -4,7 +4,8 @@ import Editor, { AssetActionContext, EditorDialog, type EditorTheme } from '@din
 import {
   LuArrowLeft, LuArrowRight, LuBookOpen, LuEyeOff, LuFilePlus2, LuFolder, LuListPlus, LuPlus,
 } from 'react-icons/lu'
-import { commentConfig, permissionOf, request, type Access, type Article, type Book, type BookSection, type DocumentNode, type DocumentSummary, type Permission, type Session } from '../api/wiki'
+import { commentConfig, permissionOf, profileBooksURL, request, type Access, type Article, type Book, type BookSection, type DocumentNode, type DocumentSummary, type Permission, type Session } from '../api/wiki'
+import { bookURL } from '../api/paths'
 import { isSvgCover, uploadFile } from '../api/upload'
 import useAssetAction from '../components/useAssetAction'
 import { replaceAssetLink } from '../components/documentLinks'
@@ -28,10 +29,9 @@ import ReaderSkeleton, { DocumentSkeleton } from '../components/ReaderSkeleton'
 import { useSite } from '../components/Site'
 
 const SourceEditor = lazy(() => import('../components/source'))
-const preference = 'wiki:editable'
 const unavailable = '这篇文档暂不可见'
 type Directory = { documents: DocumentSummary[]; sections: BookSection[] }
-type Manual = Directory & { book: Book; categoryName: string; locked?: boolean }
+type Manual = Directory & { book: Book; categoryName: string; canEdit: boolean; locked?: boolean }
 type PermissionAction = { type: 'permission'; node?: DocumentNode }
 type Action = DocumentAction | PermissionAction | SectionAction
 type Operation = { state: 'saving' | 'error' | 'feedback'; message: string } | { state: 'saved'; savedAt: number }
@@ -54,26 +54,26 @@ function withTitle(manual: Manual, { id, title, updatedAt, version }: Article) {
   return { ...manual, documents }
 }
 
-type ReaderProps = { path: string; appearance: EditorTheme }
+type ReaderProps = { username: string; path: string; appearance: EditorTheme }
 
 // 编辑器模块和会话并行加载，确认读写权限后再请求目录。
 export default function Reader({ session, ...props }: ReaderProps & { session?: Session }) {
   return session ? <BookReader {...props} session={session} /> : <ReaderSkeleton />
 }
 
-function BookReader({ path, appearance, session }: ReaderProps & { session: Session }) {
-  const { admin } = session
+function BookReader({ username, path, appearance, session }: ReaderProps & { session: Session }) {
+  const preference = 'wiki:editable:' + session.userId
   const comments = commentConfig(session)
   const { titleSuffix } = useSite()
   const location = useLocation()
   const navigate = useNavigate()
   const { docKey } = useParams()
-  const from = location.state?.from
+  const from = location.state?.from ?? '/' + encodeURIComponent(username)
   const [page, setPage] = useState<Manual>()
   const [error, setError] = useState('')
-  const [mode, setMode] = useState<Mode>(() => {
+  const [preferredMode, setMode] = useState<Mode>(() => {
     if (comments && new URLSearchParams(location.search).has('atk_comment')) return 'read'
-    try { if (admin && localStorage.getItem(preference) === 'true') return 'write' } catch { /* 可禁用本地存储 */ }
+    try { if (session.userId && localStorage.getItem(preference) === 'true') return 'write' } catch { /* 可禁用本地存储 */ }
     return 'read'
   })
   const [busy, setBusy] = useState(false)
@@ -105,10 +105,13 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
   const { article, open, update: updateDraft, flush, dirty, saving, failure, saveStatus, setComposing } =
     useDocument(saved => setPage(prev => prev && withTitle(prev, saved)))
   const locked = busy || loading !== undefined
-  const { action: assetAction, transferring } = useAssetAction(admin && mode === 'write' && !locked ? article?.id : undefined, instance, setOperation)
+  const canEdit = !!session.userId && !!page?.canEdit
+  const mode = canEdit ? preferredMode : 'read'
+  const { action: assetAction, transferring } = useAssetAction(mode === 'write' && !locked ? article?.id : undefined, instance, setOperation)
   const editing = mode !== 'read'
   const source = mode === 'source'
-  const base = `/book/${path}`
+  const base = bookURL(username, path)
+  const endpoint = `/api/books/${encodeURIComponent(path)}?username=${encodeURIComponent(username)}`
   const name = article?.title.trim() || untitled
 
   const { directory, roots, documents } = useMemo(() => {
@@ -160,14 +163,14 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
   }
 
   async function loadManual(editing: boolean, key?: string, existing?: Article) {
-    const manual = await request<Manual>(`/api/books/${encodeURIComponent(path)}${editing ? '' : '?readonly=true'}`)
+    const manual = await request<Manual>(endpoint + (editing ? '' : '&readonly=true'))
     const chapter = findChapter(flatten(rootDocuments(documentTree(manual.documents, manual.sections))), key)
     if (manual.locked || chapterPath(manual.documents, chapter).some(d => d.locked)) {
       return { manual, doc: undefined, error: '' }
     }
     // 切换读写时，目录仍包含当前文档就保留编辑器和撤销记录。
     const cached = chapter && (chapter.id === existing?.id ? existing : takeInitialDocument(chapter))
-    const doc = chapter && (cached ?? await getArticle(chapter.id, editing))
+    const doc = chapter && (cached ?? await getArticle(chapter.id, editing && manual.canEdit))
     return { manual, doc, error: key && !doc ? unavailable : '' }
   }
 
@@ -249,7 +252,7 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
     setDialogError('')
     open()
     let active = true
-    loadManual(editing, routeKey).then(({ manual, doc, error }) => {
+    loadManual(preferredMode !== 'read', routeKey).then(({ manual, doc, error }) => {
       if (!active) return
       setPage(manual)
       show(doc, true)
@@ -335,7 +338,7 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
   }, [])
 
   if (!page) return error
-    ? <div className="reader-feedback" role="alert">{error}<Link className="btn" to={from ?? '/recent'}>返回知识库</Link></div>
+    ? <div className="reader-feedback" role="alert">{error}<Link className="btn" to={from}>返回知识库</Link></div>
     : <ReaderSkeleton />
 
   const { book, categoryName } = page
@@ -371,6 +374,7 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
         if (result.doc !== article) show(result.doc)
         setError(result.error)
         setOperation(undefined)
+        if (next !== 'read' && !result.manual.canEdit) return
       } catch (e) {
         setError((e as Error).message)
         return
@@ -476,7 +480,7 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
       if (sectionId) {
         // 在分组末尾插入会改变后续分组和文档的位置。刷新失败时仍可打开已创建的文档。
         try {
-          setPage(await request<Manual>(`/api/books/${encodeURIComponent(path)}`))
+          setPage(await request<Manual>(endpoint))
         } catch {
           setOperation({ state: 'error', message: '文档已创建，目录顺序未同步，请刷新页面。' })
         }
@@ -741,11 +745,11 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
 
   if (page.locked) return <main className="reader-feedback">
     <UnlockForm scope="book" title={book.title} busy={busy} error={dialogError} onUnlock={unlock} />
-    <Link className="back-link" to={from ?? '/books'}>返回知识库</Link>
+    <Link className="back-link" to={from}>返回知识库</Link>
   </main>
 
   return <main className="reader-shell" data-panel={panel} data-source={source || undefined}>
-    <ReaderTools admin={admin} mode={mode} article={article} book={book} chapters={editing ? documents : undefined}
+    <ReaderTools canEdit={canEdit} mode={mode} article={article} book={book} chapters={editing ? documents : undefined}
       restricted={permissionOf(book) !== 'public' || pathToChapter.some(d => permissionOf(d) !== 'public')}
       canShare={book.visible && pathToChapter.every(d => d.visible)} disabled={locked || moving || showSkeleton} status={toolbarStatus}
       outlineOpen={panel === 'outline'} onToggleOutline={toggleOutline}
@@ -769,7 +773,7 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
         <img src={book.cover || '/covers/sea.svg'} data-svg={isSvgCover(book.cover)} alt="" />
         <div className="reader-book-info">
           <strong>{book.title}</strong>
-          {categoryName && <Link className="reader-book-category" to={`/category/${book.categoryId}`}
+          {categoryName && <Link className="reader-book-category" to={profileBooksURL(book.username, book.categoryId)}
             aria-label={`查看分类「${categoryName}」`} title={categoryName}>
             <LuFolder aria-hidden /><span>{categoryName}</span>
           </Link>}
@@ -813,7 +817,7 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
       {!article && !error && !documents.length && <div className="reader-feedback">
         <LuBookOpen size={34} /><h1>{book.title}</h1>
         <p>{book.description}</p>{editing ? '这本手册还没有文档' : '这本手册暂无可见文档'}
-        {admin && <button className="btn primary" disabled={locked} onClick={() => void create(null)}>
+        {canEdit && <button className="btn primary" disabled={locked} onClick={() => void create(null)}>
           <LuFilePlus2 />{editing ? '新建第一篇文档' : '新建文档'}
         </button>}
       </div>}
@@ -845,7 +849,7 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
             }}>
             <AssetActionContext value={assetAction}>
               <Editor key={visualKey} theme={appearance} defaultValue={article.content} editable={mode === 'write'} scrollMode="page"
-                onUpload={admin && mode === 'write' ? (file, signal) => uploadFile(article.id, file, signal) : undefined}
+                onUpload={mode === 'write' ? (file, signal) => uploadFile(article.id, file, signal) : undefined}
                 onCreate={({ editor }) => {
                   if (!connectEditor(editor)) return
                   original.current = { raw: article.content, rendered: editor.getMarkdown() }

@@ -15,6 +15,7 @@ export default function CatalogDialog({ edit, data, selected, close, done }: {
   const item = edit.item
   const label = category ? '分类' : '手册'
   const name = category ? edit.item?.name : book?.title
+  const prefix = `/${data.profile!.username}/`
   const url = `/api/${category ? 'categories' : 'books'}${item ? '/' + item.id : ''}`
   const nameInput = useRef<HTMLInputElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -63,6 +64,7 @@ export default function CatalogDialog({ edit, data, selected, close, done }: {
         const common = { description: text('description'), cover: coverUrl }
         const body = category ? { ...common, name: text('name') } : {
           ...common, title: text('name'), categoryId: Number(text('category')),
+          visible: item ? undefined : text('access') === 'public',
           position: Number(text('position')), path: text('path'),
         }
         const result = await request<Category | Book>(url, item ? 'PUT' : 'POST', body)
@@ -87,9 +89,9 @@ export default function CatalogDialog({ edit, data, selected, close, done }: {
       <label>{category ? '名称' : '手册名称'}<input ref={nameInput} required name="name" maxLength={category ? 80 : 120} defaultValue={name} /></label>
       {!category && <>
         <CategorySelect categories={data.categories} defaultValue={book?.categoryId ?? selected} />
-        <label>访问路径<span className="path-field"><span>/book/</span>
+        <label>访问路径<span className="path-field"><span title={prefix}>{prefix}</span>
           <input required name="path" pattern="[a-z0-9]+(-[a-z0-9]+)*" maxLength={80} defaultValue={book?.path}
-            placeholder="vue-guide" title="/book/ 后填写小写英文字母、数字，可用短横线分隔" />
+            placeholder="vue-guide" title="填写小写英文字母、数字，可用短横线分隔" />
         </span></label>
       </>}
       <label><span className="description-label" id="description-label">简介</span>
@@ -119,6 +121,10 @@ export default function CatalogDialog({ edit, data, selected, close, done }: {
           <LuUpload />{preview ? '更换' : '上传'}
         </button>
       </div>
+      {!category && !item && <label>访问权限<select name="access" defaultValue="public">
+        <option value="public">公开，所有人可阅读</option>
+        <option value="hidden">隐藏，仅自己可见</option>
+      </select></label>}
       {!category && <label>排序<input type="number" min={-2147483648} max={2147483647} required
         name="position" defaultValue={book?.position ?? Math.min(2147483647, (data.books.at(-1)?.position ?? 0) + 1)} /></label>}
     </> : <label>输入「{name}」确认删除{label}{book ? `及其中 ${book.documentCount} 篇文档` : ''}。此操作无法撤销。

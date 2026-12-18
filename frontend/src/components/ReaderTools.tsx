@@ -17,7 +17,7 @@ type OutlineProps = {
 }
 
 type Props = OutlineProps & ExportOptions & {
-  admin: boolean
+  canEdit: boolean
   mode: Mode
   article?: Article
   canShare?: boolean
@@ -86,7 +86,7 @@ export function StandaloneTools({ article, restricted, ...outline }: OutlineProp
   </Toolbar>
 }
 
-export default function ReaderTools({ admin, mode, article, book, chapters, restricted, canShare = true, disabled, status, error, onMode, onSave, onImport,
+export default function ReaderTools({ canEdit, mode, article, book, chapters, restricted, canShare = true, disabled, status, error, onMode, onSave, onImport,
   outlineOpen, onToggleOutline, feedback }: Props) {
   const [compact, setCompact] = useState(false)
   useEffect(() => {
@@ -97,7 +97,7 @@ export default function ReaderTools({ admin, mode, article, book, chapters, rest
     return () => viewport.removeEventListener('change', sync)
   }, [])
 
-  const editing = admin && mode !== 'read'
+  const editing = mode !== 'read'
   const source = mode === 'source'
   const change = editing ? '只读' : '编辑'
   const switcher = source ? '可视化' : '源码'
@@ -123,7 +123,7 @@ export default function ReaderTools({ admin, mode, article, book, chapters, rest
     {!collapsed && editActions}
     {article && canShare && <ArticleLink key={`link-${article.id}`} id={article.id} disabled={disabled} />}
     {!collapsed && download}
-    {admin && <button aria-label={change} title={change} disabled={disabled} onClick={() => onMode(editing ? 'read' : 'write')}>
+    {canEdit && <button aria-label={change} title={change} disabled={disabled} onClick={() => onMode(editing ? 'read' : 'write')}>
       {editing ? <LuEye /> : <LuPencil />}
     </button>}
     {collapsed && <>

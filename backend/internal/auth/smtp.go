@@ -12,20 +12,23 @@ import (
 	"net/smtp"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
-func codeEmail(from, to string, purpose codePurpose, code string) string {
-	subject := mime.BEncoding.Encode("UTF-8", "Wiki "+string(purpose)+"验证码")
-	intro := "登录验证码为"
-	if purpose != loginCode {
-		intro = "您正在" + string(purpose) + "，验证码为"
+func emailMessage(from, to string, purpose mailPurpose, content string) string {
+	subject := mime.BEncoding.Encode("UTF-8", "Wiki "+string(purpose))
+	if purpose != reviewMail && purpose != resultMail {
+		intro := "登录验证码为"
+		if purpose != loginCode {
+			intro = "您正在" + strings.TrimSuffix(string(purpose), "验证码") + "，验证码为"
+		}
+		content = intro + " " + content + "，5 分钟内有效。如非本人操作，请忽略此邮件。"
 	}
-	return fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n"+
-		"%s %s，5 分钟内有效。如非本人操作，请忽略此邮件。\r\n", from, to, subject, intro, code)
+	return fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n%s\r\n", from, to, subject, content)
 }
 
-func smtpSender(to string) (func(codePurpose, string) error, error) {
+func smtpSender() (func(string, mailPurpose, string) error, error) {
 	host := os.Getenv("EMAIL_SMTP_HOST")
 	port := cmp.Or(os.Getenv("EMAIL_SMTP_PORT"), "587")
 	user, password := os.Getenv("EMAIL_USER"), os.Getenv("EMAIL_PASS")
@@ -36,7 +39,7 @@ func smtpSender(to string) (func(codePurpose, string) error, error) {
 	if err != nil || (user == "") != (password == "") {
 		return nil, errors.New("请配置 EMAIL_FROM 邮箱，并检查 EMAIL_USER 和 EMAIL_PASS 是否成对设置")
 	}
-	return func(purpose codePurpose, code string) error {
+	return func(to string, purpose mailPurpose, content string) error {
 		conn, err := net.DialTimeout("tcp", net.JoinHostPort(host, port), 5*time.Second)
 		if err != nil {
 			return err
@@ -73,7 +76,7 @@ func smtpSender(to string) (func(codePurpose, string) error, error) {
 		if err != nil {
 			return err
 		}
-		if _, err := io.WriteString(data, codeEmail(from.String(), to, purpose, code)); err != nil {
+		if _, err := io.WriteString(data, emailMessage(from.String(), to, purpose, content)); err != nil {
 			return err
 		}
 		if err := data.Close(); err != nil {

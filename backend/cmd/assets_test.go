@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -8,18 +9,21 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/dingshaohuax/wiki/backend/internal/auth"
 	"github.com/dingshaohuax/wiki/backend/internal/library"
+	"gorm.io/gorm"
 )
 
 // 原文件 "{}" 的 SHA-256 前 16 字节。
 const assetHash = "RBNvo1WzZ4oRRq0W9-hkng"
 
-// 只允许每个指纹上传一次，CDN 回读必须带签名。
+// 每个目录下只允许每个指纹上传一次，CDN 回读必须带签名。
 type assetStore map[string]string
 
 func (s assetStore) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -35,11 +39,15 @@ func (s assetStore) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 	case req.Method == "PUT" && req.URL.Path == "/oss/upload/put.json":
 		key := query.Get("key")
-		if !strings.HasPrefix(key, "wiki/assets/") || len(key) < len("wiki/assets/")+22 {
+		dir, name := path.Split(key)
+		if (dir != "wiki/assets/" && dir != "wiki/users/2/assets/") || len(name) < 22 {
 			return nil, fmt.Errorf("无效的存储路径 %s", key)
 		}
+		if strings.HasSuffix(name, ".svg") && req.Header.Get("Content-Type") != "image/svg+xml" {
+			return nil, fmt.Errorf("SVG 类型错误")
+		}
 		for existing := range s {
-			if strings.HasPrefix(existing, key[:len("wiki/assets/")+22]) {
+			if strings.HasPrefix(existing, dir+name[:22]) {
 				return nil, fmt.Errorf("重复写入 %s", key)
 			}
 		}
@@ -55,6 +63,142 @@ func (s assetStore) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, fmt.Errorf("意外的存储请求 %s %s", req.Method, req.URL)
 	}
 	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+}
+
+func TestSVGCoverUploadAndReuse(t *testing.T) {
+	t.Setenv("USER_EMAIL", "admin@example.com")
+	t.Setenv("USER_USERNAME", "owner")
+	t.Setenv("AUTH_LOG_CODE", "true")
+	t.Setenv("REDIS_ADDR", "")
+	t.Setenv("DOGECLOUD_ACCESS_KEY", "test")
+	t.Setenv("DOGECLOUD_SECRET_KEY", "test")
+	t.Setenv("DOGECLOUD_BUCKET", "wiki")
+	t.Setenv("DOGECLOUD_PUBLIC_URL", "https://cdn.example.com")
+	t.Setenv("DOGECLOUD_CDN_AUTH_KEY", "test")
+	store := assetStore{}
+	previous := http.DefaultTransport
+	defer func() { http.DefaultTransport = previous }()
+	http.DefaultTransport = store
+	a, err := auth.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	handler, _ := newHandler(nil, a)
+	request := testRequests(t, &handler)
+	admin := loginWithCode(t, request)
+	const svg = `<?xml version="1.0" standalone="no"?><!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M0 0h10v10Z"/></svg>`
+	sum := sha256.Sum256([]byte(svg))
+	hash := base64.RawURLEncoding.EncodeToString(sum[:16])
+	check := func(res *httptest.ResponseRecorder, scope string) {
+		t.Helper()
+		var got struct{ ContentType, URL string }
+		if json.Unmarshal(res.Body.Bytes(), &got) != nil || got.ContentType != "image/svg+xml" ||
+			!strings.HasPrefix(got.URL, "/api/assets/"+scope+"/") || !strings.HasSuffix(got.URL, "_cover.svg") {
+			t.Fatalf("SVG 封面响应有误：%d %s", res.Code, res.Body)
+		}
+	}
+	check(request("POST", "assets/book-cover?filename=cover.svg", svg, admin, 201), "book-cover")
+	check(request("GET", "assets/site-banner?hash="+hash, "", admin, 200), "site-banner")
+	for key, data := range store {
+		if len(store) != 1 || data != svg {
+			t.Fatalf("应以 image/svg+xml 原样上传一次：%s", key)
+		}
+		// 云端对象的文件名没变，复用时仍须检查实际内容。
+		store[key] = "<html/>"
+	}
+	request("GET", "assets/category-cover?hash="+hash, "", admin, 422)
+}
+
+func checkMemberAssets(t *testing.T, db *gorm.DB, admin, member *http.Cookie, request wikiRequest) {
+	t.Helper()
+	store := &cleanupStore{assetStore: assetStore{}}
+	previous := http.DefaultTransport
+	defer func() { http.DefaultTransport = previous }()
+	http.DefaultTransport = store
+	upload := func(path, data string, owner *http.Cookie) string {
+		t.Helper()
+		res := request("POST", path, data, owner, 201)
+		var file struct{ URL string }
+		if json.Unmarshal(res.Body.Bytes(), &file) != nil || file.URL == "" {
+			t.Fatalf("附件上传失败：%s", res.Body)
+		}
+		return file.URL
+	}
+	request("POST", "assets/site-icon?filename=site.png", "{}", member, 403)
+	request("GET", "assets/site-banner?hash="+assetHash, "", member, 403)
+	request("POST", "documents/1/assets?filename=forbidden.json", "{}", member, 404)
+	request("GET", "documents/2/assets?hash="+assetHash, "", admin, 404)
+	request("POST", "documents/2/assets/external", `{"url":"http://127.0.0.1/image.png","kind":"image"}`, admin, 404)
+	first := upload("documents/1/assets?filename=site.json", "{}", admin)
+	const lookup = "documents/import/assets?hash=" + assetHash + "&originalHash=" + assetHash
+	if res := request("GET", lookup, "", member, 200); strings.TrimSpace(res.Body.String()) != "{}" {
+		t.Fatalf("导入不能复用其他人的附件：%s", res.Body)
+	}
+	second := upload("documents/2/assets?filename=member.json", "{}", member)
+	if res := request("GET", lookup, "", member, 200); !strings.Contains(res.Body.String(), "_member.json") {
+		t.Fatalf("导入没有复用自己的附件：%s", res.Body)
+	}
+	request("GET", first, "", member, 404)
+	request("GET", second, "", admin, 404)
+	request("GET", second+"/download", "", admin, 404)
+	const prefix = "wiki/users/2/assets/"
+	if res := request("GET", second, "", member, 302); !strings.Contains(res.Header().Get("Location"), "/"+prefix) {
+		t.Fatalf("签名目录错误：%s", res.Header())
+	}
+	copyBody := `{"urls":["` + second + `"]}`
+	request("POST", "documents/2/assets/copy", copyBody, admin, 404)
+	if res := request("POST", "documents/1/assets/copy", copyBody, admin, 200); !strings.Contains(res.Body.String(), `"assets":[]`) {
+		t.Fatalf("复制资源泄露了成员信息：%s", res.Body)
+	}
+	png, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cover := upload("assets/category-cover?filename=cover.png", string(png), member)
+	category := `{"name":"分类","description":"","cover":"` + cover + `"}`
+	request("PUT", "categories/1", category, admin, 422)
+	request("PUT", "categories/2", category, member, 200)
+	request("GET", cover, "", admin, 404)
+	request("GET", cover, "", member, 302)
+	const used = assetHash + "_20000101-000000_private.txt"
+	const unused = assetHash + "_20000101-000000_secret.txt"
+	store.assetStore[prefix+used], store.assetStore[prefix+unused] = "used", "unused"
+	content := "![](" + second + ") ![](/api/assets/doc-2/" + used + ")"
+	request("PUT", "documents/2", fmt.Sprintf(`{"title":"附件","content":%q,"version":1}`, content), member, 200)
+	request("GET", second, "", admin, 404)
+	request("PUT", "books/2/permission", `{"permission":"public"}`, member, 200)
+	request("GET", cover, "", nil, 302)
+	if res := request("GET", second+"/download", "", admin, 200); res.Body.String() != "{}" {
+		t.Fatalf("未能读取公开的成员附件：%s", res.Body)
+	}
+	// 站长文档中的同名引用不能阻止成员目录的清理。
+	if err := db.Exec("UPDATE documents SET content = ? WHERE id = 1", "/api/assets/doc-1/"+unused).Error; err != nil {
+		t.Fatal(err)
+	}
+	raw := request("POST", "admin/cleanup/scan", "", admin, 200).Body.String()
+	var scan struct {
+		Candidates []struct{ Name string }
+		Usage      []struct{ UserID, Count, Bytes int }
+	}
+	if json.Unmarshal([]byte(raw), &scan) != nil || len(scan.Candidates) != 1 ||
+		!strings.HasPrefix(scan.Candidates[0].Name, "private:") || strings.Contains(raw, unused) || strings.Contains(raw, used) {
+		t.Fatalf("扫描泄露文件名或错误识别引用：%s", raw)
+	}
+	if len(scan.Usage) != 2 || !slices.Contains(scan.Usage, struct{ UserID, Count, Bytes int }{2, 4, len(png) + 12}) {
+		t.Fatalf("成员目录占用统计有误：%s", raw)
+	}
+	run := func(name string) {
+		request("POST", "admin/cleanup/run", fmt.Sprintf(`{"bucket":"wiki","names":[%q]}`, name), admin, 200)
+	}
+	run(unused)
+	if len(store.deleted) != 0 {
+		t.Fatal("不能用裸文件名删除其他用户的附件")
+	}
+	run(scan.Candidates[0].Name)
+	if !slices.Equal(store.deleted, []string{prefix + unused}) {
+		t.Fatalf("匿名清理删除了错误的文件：%v", store.deleted)
+	}
 }
 
 func checkAssetScopes(t *testing.T, store assetStore, cookie *http.Cookie,
@@ -203,7 +347,7 @@ func checkAssetScopes(t *testing.T, store assetStore, cookie *http.Cookie,
 	banner := assetURL(request("GET", "assets/site-banner?hash="+pngHash, "", cookie, 200), "site-banner")
 	request("GET", icon, "", nil, 404)
 	request("GET", banner, "", nil, 404)
-	const settings = `{"name":"站点","brand":"导航","title":"开卷","subtitle":"","icon":%q,"banner":%q}`
+	const settings = `{"name":"站点","brand":"导航","title":"开卷","subtitle":"","icon":%q,"banner":%q,"allowRegistration":false,"requireApproval":true}`
 	request("PUT", "site-settings", fmt.Sprintf(settings, book, banner), cookie, 422)
 	request("PUT", "site-settings", fmt.Sprintf(settings, icon, icon), cookie, 422)
 	request("PUT", "site-settings", fmt.Sprintf(settings, icon, banner), cookie, 200)
@@ -350,9 +494,9 @@ func checkAssetScopes(t *testing.T, store assetStore, cookie *http.Cookie,
 		body, _ := json.Marshal(library.DuplicateDocument{Version: 5, Content: content})
 		return request("POST", path+"/duplicate", string(body), cookie, status)
 	}
-	before := request("GET", "books/other", "", cookie, 200).Body.String()
+	before := request("GET", "books/other?username=owner", "", cookie, 200).Body.String()
 	duplicate(strings.Replace(marked, "\x00", "", 1), 422)
-	if before != request("GET", "books/other", "", cookie, 200).Body.String() {
+	if before != request("GET", "books/other?username=owner", "", cookie, 200).Body.String() {
 		t.Fatal("资源标记不完整时不应留下副本")
 	}
 	var result library.DuplicateResult

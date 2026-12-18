@@ -12,16 +12,19 @@ import (
 )
 
 // 清理时保留所有可见性下的引用，包括跨文档引用和首屏 HTML 中仍在使用的对象。
-func referencedAssets(db *gorm.DB, assets []dogecloud.Asset) (map[string]bool, error) {
+func referencedAssets(db *gorm.DB, userID int64, assets []dogecloud.Asset) (map[string]bool, error) {
 	used := make(map[string]bool)
 	if len(assets) == 0 {
 		return used, nil
 	}
 	index := indexAssetNames(assets)
-	rows, err := db.Raw(`SELECT content, coalesce(html, '') FROM documents
-		UNION ALL SELECT cover, '' FROM categories
-		UNION ALL SELECT cover, '' FROM books
-		UNION ALL SELECT icon, banner FROM site_settings`).Rows()
+	rows, err := db.Raw(`SELECT d.content, coalesce(d.html, '') FROM documents d
+		JOIN books b ON b.id = d.book_id WHERE b.user_id = ?
+		UNION ALL SELECT cover, '' FROM categories WHERE user_id = ?
+		UNION ALL SELECT cover, '' FROM books WHERE user_id = ?
+		UNION ALL SELECT avatar, banner FROM users WHERE id = ?
+		UNION ALL SELECT icon, banner FROM site_settings WHERE ? = 1`,
+		userID, userID, userID, userID, userID).Rows()
 	if err != nil {
 		return nil, err
 	}
