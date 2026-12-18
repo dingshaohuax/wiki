@@ -33,7 +33,7 @@ export default defineConfig({
           label: '部署与维护',
           items: ['deployment', 'deployment/artalk', 'deployment/native'],
         },
-        { label: '开发参考', items: ['development/build', 'development/seo'] },
+        { label: '开发参考', items: ['development/architecture', 'development/build', 'development/seo'] },
       ],
       plugins: [starlightThemeRapide()],
       customCss: ['./src/styles/custom.css'],
