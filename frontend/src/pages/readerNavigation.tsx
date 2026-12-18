@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { scrollToAnchor, type EditorOutlineItem } from '@dingshaohuax/md-editor'
-import { LuChevronDown, LuClock3, LuThumbsUp } from 'react-icons/lu'
+import { LuChevronDown, LuClock3, LuMenu, LuThumbsUp } from 'react-icons/lu'
 import type { Article } from '../api/wiki'
 import { enableAssetCopy } from '../components/assetCopy'
 import { OutlineProgress } from '../components/ReaderOutline'
@@ -75,6 +75,12 @@ export function useReaderNavigation() {
 
   return { instance, connectEditor, resetOutline, outline, setOutline, anchor, setAnchor, previewBody,
     panel, setPanel, closePanel, toggleOutline, jump }
+}
+
+export function MobileChapters({ open, setPanel }: { open: boolean; setPanel: (panel: string) => void }) {
+  return <button aria-controls="reader-chapters" aria-expanded={open} onClick={() => setPanel(open ? '' : 'chapters')}>
+    <LuMenu />菜单
+  </button>
 }
 
 export function MobileOutline({ open, onToggle, heading }: { open: boolean; onToggle: () => void; heading?: string }) {

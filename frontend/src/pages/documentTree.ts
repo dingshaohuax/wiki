@@ -1,13 +1,32 @@
 import type { BookSection, DocumentNode, DocumentPlacement, DocumentSummary } from '../api/wiki'
 
-export type SectionNode = BookSection & { documents: DocumentNode[] }
-export type OutlineItem = DocumentNode | SectionNode
+// 分享菜单只有标题和层级，手册目录还带编辑所需的完整文档信息。
+export type Chapter<T> = { id: number; title: string; children: T[] }
+export type SectionNode<T = DocumentNode> = BookSection & { documents: T[] }
+export type OutlineItem<T = DocumentNode> = T | SectionNode<T>
 type ItemType = 'section' | 'document'
 type Positioned = Pick<DocumentSummary, 'position' | 'id'>
 export type Move = {
   id: number; sourceType?: ItemType
   targetId: number; targetType?: ItemType
   placement: DocumentPlacement
+}
+
+// 分组和文档可以同号，折叠、React 和拖拽共用同一标识。
+export function itemKey(node: { id: number }) {
+  return 'documents' in node ? `section-${node.id}` : node.id
+}
+export type ItemKey = ReturnType<typeof itemKey>
+
+// 只展开通往所选文档的上级，保留文档自身和其他分支的折叠状态。
+export function ancestorKeys<T extends Chapter<T>>(nodes: OutlineItem<T>[], id?: number): ItemKey[] | undefined {
+  if (id === undefined) return
+  for (const node of nodes) {
+    const section = 'documents' in node
+    if (!section && node.id === id) return []
+    const path = ancestorKeys(section ? node.documents : node.children, id)
+    if (path) return [itemKey(node), ...path]
+  }
 }
 
 export function normalizeSlug(value: string) {

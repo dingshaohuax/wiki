@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect
 import { Link, useBlocker, useLocation, useNavigate, useParams } from 'react-router'
 import Editor, { AssetActionContext, EditorDialog, type EditorTheme } from '@dingshaohuax/md-editor'
 import {
-  LuArrowLeft, LuArrowRight, LuBookOpen, LuEyeOff, LuFilePlus2, LuListPlus, LuMenu, LuPlus,
+  LuArrowLeft, LuArrowRight, LuBookOpen, LuEyeOff, LuFilePlus2, LuListPlus, LuPlus,
 } from 'react-icons/lu'
 import { commentConfig, permissionOf, request, type Access, type Article, type Book, type BookSection, type DocumentNode, type DocumentSummary, type Permission, type Session } from '../api/wiki'
 import { isSvgCover, uploadFile } from '../api/upload'
@@ -16,13 +16,14 @@ import AssetCopyDialog, { type AssetConfirmation } from '../components/AssetCopy
 import { existingRichAssets, resolveAssets, resolvePastedAssets, richAssetPaste, type AssetEdit } from '../components/assetCopy'
 import Comments from '../components/Comments'
 import DocumentSidebar from '../components/DocumentSidebar'
+import SidebarEditor from '../components/DocumentSidebar/Editor'
 import { chapterPath, documentTree, findChapter, flatten, rootDocuments, type Move } from './documentTree'
 import { finishReaderBoot, syncDocumentPage, takeInitialDocument } from './documentPage'
 import ReaderTools, { type Mode } from '../components/ReaderTools'
 import type { SourceEditorHandle } from '../components/source'
 import useDocument, { untitled } from './useDocument'
 import ReaderOutline from '../components/ReaderOutline'
-import { ReaderHeading, MobileOutline, useReaderNavigation, type RichEditor } from './readerNavigation'
+import { ReaderHeading, MobileChapters, MobileOutline, useReaderNavigation, type RichEditor } from './readerNavigation'
 import ReaderSkeleton, { DocumentSkeleton } from '../components/ReaderSkeleton'
 import { useSite } from '../components/Site'
 
@@ -758,10 +759,7 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
       if (file) finishInput(() => void create(parentId, sectionId, file))
     }} />}
     <nav className="reader-mobile" aria-label="移动端导航">
-      <button aria-controls="reader-chapters" aria-expanded={panel === 'chapters'}
-        onClick={() => setPanel(panel === 'chapters' ? '' : 'chapters')}>
-        <LuMenu />菜单
-      </button>
+      <MobileChapters open={panel === 'chapters'} setPanel={setPanel} />
       {article && !source && <MobileOutline open={panel === 'outline'} onToggle={toggleOutline}
         heading={outline?.find(h => h.id === anchor)?.title} />}
     </nav>
@@ -781,18 +779,19 @@ function BookReader({ path, appearance, session }: ReaderProps & { session: Sess
           </div>
         </>}
       </div>
-      <DocumentSidebar nodes={directory} selectedId={loading?.id ?? selected?.id} editable={editing} disabled={locked} moving={moving}
-        chapterLink={chapterLink}
-        onInsertInSection={id => finishInput(() => void create(null, id))} onImportInSection={id => pickFile(null, id)}
-        onRenameSection={section => ask({ type: 'section', action: 'rename', section })}
-        onDissolveSection={section => ask({ type: 'section', action: 'dissolve', section })}
-        onAssignSection={node => ask({ type: 'section', action: 'assign', node })}
-        onInsertChild={id => finishInput(() => void create(id))} onImportChild={pickFile}
-        onDuplicate={node => finishInput(() => void prepareDuplicate(node))}
-        onConvertAssets={() => finishInput(convertAssets)}
-        onRequestDelete={node => ask({ type: 'delete', node })} onRequestSlugChange={node => ask({ type: 'slug', node })}
-        onRequestPermission={node => ask({ type: 'permission', node })}
-        onMove={move} />
+      <DocumentSidebar label="手册目录" nodes={directory} selectedId={loading?.id ?? selected?.id}
+        chapterLink={chapterLink} mobileOpen={panel === 'chapters'}
+        editor={editing ? props => <SidebarEditor {...props} disabled={locked} moving={moving}
+          onInsertInSection={id => finishInput(() => void create(null, id))} onImportInSection={id => pickFile(null, id)}
+          onRenameSection={section => ask({ type: 'section', action: 'rename', section })}
+          onDissolveSection={section => ask({ type: 'section', action: 'dissolve', section })}
+          onAssignSection={node => ask({ type: 'section', action: 'assign', node })}
+          onInsertChild={id => finishInput(() => void create(id))} onImportChild={pickFile}
+          onDuplicate={node => finishInput(() => void prepareDuplicate(node))}
+          onConvertAssets={() => finishInput(convertAssets)}
+          onRequestDelete={node => ask({ type: 'delete', node })} onRequestSlugChange={node => ask({ type: 'slug', node })}
+          onRequestPermission={node => ask({ type: 'permission', node })}
+          onMove={move} /> : undefined} />
     </aside>
 
     <article className="reader-paper" data-md-editor-layout={editing ? 'editable' : 'readonly'} aria-busy={locked || showSkeleton} inert={!!panel}>

@@ -47,22 +47,66 @@ type guardedDocument struct {
 	Parents   map[int64]int64  `gorm:"serializer:json" json:"-"`
 }
 
-// 正文或附件引用与各级密码在同一个数据库快照内核对，防止移动章节时沿用旧权限。
-func loadGuardedDocument(db *gorm.DB, id int64, content bool) (guardedDocument, error) {
-	var doc guardedDocument
-	fields := "id, book_id"
-	if content {
-		fields = summaryFields + ", content, chain.parents"
-	}
-	err := db.Model(&Document{}).Select(fields+", b.book_hash, chain.passwords").
+// 正文、附件引用或分享目录与各级密码在同一个数据库快照内核对，防止移动章节时沿用旧权限。
+func guardedDocumentQuery(db *gorm.DB, id int64, fields string) *gorm.DB {
+	return db.Model(&Document{}).Select(fields+", b.book_hash, chain.passwords").
 		Joins("JOIN (SELECT id AS bid, view_pwd AS book_hash FROM books WHERE "+listed+") b ON b.bid = documents.book_id").
 		Joins(`JOIN LATERAL (`+ancestors+`
 			SELECT json_object_agg(id, view_pwd) FILTER (WHERE view_pwd <> '') AS passwords,
 				json_object_agg(id, parent_id) FILTER (WHERE parent_id IS NOT NULL) AS parents
 			FROM ancestors HAVING bool_or(parent_id IS NULL)
 		) chain ON true`).
-		Where("documents.id = ?", id).Take(&doc).Error
+		Where("documents.id = ?", id)
+}
+
+const guardedContent = summaryFields + ", content, chain.parents"
+
+func loadGuardedDocument(db *gorm.DB, id int64, content bool) (guardedDocument, error) {
+	var doc guardedDocument
+	fields := "id, book_id"
+	if content {
+		fields = guardedContent
+	}
+	err := guardedDocumentQuery(db, id, fields).Take(&doc).Error
 	return doc, err
+}
+
+func loadArticle(db *gorm.DB, id, root int64) (ArticleView, error) {
+	if root == 0 {
+		root = id
+	}
+	var row struct {
+		Doc  guardedDocument   `gorm:"embedded"`
+		Menu []ArticleMenuItem `gorm:"serializer:json"`
+	}
+	// 分享根沿用正文的逐级解锁规则，向下遇到隐藏或独立密码即停止。
+	// 当前文档必须在这棵子树内，否则连解锁提示也不返回。
+	err := guardedDocumentQuery(db, id, guardedContent+", nav.menu").
+		Joins(`JOIN LATERAL (
+			WITH RECURSIVE tree(id, parent_id, title, position) AS (
+				SELECT r.id, NULL::bigint, r.title, r.position FROM documents r
+				WHERE r.id = ? AND r.book_id = documents.book_id
+				UNION
+				SELECT d.id, d.parent_id, d.title, d.position FROM documents d
+				JOIN tree t ON d.parent_id = t.id
+				WHERE d.book_id = documents.book_id AND d.visible AND d.view_pwd = ''
+			)
+			SELECT json_agg(json_build_object('id', id, 'title', title, 'parentId', parent_id)
+				ORDER BY parent_id NULLS FIRST, position, id) AS menu
+			FROM tree HAVING bool_or(id = documents.id)
+		) nav ON true`, root).Take(&row).Error
+	if err != nil {
+		return ArticleView{}, err
+	}
+	doc := &row.Doc
+	if lock := doc.readLock(db.Statement.Context, false); lock != nil {
+		return ArticleView{Locked: lock}, nil
+	}
+	view := ArticleView{Article: &doc.Document, Public: doc.BookHash == "" && len(doc.Passwords) == 0}
+	if len(row.Menu) > 1 {
+		view.Menu = row.Menu
+	}
+	return view, nil
 }
 
 func (d guardedDocument) canRead(ctx context.Context, unlocking bool) bool {

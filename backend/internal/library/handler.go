@@ -55,9 +55,16 @@ type Handbook struct {
 }
 
 type ArticleView struct {
-	Article *Document `json:"article,omitempty"`
-	Public  bool      `json:"public"`
-	Locked  *ReadLock `json:"locked,omitempty"`
+	Article *Document         `json:"article,omitempty"`
+	Public  bool              `json:"public"`
+	Locked  *ReadLock         `json:"locked,omitempty"`
+	Menu    []ArticleMenuItem `json:"menu,omitempty"`
+}
+
+type ArticleMenuItem struct {
+	ID       int64  `json:"id"`
+	Title    string `json:"title"`
+	ParentID *int64 `json:"parentId"`
 }
 
 type RecentDocument struct {
@@ -226,20 +233,16 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 	})
 
 	// 独立阅读始终排除隐藏内容，解锁前只返回下一步所需的目标。
-	huma.Get(api, "/api/articles/{id}", func(ctx context.Context, in *itemID) (*body[ArticleView], error) {
-		doc, err := loadGuardedDocument(db.WithContext(ctx), in.ID, true)
+	type articleInput struct {
+		ID   int64 `path:"id" minimum:"1"`
+		Root int64 `query:"root" minimum:"1"`
+	}
+	huma.Get(api, "/api/articles/{id}", func(ctx context.Context, in *articleInput) (*body[ArticleView], error) {
+		view, err := loadArticle(db.WithContext(ctx), in.ID, in.Root)
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, huma.Error404NotFound("这篇文档暂不可见")
 		}
-		if err != nil {
-			return nil, httpError(err)
-		}
-		if lock := doc.readLock(ctx, false); lock != nil {
-			return &body[ArticleView]{ArticleView{Locked: lock}}, nil
-		}
-		return &body[ArticleView]{ArticleView{
-			Article: &doc.Document, Public: doc.BookHash == "" && len(doc.Passwords) == 0,
-		}}, nil
+		return &body[ArticleView]{view}, httpError(err)
 	})
 
 	huma.Get(api, "/api/documents/{id}", func(ctx context.Context, in *readDocument) (*body[Document], error) {

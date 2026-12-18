@@ -39,7 +39,7 @@ function Home() {
 }
 
 function App({ page }: { page: 'recent' | 'books' | 'book' | 'article' | 'guestbook' | 'cleanup' | 'settings' }) {
-  const { path, id } = useParams()
+  const { path, id = '' } = useParams()
   const { state } = useLocation()
   const { site, titleSuffix } = useSite()
   const standalone = page === 'article'
@@ -50,6 +50,7 @@ function App({ page }: { page: 'recent' | 'books' | 'book' | 'article' | 'guestb
   const [account, setAccount] = useState<'auth' | 'security' | 'documents' | { saved: string }>()
   const brandClicks = useRef({ count: 0, last: 0 })
   const [params, setParams] = useSearchParams()
+  const articleRoot = params.get('root') || id
   const search = params.get('q') ?? ''
   const searchLabel = page === 'recent' ? '搜索文档' : '搜索手册'
   const input = useRef<HTMLInputElement>(null)
@@ -126,7 +127,7 @@ function App({ page }: { page: 'recent' | 'books' | 'book' | 'article' | 'guestb
     {/* 单篇接口自行校验访问权限。会话配置不可用时仍能阅读，只略过评论。 */}
     {error && !standalone && <LoadError message={error} />}
     {reading && (standalone || !error) && <Suspense fallback={<ReaderSkeleton standalone={standalone} />}>
-      {standalone && id && <ArticleReader key={id} id={id} appearance={theme.appearance} session={session} />}
+      {standalone && id && <ArticleReader key={articleRoot} id={id} root={articleRoot} appearance={theme.appearance} session={session} />}
       {page === 'book' && path && <Reader key={path} appearance={theme.appearance} path={path} session={session} />}
     </Suspense>}
     {!reading && page !== 'cleanup' && page !== 'settings' && session && <Suspense fallback={<progress className="library-progress" aria-label="正在加载知识库" />}>

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { chapterPath, documentTree, findChapter, flatten, rootDocuments } from '../src/pages/documentTree.ts'
+import { ancestorKeys, chapterPath, documentTree, findChapter, flatten, itemKey, rootDocuments } from '../src/pages/documentTree.ts'
 
 const sections = [
   { id: 1, title: '基础', position: 2 },
@@ -16,6 +16,17 @@ const docs = [
 ]
 const read = outline => flatten(rootDocuments(outline))
 const titles = list => list.map(item => item.title)
+
+test('展开当前文档的祖先时区分同号分组和文档，保留当前节点自身的折叠状态', () => {
+  const outline = documentTree(docs, sections)
+  assert.notEqual(itemKey(outline[0]), itemKey(outline[1]))
+  assert.deepEqual(ancestorKeys(outline, 1), [])
+  assert.deepEqual(ancestorKeys(outline, 2), ['section-1'])
+  assert.deepEqual(ancestorKeys(outline, 5), ['section-1', 2])
+  assert.equal(ancestorKeys(outline, 99), undefined)
+  const moved = documentTree(docs, sections, [{ id: 2, targetId: 4, placement: 'inside' }])
+  assert.deepEqual(ancestorKeys(moved, 5), ['section-2', 4, 2])
+})
 
 test('分组与文档同号时，目录、阅读顺序和权限路径互不干扰', () => {
   const outline = documentTree(docs.toReversed(), sections.toReversed())

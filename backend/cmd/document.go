@@ -45,7 +45,7 @@ func (p pageTemplate) documentHandler(db *gorm.DB) http.HandlerFunc {
 		if standalone {
 			data.Title = "独立阅读"
 			w.Header().Set("X-Robots-Tag", "noindex")
-			page, err = library.PublicArticlePage(q, r.PathValue("id"))
+			page, err = library.PublicArticlePage(q, r.PathValue("id"), r.URL.Query().Get("root"))
 		} else {
 			page, err = library.PublicDocumentPage(q, path, r.PathValue("id"))
 		}

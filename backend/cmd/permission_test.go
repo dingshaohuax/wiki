@@ -41,7 +41,8 @@ func checkPermissions(t *testing.T, tx *gorm.DB, handler http.Handler, admin *ht
 			t.Fatalf("独立阅读权限有误：%d %s", res.Code, res.Body)
 		}
 		body := res.Body.String()
-		if strings.Contains(body, `"documents"`) || strings.Contains(body, "父文档") || strings.Contains(body, "子文档") ||
+		if strings.Contains(body, `"documents"`) || strings.Contains(body, `"menu"`) ||
+			strings.Contains(body, "父文档") || strings.Contains(body, "子文档") ||
 			strings.Contains(body, "chapter-secret") || strings.Contains(body, "$2") {
 			t.Fatalf("独立阅读不应泄露目录或密码：%s", body)
 		}
@@ -191,7 +192,71 @@ func checkPermissions(t *testing.T, tx *gorm.DB, handler http.Handler, admin *ht
 		request("GET", "articles/4", "", nil, 404)
 		request("PUT", target, public, admin, 200)
 	}
+	checkArticleMenu(t, tx, admin, request)
 	if err := tx.RollbackTo("permissions").Error; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func checkArticleMenu(t *testing.T, tx *gorm.DB, admin *http.Cookie, request wikiRequest) {
+	t.Helper()
+	// 从非顶层的 3 分享。同级按位置排序，隐藏和另设密码的分支下各有公开文档。
+	if err := tx.Exec(`INSERT INTO documents(id, book_id, parent_id, position, title, content, visible) VALUES
+		(5, 1, 4, 1, '加密分支下级', '', true),
+		(6, 1, 3, 3, '修改方案', '其他正文', true),
+		(7, 1, 3, 2, '问题确定', '', true),
+		(8, 1, 6, 1, '方案详情', '详情正文', true),
+		(9, 1, 3, 4, '隐藏分支', '', false),
+		(10, 1, 9, 1, '隐藏分支下级', '', true)`).Error; err != nil {
+		t.Fatal(err)
+	}
+	const protect = `{"permission":"password","password":"secret"}`
+	request("PUT", "documents/4/permission", protect, admin, 200)
+	unlocked := sessionCookie(t, request("POST", "documents/4/unlock", `{"password":"secret"}`, nil, 204))
+	want := []map[string]any{
+		{"id": 3.0, "parentId": nil, "title": "子文档"},
+		{"id": 7.0, "parentId": 3.0, "title": "问题确定"},
+		{"id": 6.0, "parentId": 3.0, "title": "修改方案"},
+		{"id": 8.0, "parentId": 6.0, "title": "方案详情"},
+	}
+	check := func(path string, cookie *http.Cookie, id int64, content string, public bool) {
+		t.Helper()
+		res := request("GET", path, "", cookie, 200)
+		var view struct {
+			Article library.Document
+			Public  bool
+			Menu    []map[string]any
+		}
+		if json.Unmarshal(res.Body.Bytes(), &view) != nil || view.Article.ID != id || view.Article.Content != content ||
+			view.Public != public || !reflect.DeepEqual(view.Menu, want) {
+			t.Fatalf("%s 分享菜单或正文错误：%s", path, res.Body)
+		}
+		for _, hidden := range []string{"手册", "父文档", "私密正文", "其他正文", "隐藏分支", "加密分支", "$2"} {
+			if strings.Contains(res.Body.String(), hidden) {
+				t.Fatalf("%s 返回分享范围外的信息：%s", path, res.Body)
+			}
+		}
+	}
+	for _, cookie := range []*http.Cookie{nil, unlocked, admin} {
+		check("articles/3", cookie, 3, "", true)
+		check("articles/8?root=3", cookie, 8, "详情正文", true)
+		for _, path := range []string{"articles/1?root=3", "articles/4?root=3", "articles/5?root=3", "articles/10?root=3"} {
+			request("GET", path, "", cookie, 404)
+		}
+	}
+	// 分享根本身可解锁。切换到下级仍要先通过根的权限检查。
+	request("PUT", "documents/3/permission", protect, admin, 200)
+	locked := request("GET", "articles/8?root=3", "", nil, 200).Body.String()
+	if !strings.Contains(locked, `"locked"`) || strings.Contains(locked, `"menu"`) || strings.Contains(locked, `"article"`) {
+		t.Fatalf("分享根解锁前不应返回菜单或正文：%s", locked)
+	}
+	root := sessionCookie(t, request("POST", "documents/3/unlock", `{"password":"secret"}`, nil, 204))
+	check("articles/8?root=3", root, 8, "详情正文", false)
+	for _, path := range []string{"documents/6/permission", "documents/7/permission"} {
+		request("PUT", path, `{"permission":"hidden"}`, admin, 200)
+	}
+	request("GET", "articles/8?root=3", "", root, 404)
+	if body := request("GET", "articles/3", "", root, 200).Body.String(); strings.Contains(body, `"menu"`) {
+		t.Fatalf("无可读下级时不应返回菜单：%s", body)
 	}
 }

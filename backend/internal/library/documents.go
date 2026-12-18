@@ -129,13 +129,18 @@ func PublicDocumentPage(db *gorm.DB, path, key string) (DocumentPage, error) {
 }
 
 // 独立阅读只接受稳定的文档 ID，不返回手册标题或路径。
-func PublicArticlePage(db *gorm.DB, key string) (DocumentPage, error) {
+func PublicArticlePage(db *gorm.DB, key, root string) (DocumentPage, error) {
 	var page DocumentPage
 	id, err := strconv.ParseInt(key, 10, 64)
 	if err != nil || id < 1 || strconv.FormatInt(id, 10) != key {
 		return page, gorm.ErrRecordNotFound
 	}
-	err = PublicDocuments(db).Select("documents.*").Where("documents.id = ?", id).Take(&page).Error
+	q := PublicDocuments(db).Select("documents.*").Where("documents.id = ?", id)
+	// 公开正文已要求整条路径无密码。带分享范围时还需确认文档未被移出该分支。
+	if root != "" && root != key {
+		q = q.Where("EXISTS ("+ancestors+"SELECT 1 FROM ancestors WHERE id::text = ?)", root)
+	}
+	err = q.Take(&page).Error
 	return page, err
 }
 

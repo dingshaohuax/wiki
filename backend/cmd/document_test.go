@@ -119,6 +119,18 @@ func TestDocumentSEO(t *testing.T) {
 	if !strings.Contains(numbered, "<pre>![](/logo.svg)\n\n图片后的第一段</pre>") {
 		t.Errorf("旧文档缺少 HTML 时应输出原始 Markdown：%s", numbered)
 	}
+	if err := tx.Exec("UPDATE documents SET parent_id = 1 WHERE id = 5").Error; err != nil {
+		t.Fatal(err)
+	}
+	if child := get("/article/5?root=1"); child.Code != 200 || !strings.Contains(child.Body.String(), "图片后的第一段") {
+		t.Errorf("分享范围内的公开子文档应保留静态正文：%d %s", child.Code, child.Body)
+	}
+	if err := tx.Exec("UPDATE documents SET parent_id = NULL WHERE id = 5").Error; err != nil {
+		t.Fatal(err)
+	}
+	if moved := get("/article/5?root=1"); moved.Code != 404 || strings.Contains(moved.Body.String(), "图片后的第一段") {
+		t.Errorf("移出分享范围后，原链接不应返回静态正文：%d %s", moved.Code, moved.Body)
+	}
 	// 确认修改配置无需重启。标题、链接及脚本数据各自按所在的 HTML 上下文转义。
 	site := library.SiteSettings{
 		Name: "丁 & 丙", Brand: "Wiki", Title: "编程", Subtitle: "</script><script>alert(1)</script>",

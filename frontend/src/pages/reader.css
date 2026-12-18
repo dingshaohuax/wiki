@@ -23,7 +23,7 @@
 .reader-tools svg, .reader-menu svg { font-size: 16px; flex: none; }
 .reader-tools > button:hover:enabled, .reader-tools > button[aria-pressed=true],
 .reader-tools > button:has(+ :popover-open), .reader-menu :is(button:enabled, a):hover,
-.reader-menu :is(button[aria-pressed=true], a[aria-current=page]), .reader-chapter:has(:popover-open) > button { color: var(--accent); background: var(--playground-hover, #edf4ff); }
+.reader-menu :is(button[aria-pressed=true], a[aria-current=page]), .reader-chapter:has(:popover-open) > button[popovertarget] { color: var(--accent); background: var(--playground-hover, #edf4ff); }
 .reader-menu {
   padding: 4px;
   border: 1px solid var(--playground-border, #dfe7f1);
@@ -166,12 +166,7 @@
   white-space: nowrap;
 }
 
-.reader-chapter { position: relative; }
-.reader-chapter > button { position: absolute; inset: 0 4px 0 auto; margin-block: auto; }
 .reader-chapters:has(:popover-open) { overscroll-behavior: contain; }
-@media (hover: hover) and (pointer: fine) {
-  .reader-chapter:not(:hover, :focus-within, :has(:popover-open)) > button { opacity: 0; pointer-events: none; }
-}
 .reader-error button { margin-left: 12px; text-decoration: underline; }
 .reader-backdrop { display: none; }
 .reader-shell {
@@ -252,9 +247,6 @@ html:not([data-reader-booting]) #root:has(~ #initial-article) .reader-shell {
 .reader-book > img { flex: none; width: 42px; height: 50px; border-radius: 5px; object-fit: cover; }
 .reader-book .icon-btn { margin-inline-start: auto; }
 .reader-book .reader-menu button { padding-inline: .75rem; white-space: nowrap; }
-.reader-chapter > a { display: block; border-radius: 8px; color: var(--playground-nav-text); text-decoration: none; }
-.reader-chapter > a:hover { background: var(--playground-hover, #f1f1f1); color: var(--ink); }
-.reader-chapter > a[aria-current] { background: var(--playground-hover, rgb(127 163 255 / 16%)); color: var(--playground-accent, #07f); }
 .reader-chapter .reader-menu button:not(.danger) { color: inherit; }
 .reader-chapter .reader-menu button { min-height: 0; padding: .375rem .75rem; gap: 8px; border-radius: 4px; white-space: nowrap; }
 .reader-chapter .reader-menu svg { font-size: 15px; }
@@ -419,7 +411,6 @@ html:not([data-reader-booting]) #root:has(~ #initial-article) .reader-shell {
 .reader-tools > .reader-outline-toggle { display: none; }
 @media (width >= 60rem) {
   .reader-book { margin-inline: 0; gap: 10px; }
-  .reader-chapters .reader-chapter > a:only-child { padding-inline-end: 12px; }
   .reader-shell[data-source] .reader-paper { grid-column: 2 / -1; }
 }
 @media (width > 72rem) {
@@ -670,7 +661,7 @@ textarea.reader-title:focus { box-shadow: 0 1px var(--accent); }
 }
 
 /* 单篇正文居中。首屏的静态正文和预加载骨架也使用同一位置。 */
-body:has(.reader-standalone) .reader-shell {
+.reader-standalone, body:has(.reader-standalone) #initial-reader .reader-shell {
   grid-template-columns: minmax(0, 56rem);
   justify-content: center;
 }
@@ -678,7 +669,7 @@ body:has(.reader-standalone) #initial-reader :is(.reader-chapters, .reader-mobil
   display: none;
 }
 @media (width > 72rem) {
-  body:has(.reader-standalone) .reader-shell { grid-template-columns: 12rem minmax(0, 1fr) 12rem; }
+  .reader-standalone, body:has(.reader-standalone) #initial-reader .reader-shell { grid-template-columns: 12rem minmax(0, 1fr) 12rem; }
   .reader-standalone .reader-paper, body:has(.reader-standalone) #initial-reader .reader-paper { grid-column: 2; }
 }
 @media (60rem <= width <= 72rem) {
