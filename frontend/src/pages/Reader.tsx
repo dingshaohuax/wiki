@@ -5,7 +5,7 @@ import {
   LuArrowLeft, LuArrowRight, LuBookOpen, LuEyeOff, LuFilePlus2, LuFolder, LuListPlus, LuPlus,
 } from 'react-icons/lu'
 import { commentConfig, permissionOf, profileBooksURL, request, type Access, type Article, type Book, type BookSection, type DocumentNode, type DocumentSummary, type Permission, type Session } from '../api/wiki'
-import { bookURL } from '../api/paths'
+import { bookURL, guestbookURL } from '../api/paths'
 import { isSvgCover, uploadFile } from '../api/upload'
 import useAssetAction from '../components/useAssetAction'
 import { replaceAssetLink } from '../components/documentLinks'
@@ -72,6 +72,7 @@ function BookReader({ username, path, appearance, session }: ReaderProps & { ses
   const [page, setPage] = useState<Manual>()
   const [error, setError] = useState('')
   const [preferredMode, setMode] = useState<Mode>(() => {
+    if (location.state?.edit && session.username === username) return 'write'
     if (comments && new URLSearchParams(location.search).has('atk_comment')) return 'read'
     try { if (session.userId && localStorage.getItem(preference) === 'true') return 'write' } catch { /* 可禁用本地存储 */ }
     return 'read'
@@ -259,6 +260,11 @@ function BookReader({ username, path, appearance, session }: ReaderProps & { ses
       setError(error)
     }).catch(e => {
       if (!active) return
+      // /用户名/guestbook 优先保留同名手册，找不到手册时才打开个人留言板。
+      if (path === 'guestbook' && !docKey && e.status === 404) {
+        void navigate(guestbookURL(username) + location.search + location.hash, { replace: true })
+        return
+      }
       // 网络故障时仍可阅读已返回的公开正文。权限或可见性变化时不能保留旧快照。
       if ((!e.status || e.status >= 500) && document.getElementById('initial-article')) finishReaderBoot()
       else syncDocumentPage()
@@ -281,7 +287,8 @@ function BookReader({ username, path, appearance, session }: ReaderProps & { ses
 
   function replaceChapter(node?: DocumentSummary) {
     const target = node ? href(node) : base
-    if (location.pathname === target && location.state?.chapterId === node?.id) return
+    // 「最近编辑」的写作意图只在首次打开时生效。
+    if (location.pathname === target && location.state?.chapterId === node?.id && !location.state?.edit) return
     void navigate(target + location.search + location.hash, {
       replace: true, preventScrollReset: true, state: { from, chapterId: node?.id },
     })

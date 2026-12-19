@@ -82,7 +82,12 @@ func TestWiki(t *testing.T) {
 	t.Setenv("USER_USERNAME", "owner")
 	t.Setenv("WIKI_PUBLIC_URL", "")
 	t.Setenv("DOGECLOUD_ACCESS_KEY", "")
-	t.Setenv("ARTALK_SERVER", "https://comments.example.com/")
+	comments := rankingServer(t)
+	t.Setenv("ARTALK_SERVER", comments.URL+"/")
+	t.Setenv("ARTALK_SITE", "Team Notes")
+	for _, key := range []string{"ARTALK_ADMIN_NAME", "ARTALK_ADMIN_EMAIL", "ARTALK_ADMIN_PASSWORD"} {
+		t.Setenv(key, "")
+	}
 	t.Setenv("AUTH_LOG_CODE", "true")
 	t.Setenv("EMAIL_SMTP_HOST", "")
 	for _, key := range []string{"REDIS_ADDR", "REDIS_PASSWORD", "REDIS_DB"} {
@@ -119,7 +124,7 @@ func TestWiki(t *testing.T) {
 		return list.NextCursor
 	}
 	config := request("GET", "session", "", nil, 200)
-	if !strings.Contains(config.Body.String(), `"artalkServer":"https://comments.example.com"`) {
+	if !strings.Contains(config.Body.String(), `"artalkServer":"`+comments.URL+`"`) {
 		t.Fatalf("缺少公开评论地址: %s", config.Body)
 	}
 	const category = `{"name":"知识库","description":"","cover":""}`
@@ -139,6 +144,9 @@ func TestWiki(t *testing.T) {
 		request("POST", route+"?filename=image.png", "x", nil, 401)
 	}
 	cookie := loginWithCode(t, request)
+	if strings.Contains(request("GET", "session", "", cookie, 200).Body.String(), `"commentAdmin":true`) {
+		t.Fatal("只配置公开统计时不应开放评论管理")
+	}
 
 	if os.Getenv("REDIS_ADDR") != "" {
 		handler, _ = newHandler(tx, newAdmin())
@@ -184,6 +192,10 @@ func TestWiki(t *testing.T) {
 	request("GET", "/doc/1", "", cookie, 404)
 	checkChapters("documents/recent", nil)
 	checkChapters("documents/recent", cookie)
+	const edited = "documents/recent?username=owner&edited=true"
+	request("GET", edited, "", nil, 403)
+	request("GET", "documents/recent?edited=true", "", cookie, 403)
+	checkChapters(edited, cookie, 1)
 	edit := `{"title":"文档","content":"**修订**\n\n` + strings.Repeat("文", 600) + `\n![](https://example.org/first.png)","position":0,"version":1}`
 	request("PUT", "documents/1", edit, cookie, 200)
 	request("PUT", "documents/1", edit, cookie, 409)
@@ -229,6 +241,9 @@ func TestWiki(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkChapters("documents/recent", nil, 1, 4, 3, 2)
+	checkChapters("documents/recent?q=@owner", nil, 1, 4, 3, 2)
+	checkChapters("documents/recent?q="+url.QueryEscape("手册"), nil, 1, 4, 3, 2)
+	checkRankings(t, tx, cookie, request)
 	checkPermissions(t, tx, handler, cookie, request, checkChapters)
 	const hide, show = `{"visible":false}`, `{"visible":true}`
 	checkChapters("books/public?username=owner", nil, 1, 2, 3, 4)
@@ -306,6 +321,8 @@ func TestWiki(t *testing.T) {
 	checkChapters("documents/recent?q="+url.QueryEscape("go%_"), nil, 5)
 	cursor = checkChapters("documents/recent?q=go", nil, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13)
 	checkChapters("documents/recent?q=go&cursor="+url.QueryEscape(cursor), nil, 12, 11, 10, 9, 8, 7, 6, 5)
+	cursor = checkChapters(edited+"&q=go", cookie, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13)
+	checkChapters(edited+"&q=go&cursor="+url.QueryEscape(cursor), cookie, 12, 11, 10, 9, 8, 7, 6, 5)
 	request("GET", "documents/recent?cursor=invalid", "", nil, 422)
 
 	func() {

@@ -34,7 +34,7 @@ func registerWeb(mux *http.ServeMux, db *gorm.DB) {
 
 func (p pageTemplate) registerIndex(mux *http.ServeMux, load func(*http.Request) *library.SiteSettings) {
 	for path, title := range map[string]string{
-		"/{$}": "最近发布", "/recent": "最近发布", "/books": "全部手册", "/category/{id}": "全部手册",
+		"/{$}": "首页", "/recent": "最近发布", "/books": "全部手册", "/category/{id}": "全部手册",
 		"/review": "注册审核", "/admin/users": "用户管理",
 		"/account/profile": "个人资料", "/guestbook": "留言板", "/admin/cleanup": "资源清理", "/admin/settings": "站点设置",
 	} {

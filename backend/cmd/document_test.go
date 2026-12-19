@@ -72,6 +72,14 @@ func TestDocumentSEO(t *testing.T) {
 	if res := get("/owner"); res.Code != http.StatusOK || !strings.Contains(res.Body.String(), "<title>owner · 丁的知识库</title>") {
 		t.Fatal("没有设置昵称时个人主页应显示用户名")
 	}
+	res := get("/guestbook/owner?atk_comment=3")
+	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), "<title>owner的留言板 · 丁的知识库</title>") ||
+		!strings.Contains(res.Body.String(), `rel="canonical" href="https://wiki.example.com/guestbook/owner"`) {
+		t.Errorf("个人留言板应使用作者的标题和独立地址：%d %s", res.Code, res.Body)
+	}
+	if get("/guestbook/missing").Code != http.StatusNotFound {
+		t.Error("不存在的用户不能开设留言板")
+	}
 	for _, path := range []string{"/owner/vue/1?atk_comment=3", "/owner/vue/" + slug} {
 		res := get(path)
 		body := res.Body.String()

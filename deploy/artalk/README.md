@@ -120,6 +120,8 @@ docker compose exec wiki-artalk artalk admin
 
 ### 4. 设置评论权限
 
+**旧站升级个人留言板**时，若已启用 PostgreSQL 行级安全策略，请按下方步骤用实际站点名重新执行最新版脚本。它将每位作者的 `/guestbook/用户名` 加入 `wiki.comment_pages` 视图，保留全站 `/guestbook` 和原有留言，无需新增表或字段。
+
 首次建表完成后、切换站点时或重建过评论表后执行。将最新版 [visibility.sql](visibility.sql) 放在 `/opt/artalk` 下。旧文件若缺少 `\getenv artalk_site ARTALK_SITE`，请先更新它。下方命令使用 PostgreSQL 管理账号，需把 `Wiki` 换成实际站点名，`psql` 不会读取 Wiki 的 `.env`。
 
 ```bash

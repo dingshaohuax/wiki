@@ -103,7 +103,7 @@ export default function Settings() {
   }
 
   return <main className="wrap settings">
-    <Link className="back-link" to={state?.from ?? '/recent'} state={state?.returnState}><LuArrowLeft />返回知识库</Link>
+    <Link className="back-link" to={state?.from ?? '/'} state={state?.returnState}><LuArrowLeft />返回知识库</Link>
     <form onSubmit={e => { e.preventDefault(); void submit() }}>
       <header>
         <h1>站点设置</h1>
@@ -163,7 +163,7 @@ export default function Settings() {
           <h2><LuEye />实时预览</h2>
           {/* 预览中的链接只展示样式，避免跳转丢失未保存的设置。 */}
           <div className="settings-preview" inert>
-            <div className="preview-tabs"><i /><div><SiteBrand icon={icon} name={'最近发布 · ' + form.name} /></div></div>
+            <div className="preview-tabs"><i /><div><SiteBrand icon={icon} name={'首页 · ' + form.name} /></div></div>
             <div className="preview-header"><div className="brand"><SiteBrand icon={icon} name={form.brand} /></div></div>
             <SiteBanner title={form.title} subtitle={form.subtitle} image={preview(form.banner)} />
           </div>

@@ -32,6 +32,7 @@ type articleData struct {
 
 func registerReaderRoutes(mux *http.ServeMux, page http.HandlerFunc, fallback http.Handler) {
 	mux.HandleFunc("GET /article/{id}", page)
+	mux.HandleFunc("GET /guestbook/{username}", page)
 	for _, route := range []string{"GET /{username}", "GET /{username}/{path}", "GET /{username}/{path}/{id}"} {
 		mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
 			if !auth.ValidUsername(r.PathValue("username")) {
@@ -71,6 +72,10 @@ func (p pageTemplate) documentHandler(db *gorm.DB) http.HandlerFunc {
 				data.Title = profile.Nickname
 				data.Description = profile.Bio
 				data.Canonical = canonicalURL(r, "/"+username)
+				if strings.HasPrefix(r.URL.Path, "/guestbook/") {
+					data.Title += "的留言板"
+					data.Canonical = canonicalURL(r, "/guestbook/"+username)
+				}
 			}
 		case id == "":
 			// 隐藏和加密手册仍返回前端入口，由 API 校验会话及访问密码。

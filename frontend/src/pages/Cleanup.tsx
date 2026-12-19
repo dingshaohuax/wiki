@@ -87,7 +87,7 @@ export default function Cleanup() {
   }
 
   return <main className="wrap cleanup">
-    <Link className="back-link" to={state?.from ?? '/recent'} state={state?.returnState}><LuArrowLeft />返回知识库</Link>
+    <Link className="back-link" to={state?.from ?? '/'} state={state?.returnState}><LuArrowLeft />返回知识库</Link>
     <h1>资源清理</h1>
     <p>按用户核对文档、封面和站点图片。成员文件名已隐藏，上传未满 24 小时的文件会保留。请确保多吉云的 <code>wiki/assets/</code> 和 <code>wiki/users/</code> 目录仅供本站使用。</p>
     {error && <p role="alert">{error} <button className="btn" onClick={() => location.reload()}>重新加载</button></p>}

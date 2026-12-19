@@ -35,13 +35,14 @@ function Home() {
   const params = new URLSearchParams(search)
   const category = Number(params.get('category'))
   const books = params.has('category') || params.get('view') === 'books'
+  if (!books && !params.has('view')) return <App page="home" />
   const pathname = category > 0 && Number.isSafeInteger(category) ? `/category/${category}` : books ? '/books' : '/recent'
   params.delete('category')
   params.delete('view')
   return <Navigate replace to={{ pathname, search: params.toString(), hash }} />
 }
 
-function App({ page: route }: { page: 'recent' | 'books' | 'book' | 'article' | 'guestbook' | 'cleanup' | 'settings' | 'users' | 'profile' }) {
+function App({ page: route }: { page: 'home' | 'recent' | 'books' | 'book' | 'article' | 'guestbook' | 'cleanup' | 'settings' | 'users' | 'profile' }) {
   const { username = '', path, id = '' } = useParams()
   const [params, setParams] = useSearchParams()
   const page = username && route === 'recent' && (params.has('category') || params.get('view') === 'books') ? 'books' : route
@@ -57,7 +58,7 @@ function App({ page: route }: { page: 'recent' | 'books' | 'book' | 'article' | 
   const brandClicks = useRef({ count: 0, last: 0 })
   const articleRoot = params.get('root') || id
   const search = params.get('q') ?? ''
-  const searchLabel = page === 'recent' ? '搜索文档' : '搜索手册'
+  const searchLabel = page === 'books' ? '搜索手册' : username ? '搜索文档' : '搜索文档、手册、作者'
   const input = useRef<HTMLInputElement>(null)
 
   function handleBrandClick(e: MouseEvent<HTMLAnchorElement>) {
@@ -85,7 +86,7 @@ function App({ page: route }: { page: 'recent' | 'books' | 'book' | 'article' | 
       syncDocumentPage()
     }
     if (username && !reading) return
-    const title = { recent: '最近发布', books: '全部手册', book: '手册', article: '独立阅读',
+    const title = { home: '首页', recent: '最近发布', books: '全部手册', book: '手册', article: '独立阅读',
       guestbook: '留言板', cleanup: '资源清理', settings: '站点设置', users: '用户管理', profile: '个人资料' }
     document.title = title[page] + titleSuffix
   }, [page, username, titleSuffix])
@@ -114,9 +115,9 @@ function App({ page: route }: { page: 'recent' | 'books' | 'book' | 'article' | 
     <header className={reading ? 'site-header reader-header' : 'site-header'}>
       <div className={reading ? 'reader-wrap topbar' : 'wrap topbar'}>
         {standalone ? <div className="brand">{brand}</div>
-          : <Link to="/recent" className="brand" onClick={handleBrandClick} onBlur={() => { brandClicks.current.count = 0 }}>{brand}</Link>}
+          : <Link to="/" className="brand" onClick={handleBrandClick} onBlur={() => { brandClicks.current.count = 0 }}>{brand}</Link>}
         {page === 'book' && <Link to={state?.from ?? '/' + encodeURIComponent(username)} className="back-link" aria-label="返回知识库"><LuArrowLeft /><span>知识库</span></Link>}
-        {(page === 'recent' || page === 'books') && <label className="search">
+        {(page === 'home' || page === 'recent' || page === 'books') && <label className="search">
           <LuSearch />
           <input ref={input} placeholder={searchLabel + '…'} aria-label={searchLabel} value={search}
             onChange={e => setSearch(e.target.value)}
@@ -149,8 +150,8 @@ function App({ page: route }: { page: 'recent' | 'books' | 'book' | 'article' | 
           setAccount({ saved: '个人资料已保存' })
         }} /> : page === 'users' ? <Users /> : page === 'cleanup' ? <Cleanup /> : <Settings />}
       </Suspense>
-      : <Navigate replace to="/recent" />)}
-    {account === 'auth' && session && <AuthDialog session={session} close={() => setAccount(undefined)} />}
+      : <Navigate replace to="/" />)}
+    {account === 'auth' && session && <AuthDialog session={session} reading={reading} close={() => setAccount(undefined)} />}
     {account === 'documents' && session?.admin && <DocumentSettingsDialog close={() => setAccount(undefined)}
       onSaved={() => setAccount({ saved: '文档设置已保存' })} />}
     {account === 'security' && session && !!session.userId && <PasswordDialog session={session} close={() => setAccount(undefined)}
@@ -169,6 +170,7 @@ const router = createBrowserRouter([
   { path: '/category/:categoryId', element: <App page="books" /> },
   { path: '/article/:id', element: <App page="article" />, errorElement: <LoadError /> },
   { path: '/guestbook', element: <App page="guestbook" /> },
+  { path: '/guestbook/:username', element: <App page="guestbook" /> },
   { path: '/admin/cleanup', element: <App page="cleanup" /> },
   { path: '/admin/settings', element: <App page="settings" /> },
   { path: '/admin/users', element: <App page="users" /> },

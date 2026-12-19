@@ -97,8 +97,8 @@ func New(db *gorm.DB) (*Auth, error) {
 			if host := u.Hostname(); u.Scheme != "https" && host != "localhost" && host != "127.0.0.1" && host != "::1" {
 				return nil, errors.New("远程评论管理需要 HTTPS")
 			}
-			a.Comments = artalk.New(a.artalkServer, a.artalkSite, name, email, password)
 		}
+		a.Comments = artalk.New(a.artalkServer, a.artalkSite, name, email, password)
 	}
 	if raw := strings.TrimSpace(os.Getenv("WIKI_PUBLIC_URL")); raw != "" {
 		u := siteOrigin(raw)
@@ -306,7 +306,7 @@ func (a *Auth) Register(api huma.API) {
 		}
 		out.Body.ArtalkServer = a.artalkServer
 		out.Body.ArtalkSite = a.artalkSite
-		out.Body.CommentAdmin = out.Body.Admin && a.Comments != nil
+		out.Body.CommentAdmin = out.Body.Admin && a.Comments.CanManage()
 		return out, nil
 	})
 	huma.Post(api, "/api/auth/code", a.requestCode)

@@ -37,6 +37,7 @@ func checkMemberIsolation(t *testing.T, db *gorm.DB, request wikiRequest, admin,
 	const publish = `{"permission":"public"}`
 	for i, visitor := range []*http.Cookie{admin, member} {
 		id := []string{"2", "1"}[i]
+		request("GET", "documents/recent?username="+authors[id]+"&edited=true", "", visitor, 403)
 		for _, path := range []string{"library", "library?username=" + authors[id], "documents/recent"} {
 			body := request("GET", path, "", visitor, 200).Body.String()
 			if strings.Contains(body, "私人手册"+id) || strings.Contains(body, "分类"+id) || strings.Contains(body, "私有正文") {

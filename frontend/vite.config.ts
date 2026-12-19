@@ -15,6 +15,7 @@ export default defineConfig(({ mode }) => {
     '/doc/': backend,
     // 保留页面请求的 Host。Go 从 /index.html 取得热更新脚本。
     '^/article/[^/?]+(?:\\?|$)': page,
+    '^/guestbook/[^/?]+(?:\\?|$)': page,
     '^/(?!(?:account|admin|api|artalk|article|assets|book|books|category|covers|doc|guestbook|mine|recent|review|src)(?:/|\\?|$))[a-z][a-z0-9-]{0,30}[a-z0-9](?:/[a-z0-9-]+(?:/[^/?]+)?)?(?:\\?|$)': page,
   }
   if (env.ARTALK_SERVER) {

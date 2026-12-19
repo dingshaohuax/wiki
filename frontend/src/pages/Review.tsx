@@ -13,7 +13,7 @@ export default function Review() {
   const { site, titleSuffix } = useSite()
   return <main className="wrap members review">
     <title>{'注册审核' + titleSuffix}</title>
-    <Link className="brand" to="/recent"><SiteBrand icon={site?.icon} name={site?.brand ?? 'Wiki'} /></Link>
+    <Link className="brand" to="/"><SiteBrand icon={site?.icon} name={site?.brand ?? 'Wiki'} /></Link>
     <section>
       <h1>注册审核</h1>
       {hash.length > 1 ? <ApplicationForm key={hash} token={hash.slice(1)} /> : <p role="alert">请使用邮件中的完整审核链接。</p>}
@@ -50,7 +50,7 @@ function ApplicationForm({ token }: { token: string }) {
     : <p role="status">正在读取申请…</p>
   if (decision !== undefined) return <>
     <p role="status">已{decision ? '同意' : '拒绝'} <bdi>{application.email}</bdi> 的注册申请。</p>
-    <Link className="back-link" to="/recent">返回知识库</Link>
+    <Link className="back-link" to="/">返回知识库</Link>
   </>
   return <>
     <dl>

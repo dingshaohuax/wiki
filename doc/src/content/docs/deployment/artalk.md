@@ -5,6 +5,8 @@ description: 用 Docker 接入 Artalk，验证评论可见性，重建容器或�
 
 Artalk 为 Wiki 提供[评论、点赞和留言板](../../guide/comments/)。本页使用 Docker Compose，假设 Wiki 已建表，PostgreSQL 和 Nginx UI 容器正在运行。全部服务由宿主机管理时，请看 [Ubuntu 原生安装](../native/)。
 
+已启用 PostgreSQL 行级安全策略的旧站，升级个人留言板时请用实际的 `ARTALK_SITE` [重新执行最新版 `deploy/artalk/visibility.sql`](https://github.com/dingshaohuax/wiki/blob/main/deploy/artalk/README.md#4-设置评论权限)。脚本将个人留言板路径加入 `wiki.comment_pages` 视图，无需新增表或字段。
+
 ## 首次接入
 
 先保持评论域名的代理关闭。在服务器的 root 终端中，按[首次接入手册](https://github.com/dingshaohuax/wiki/blob/main/deploy/artalk/README.md#首次接入)完成以下步骤。
@@ -34,7 +36,7 @@ ARTALK_SITE="Wiki"
 
 ## 验证评论权限
 
-在 Wiki 的 `/api/session` 核对 `artalkServer` 和 `artalkSite`，打开 `/guestbook` 发表一条测试留言。再用一篇公开的子文档测试评论，替换下方的域名、站点名和文档 ID。
+在 Wiki 的 `/api/session` 核对 `artalkServer` 和 `artalkSite`。以访客身份在 `/guestbook` 和 `/guestbook/用户名` 分别发表不同的测试留言，刷新后确认每条留言只出现在对应的留言板。再用一篇公开的子文档测试评论，替换下方的域名、站点名和文档 ID。
 
 ```bash
 curl -sSG https://comments.example.com/api/v2/comments \

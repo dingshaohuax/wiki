@@ -1,7 +1,18 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { profileBooksURL } from '../src/api/wiki.ts'
+import { loginDestination, profileBooksURL } from '../src/api/wiki.ts'
 import { bookURL, documentURL } from '../src/api/paths.ts'
+
+test('登录后按会话进入本人主页，阅读中或会话不可用时刷新原页', async t => {
+  const replies = [Response.json({ userId: 2, username: 'member-2' }), Response.json({ userId: 0 }), Response.error()]
+  const fetch = t.mock.method(globalThis, 'fetch', async () => replies.shift())
+  assert.equal(await loginDestination(true), undefined)
+  assert.equal(fetch.mock.callCount(), 0)
+  assert.equal(await loginDestination(false), '/member-2')
+  assert.equal(fetch.mock.calls[0].arguments[0], '/api/session')
+  assert.equal(await loginDestination(false), undefined)
+  assert.equal(await loginDestination(false), undefined)
+})
 
 test('手册和文档路径使用用户名区分同名手册', () => {
   assert.equal(bookURL('user-1', 'python'), '/user-1/python')

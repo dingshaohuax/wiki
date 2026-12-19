@@ -21,7 +21,7 @@ func TestWebRoutes(t *testing.T) {
 	settings := &library.SiteSettings{Name: "读书 & 旅行", Icon: "https://example.org/icon.png"}
 	parsePage(index).registerIndex(mux, func(*http.Request) *library.SiteSettings { return settings })
 	for path, label := range map[string]string{
-		"/": "最近发布", "/recent?q=go": "最近发布", "/books": "全部手册", "/category/1": "全部手册",
+		"/": "首页", "/recent?q=go": "最近发布", "/books": "全部手册", "/category/1": "全部手册",
 		"/review": "注册审核", "/admin/users": "用户管理",
 		"/account/profile": "个人资料", "/guestbook": "留言板", "/admin/cleanup": "资源清理", "/admin/settings": "站点设置",
 	} {

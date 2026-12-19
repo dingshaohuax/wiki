@@ -171,7 +171,7 @@ Artalk 2.10.1 在执行管理命令时也会建表。先确认已在 PostgreSQL 
 runuser -u postgres -- psql -X -d wiki -c 'SELECT count(*) AS admins FROM artalk.atk_users WHERE is_admin;'
 ```
 
-确认至少有一名管理员后，再执行以下命令。
+确认至少有一名管理员后，再执行以下命令。已启用行级安全策略的旧站升级个人留言板时，也要用实际站点名重新执行最新版 `deploy/artalk/visibility.sql`，扩展 `wiki.comment_pages` 视图，无需新增表或字段。
 
 ```bash
 export ARTALK_SITE='Wiki'
@@ -190,7 +190,7 @@ SQL
 检查结果应满足三点。
 
 - `atk_pages` 和 `atk_comments` 各有一行，两列行级安全开关均为 `t`。
-- 空站只有 `/guestbook`。公开文档对应 `/doc/{文档 ID}`。手册、文档和全部父文档必须公开且无密码。
+- `wiki.comment_pages` 包含全站 `/guestbook` 和每位作者的 `/guestbook/用户名`。公开文档对应 `/doc/{文档 ID}`。手册、文档和全部父文档必须公开且无密码。
 - 最后一行依次为 `t、f、f`。评论服务能查允许评论的路径，不能直接读取正文或管理员凭据。
 
 如需在 Wiki 内编辑和删除评论，将刚才的昵称、邮箱和密码分别写入 `/opt/wiki/.env` 中的 `ARTALK_ADMIN_NAME`、`ARTALK_ADMIN_EMAIL` 和 `ARTALK_ADMIN_PASSWORD`。只使用 Artalk 后台管理时三项均留空。Wiki 服务器必须能访问评论域名并验证其 HTTPS 证书。

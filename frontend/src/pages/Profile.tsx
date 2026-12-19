@@ -65,7 +65,7 @@ export default function ProfileSettings({ onSaved }: { onSaved: (profile: Profil
   }
 
   return <main className="wrap settings">
-    <Link className="back-link" to={state?.from ?? '/recent'} state={state?.returnState}><LuArrowLeft />返回知识库</Link>
+    <Link className="back-link" to={state?.from ?? '/'} state={state?.returnState}><LuArrowLeft />返回知识库</Link>
     <form onSubmit={e => {
       e.preventDefault()
       if (!form.nickname.trim()) return setError('请填写昵称。')

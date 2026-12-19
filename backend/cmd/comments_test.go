@@ -6,12 +6,15 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/dingshaohuax/wiki/backend/internal/auth"
+	"github.com/dingshaohuax/wiki/backend/internal/library"
+	"github.com/dingshaohuax/wiki/backend/internal/platform/database"
 )
 
 func TestPublicArtalkConfig(t *testing.T) {
@@ -84,6 +87,17 @@ func TestCommentAdmin(t *testing.T) {
 			io.WriteString(w, `{"comment":{"id":8,"site_name":"Wiki","page_key":"/guestbook"}}`)
 		case "GET /api/v2/comments/9":
 			io.WriteString(w, `{"comment":{"id":9,"site_name":"Team Notes","page_key":"/doc/1"}}`)
+		case "GET /api/v2/comments/10", "GET /api/v2/comments/11":
+			io.WriteString(w, `{"comment":{"id":10,"site_name":"Team Notes","page_key":"/guestbook/owner","content":"**原文**"}}`)
+		case "GET /api/v2/comments/12":
+			io.WriteString(w, `{"comment":{"id":12,"site_name":"Wiki","page_key":"/guestbook/owner"}}`)
+		case "PUT /api/v2/comments/10":
+			edits.Add(1)
+			var body map[string]any
+			if json.NewDecoder(r.Body).Decode(&body) != nil || body["page_key"] != "/guestbook/owner" || body["content"] != "**修订**" {
+				t.Errorf("个人留言更新内容或归属有误：%v", body)
+			}
+			io.WriteString(w, `{"id":10,"content":"**修订**"}`)
 		case "PUT /api/v2/comments/7":
 			edits.Add(1)
 			var body map[string]any
@@ -94,7 +108,7 @@ func TestCommentAdmin(t *testing.T) {
 				t.Errorf("评论更新内容或状态有误：%v", body)
 			}
 			io.WriteString(w, `{"id":7,"content":"**修订**"}`)
-		case "DELETE /api/v2/comments/7":
+		case "DELETE /api/v2/comments/7", "DELETE /api/v2/comments/10":
 			deletes.Add(1)
 			io.WriteString(w, `{"msg":"Success"}`)
 		default:
@@ -172,4 +186,57 @@ func TestCommentAdmin(t *testing.T) {
 	if logins.Load() != 2 || edits.Load() != 1 || deletes.Load() != 1 {
 		t.Fatalf("应只续期一次，编辑和删除各一次，实际登录、编辑和删除次数为 %d、%d、%d", logins.Load(), edits.Load(), deletes.Load())
 	}
+	t.Run("PersonalGuestbook", func(t *testing.T) {
+		edits.Store(0)
+		deletes.Store(0)
+		checkPersonalGuestbook(t)
+		if edits.Load() != 1 || deletes.Load() != 1 {
+			t.Fatalf("个人留言应只编辑和删除各一次，实际为 %d、%d", edits.Load(), deletes.Load())
+		}
+	})
+}
+
+func checkPersonalGuestbook(t *testing.T) {
+	dsn := os.Getenv("TEST_PGSQL_PARAMS")
+	if dsn == "" {
+		t.Skip("未配置 TEST_PGSQL_PARAMS")
+	}
+	t.Setenv("PGSQL_PARAMS", dsn)
+	db, closeDB, err := database.OpenPostgres()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeDB()
+	tx := db.Begin()
+	defer tx.Rollback()
+	if err := library.Init(tx, testSchema); err != nil {
+		t.Fatal(err)
+	}
+	a, err := auth.New(tx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	if err := tx.Exec("INSERT INTO users (email, username) VALUES ('writer@example.com', 'writer')").Error; err != nil {
+		t.Fatal(err)
+	}
+	handler, _ := newHandler(tx, a)
+	request := testRequests(t, &handler)
+	admin := loginWithCode(t, request)
+	t.Setenv("USER_EMAIL", "writer@example.com")
+	writer := loginWithCode(t, request)
+
+	const owner = "comments/10?pageKey=%2Fguestbook%2Fowner"
+	const other = "comments/10?pageKey=%2Fguestbook%2Fwriter"
+	request("DELETE", owner, "", nil, 401)
+	request("DELETE", other, "", writer, 403)
+	request("DELETE", "comments/13?pageKey=%2Fguestbook%2Fowner%2Fextra", "", admin, 422)
+	request("DELETE", "comments/13?pageKey=%2Fguestbook%2Funknown", "", admin, 404)
+	request("DELETE", "comments/11?pageKey=%2Fguestbook%2Fowner", "", admin, 404)
+	request("DELETE", "comments/12?pageKey=%2Fguestbook%2Fowner", "", admin, 404)
+	request("DELETE", "comments/7?pageKey=%2Fguestbook%2Fowner", "", admin, 404)
+	request("DELETE", "comments/10?pageKey=%2Fguestbook", "", admin, 404)
+	request("DELETE", other, "", admin, 404)
+	request("PUT", owner, `{"content":"**修订**","original":"**原文**"}`, admin, 204)
+	request("DELETE", owner, "", admin, 204)
 }

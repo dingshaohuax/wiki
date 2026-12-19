@@ -38,7 +38,7 @@ export default function Users() {
   }
 
   return <main className="wrap members">
-    <Link className="back-link" to={state?.from ?? '/recent'} state={state?.returnState}><LuArrowLeft />返回知识库</Link>
+    <Link className="back-link" to={state?.from ?? '/'} state={state?.returnState}><LuArrowLeft />返回知识库</Link>
     <h1>用户管理</h1>
     <p>在<Link className="back-link" to="/admin/settings" state={state}>站点设置</Link>中管理注册与审核。停用账户会让用户退出登录，已保存的手册和附件将保留。</p>
     {!users ? error

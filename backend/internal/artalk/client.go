@@ -1,4 +1,4 @@
-// Package artalk 仅供 Wiki 后端管理评论，登录凭证和令牌均不发给浏览器。
+// Package artalk 读取公开互动数据并管理评论，登录凭证和令牌均不发给浏览器。
 package artalk
 
 import (
@@ -15,11 +15,18 @@ import (
 )
 
 type Client struct {
-	Site  string
-	base  string
-	login map[string]string
-	mu    sync.Mutex
-	token string
+	Site    string
+	base    string
+	login   map[string]string
+	mu      sync.Mutex
+	token   string
+	statsMu sync.Mutex
+	stats   map[string]Counts
+	expires time.Time
+}
+
+func (c *Client) CanManage() bool {
+	return c != nil && c.login["password"] != ""
 }
 
 func New(server, site, name, email, password string) *Client {

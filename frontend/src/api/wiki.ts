@@ -4,6 +4,12 @@ export type Session = {
   artalkServer?: string; artalkSite?: string; commentAdmin?: boolean
 }
 
+export async function loginDestination(reading: boolean) {
+  if (reading) return
+  const session = await request<Session>('/api/session').catch(() => undefined)
+  if (session?.userId && session.username) return '/' + encodeURIComponent(session.username)
+}
+
 export function commentConfig(session?: Session) {
   if (!session?.artalkServer || !session.artalkSite) return
   return { server: session.artalkServer, site: session.artalkSite, userId: session.userId, canManage: session.admin && session.commentAdmin }

@@ -1,4 +1,4 @@
--- Artalk 建表后或切换站点时，由管理员用 psql 执行。站点名在部署时写入策略。
+-- Artalk 建表后、启用个人留言板或切换站点时，由管理员用 psql 执行。
 \set ON_ERROR_STOP on
 \set artalk_site ''
 \getenv artalk_site ARTALK_SITE
@@ -15,7 +15,8 @@ WITH RECURSIVE visible(id) AS (
     WHERE d.visible AND d.view_pwd = ''
 )
 SELECT '/doc/' || id AS page_key FROM visible
-UNION ALL SELECT '/guestbook';
+UNION ALL SELECT '/guestbook'
+UNION ALL SELECT '/guestbook/' || username FROM wiki.users;
 GRANT USAGE ON SCHEMA wiki TO wiki_artalk;
 GRANT SELECT ON wiki.comment_pages TO wiki_artalk;
 

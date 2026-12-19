@@ -1,11 +1,11 @@
 import { useRef, useState } from 'react'
-import { request, type Session } from '../api/wiki'
+import { loginDestination, request, type Session } from '../api/wiki'
 import CodeField from './CodeField'
 import Dialog from './Dialog'
 
 type Mode = 'password' | 'email' | 'apply'
 
-export default function AuthDialog({ session, close }: { session: Session; close: () => void }) {
+export default function AuthDialog({ session, reading, close }: { session: Session; reading: boolean; close: () => void }) {
   const loginInput = useRef<HTMLInputElement>(null)
   const [mode, setMode] = useState<Mode>(session.passwordEnabled ? 'password' : 'email')
   const passwordMode = mode === 'password'
@@ -34,18 +34,21 @@ export default function AuthDialog({ session, close }: { session: Session; close
     try {
       if (session.userId) {
         await request('/api/auth/logout', 'POST')
-        location.replace('/')
-      } else if (applying) {
+        return location.replace('/')
+      }
+      if (applying) {
         const { pending } = await request<{ pending: boolean }>('/api/auth/apply', 'POST', {
           username: username.trim(), email: email.trim(), code, reason: needsReview ? reason.trim() : undefined,
         })
-        if (pending) setSubmitted(true)
-        else location.reload()
+        if (pending) return setSubmitted(true)
+      } else if (passwordMode) {
+        await request('/api/auth/login/password', 'POST', { username: username.trim(), password })
       } else {
-        if (passwordMode) await request('/api/auth/login/password', 'POST', { username: username.trim(), password })
-        else await request('/api/auth/login', 'POST', { email: email.trim(), code })
-        location.reload()
+        await request('/api/auth/login', 'POST', { email: email.trim(), code })
       }
+      const destination = await loginDestination(reading)
+      if (destination) location.replace(destination)
+      else location.reload()
     } catch (e) {
       setError((e as Error).message)
     } finally {

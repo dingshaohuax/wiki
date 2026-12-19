@@ -202,22 +202,37 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 
 	type recentInput struct {
 		Username string `query:"username" maxLength:"32"`
+		Edited   bool   `query:"edited"`
 		Query    string `query:"q"`
 		Cursor   string `query:"cursor"`
 	}
 	huma.Get(api, "/api/documents/recent", func(ctx context.Context, in *recentInput) (*body[RecentDocuments], error) {
 		const pageSize = 10
 		// 旧文档没有创建时间，统一排在末尾，仍可按 ID 继续翻页。
-		const created = "COALESCE(documents.created_at, '-infinity'::timestamptz)"
+		sortTime := "COALESCE(documents.created_at, '-infinity'::timestamptz)"
 		var out body[RecentDocuments]
-		q := PublicDocuments(db.WithContext(ctx)).
-			Select(`documents.id, documents.title, slug, documents.created_at, updated_at, version, u.username,
-				left(content, 16384) AS excerpt, b.title AS book_title, b.path AS book_path`)
+		q := db.WithContext(ctx)
+		if in.Edited {
+			if auth.UserID(ctx) == 0 || in.Username != auth.Username(ctx) {
+				return nil, huma.Error403Forbidden("只能查看自己的最近编辑")
+			}
+			sortTime = "documents.updated_at"
+			q = q.Model(&Document{}).Joins("JOIN books b ON b.id = documents.book_id AND b.user_id = ?", auth.UserID(ctx)).
+				Joins("JOIN users u ON u.id = b.user_id")
+		} else {
+			q = PublicDocuments(q)
+		}
+		q = q.Select(`documents.id, documents.title, slug, documents.created_at, updated_at, version, u.username,
+			left(content, 16384) AS excerpt, b.title AS book_title, b.path AS book_path`)
 		if in.Username != "" {
 			q = q.Where("u.username = ?", in.Username)
 		}
 		if term := strings.TrimSpace(in.Query); term != "" {
-			q = q.Where("strpos(lower(documents.title), lower(?)) > 0", term)
+			if in.Username == "" {
+				q = q.Where("strpos(lower(concat_ws(chr(10), documents.title, b.title, '@' || u.username, u.nickname)), lower(?)) > 0", term)
+			} else {
+				q = q.Where("strpos(lower(documents.title), lower(?)) > 0", term)
+			}
 		}
 		if in.Cursor != "" {
 			date, rawID, _ := strings.Cut(in.Cursor, ",")
@@ -233,9 +248,9 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 				}
 				before = &t
 			}
-			q = q.Where("("+created+", documents.id) < (COALESCE(?::timestamptz, '-infinity'), ?)", before, id)
+			q = q.Where("("+sortTime+", documents.id) < (COALESCE(?::timestamptz, '-infinity'), ?)", before, id)
 		}
-		err := q.Order(created + " DESC, documents.id DESC").Limit(pageSize + 1).Find(&out.Body.Documents).Error
+		err := q.Order(sortTime + " DESC, documents.id DESC").Limit(pageSize + 1).Find(&out.Body.Documents).Error
 		if err != nil {
 			return nil, httpError(err)
 		}
@@ -243,7 +258,9 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 			out.Body.Documents = out.Body.Documents[:pageSize]
 			last := out.Body.Documents[pageSize-1]
 			date := ""
-			if last.CreatedAt != nil {
+			if in.Edited {
+				date = last.UpdatedAt.UTC().Format(time.RFC3339Nano)
+			} else if last.CreatedAt != nil {
 				date = last.CreatedAt.UTC().Format(time.RFC3339Nano)
 			}
 			out.Body.NextCursor = date + "," + strconv.FormatInt(last.ID, 10)
@@ -297,12 +314,13 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 
 	member := auth.Protected(api, false)
 	admin := auth.Protected(api, true)
-	if comments != nil {
+	if comments.CanManage() {
 		registerComments(admin, db, comments)
 	}
 	storage := dogecloud.FromEnv()
 	registerAssets(api, member, db, storage)
 	registerProfile(member, db)
+	registerRankings(api, db, comments)
 	registerSiteSettings(api, member, admin, db)
 	registerPermissions(api, member, db)
 	registerSections(member, db)

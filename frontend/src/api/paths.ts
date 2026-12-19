@@ -1,3 +1,7 @@
+export function guestbookURL(username?: string) {
+  return username ? '/guestbook/' + encodeURIComponent(username) : '/guestbook'
+}
+
 export function bookURL(username: string, path: string) {
   return '/' + encodeURIComponent(username) + '/' + encodeURIComponent(path)
 }
