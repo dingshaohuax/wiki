@@ -194,11 +194,13 @@ curl -sSG "https://$COMMENTS_HOST/api/v2/comments" \
 
 本地在项目根目录 `.env`，线上在 `/opt/wiki/.env` 填写以下配置。本地和线上使用不同的 Wiki 数据库时，请分别使用独立的存储空间和加速域名。GitHub Actions 不同步本地环境文件。
 
+以下示例使用 `wiki.dingshaohua.com` 的附件域名。部署到其他站点时，请将 `DOGECLOUD_PUBLIC_URL` 换成该站点绑定的 HTTPS 加速域名。
+
 ```dotenv
 DOGECLOUD_ACCESS_KEY=多吉云API的AccessKey
 DOGECLOUD_SECRET_KEY=多吉云API的SecretKey
 DOGECLOUD_BUCKET=存储空间名
-DOGECLOUD_PUBLIC_URL=https://cdn.example.com
+DOGECLOUD_PUBLIC_URL=https://wiki-oss.dingshaohua.com
 DOGECLOUD_CDN_AUTH_KEY=该域名的URL鉴权密钥
 ```
 
