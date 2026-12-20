@@ -175,7 +175,7 @@ export default function ProfileSettings({ mode, onModeChange, onSaved }: {
           <h2><LuEye />主页预览</h2>
           <div className="settings-preview" inert>
             <SiteBanner title={form.nickname} subtitle={form.bio} image={preview(form.banner)}
-              profile={{ username: form.username, avatar: preview(form.avatar) }} />
+              profile={{ avatar: preview(form.avatar) }} />
           </div>
           {candidate === undefined
             ? <Link className="back-link profile-url" to={url}><LuLink2 />{location.origin + url}</Link>

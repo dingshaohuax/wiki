@@ -56,6 +56,7 @@ export default function Library({ username, session, search, page, dark }: {
   const mine = !!session.userId && session.userId === profile?.id
   const published = page === 'recent'
   const active = categories.find(c => c.id === Number(categoryId))
+  const bannerProfile = active ? undefined : profile
   const collection = active ? books.filter(b => b.categoryId === active.id) : books
   const q = search.trim().toLowerCase()
   const matches = catalog && q ? collection.filter(b => (b.title + '\n' + b.description).toLowerCase().includes(q)) : collection
@@ -64,6 +65,10 @@ export default function Library({ username, session, search, page, dark }: {
   if (catalog && !active) {
     for (const c of categories) groups.set(c.id, [])
     for (const b of matches) groups.get(b.categoryId)?.push(b)
+  }
+
+  function renderStat(icon: ReactNode, count: number, label: string) {
+    return bannerProfile ? <span><b>{count}</b> {label}</span> : <span>{icon}{count} {label}</span>
   }
 
   function renderBook(b: Catalog['books'][number]) {
@@ -94,12 +99,12 @@ export default function Library({ username, session, search, page, dark }: {
   return <main className="wrap library">
     <SiteBanner title={active?.name ?? profile?.nickname ?? site?.name ?? '知识库'}
       subtitle={active?.description ?? profile?.bio ?? ''}
-      image={active?.cover ?? profile?.banner} category={!!active} profile={active ? undefined : profile}
+      image={active?.cover ?? profile?.banner} category={!!active} profile={bannerProfile}
       profileAction={username && !categoryId && <ShareProfile username={username} />}>
       <div className="stats">
-        {!active && <span><LuFolders />{categories.length} 个分类</span>}
-        <span><LuBookOpen />{collection.length} 本手册</span>
-        <span><LuFileText />{total} 篇文档</span>
+        {!active && renderStat(<LuFolders />, categories.length, '个分类')}
+        {renderStat(<LuBookOpen />, collection.length, '本手册')}
+        {renderStat(<LuFileText />, total, '篇文档')}
       </div>
     </SiteBanner>
     {categoryId ? <nav aria-label="分类导航" className="manage">

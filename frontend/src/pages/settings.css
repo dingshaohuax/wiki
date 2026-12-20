@@ -61,10 +61,11 @@
 .preview-header .brand img { width: 24px }
 .settings-preview .hero { margin: 18px; min-height: 130px; padding: 22px; border-radius: 9px; background-position: 68% center }
 .settings-preview .hero:not(.custom)::before {
-  content: ''; position: absolute; inset: 0; background: linear-gradient(to right, #ecf6f1df, #ecf6f1aa 42%, transparent 75%);
+  content: ''; position: absolute; inset: 0; background: linear-gradient(to right, #ecf6f1df, #ecf6f1aa 68%, transparent);
 }
-.settings-preview .hero-text { width: 67% }
-.settings-preview .hero-text > strong { display: block; font-size: 23px }
+.settings-preview .profile-banner { --avatar-size: 54px; min-width: 0; width: 100%; column-gap: 14px }
+.settings-preview .profile-avatar { margin-block: 0 }
+.settings-preview .profile-title { font-size: 21px }
 .settings-preview .markdown-description { margin-top: 6px; font-size: 12px; max-width: none }
 @media (max-width: 860px) {
   .settings { max-width: 580px; padding-block: 18px 42px }
@@ -75,8 +76,6 @@
   .settings aside { position: static; grid-row: 1 }
   .settings-preview { margin-top: 12px }
   .settings-preview .hero { margin: 12px; min-height: 105px; padding: 16px }
-  .settings-preview .hero-text, .settings-preview .hero.custom .hero-text { width: 78% }
-  .settings-preview .hero-text > strong { font-size: 20px }
   .settings .btn { padding-inline: 10px }
   :is(.settings-field, .password-form) :is(input, textarea) { font-size: 16px }
 }
