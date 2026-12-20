@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { catalogGroups } from '../src/pages/catalog.ts'
+import { catalogGroups, placementGroups } from '../src/pages/catalog.ts'
 
 const catalog = {
   categories: [{ id: 3 }, { id: 1 }, { id: 2 }],
@@ -38,4 +38,34 @@ test('手册与独立文档分别按标题筛选，手册还可按简介匹配',
   assert.deepEqual(titles('vue', 'document'), [[3, [], ['Vue 进阶']]])
   assert.deepEqual(titles('计划', 'book', true), [])
   assert.deepEqual(titles('', 'book'), [[3, ['入门'], []], [undefined, ['旅行'], []]])
+})
+
+const destinations = {
+  categories: [{ id: 3, name: 'Web 后端' }, { id: 1, name: '临时' }],
+  books: [
+    { categoryId: 3, title: 'Python', path: 'intro' },
+    { categoryId: 0, title: '随手记', path: 'notes' },
+    { categoryId: 3, title: '数据库', path: 'sql' },
+  ],
+}
+
+test('移动目标以未分类开头，保留空分类、分类顺序和手册顺序', () => {
+  const [python, notes, sql] = destinations.books
+  assert.deepEqual(placementGroups(destinations, '  '), [
+    { id: 0, name: '未分类', books: [notes] },
+    { id: 3, name: 'Web 后端', books: [python, sql] },
+    { id: 1, name: '临时', books: [] },
+  ])
+  assert.deepEqual(placementGroups({ categories: [], books: [] }, ''), [{ id: 0, name: '未分类', books: [] }])
+})
+
+test('移动时搜索分类保留整组，搜索手册标题或路径只保留匹配手册及所在分类', () => {
+  const [python, notes, sql] = destinations.books
+  assert.deepEqual(placementGroups(destinations, ' WEB '), [{ id: 3, name: 'Web 后端', books: [python, sql] }])
+  assert.deepEqual(placementGroups(destinations, '临时'), [{ id: 1, name: '临时', books: [] }])
+  for (const query of [' yTh ', 'NTR', '/INTRO']) {
+    assert.deepEqual(placementGroups(destinations, query), [{ id: 3, name: 'Web 后端', books: [python] }])
+  }
+  assert.deepEqual(placementGroups(destinations, '/notes'), [{ id: 0, name: '未分类', books: [notes] }])
+  assert.deepEqual(placementGroups(destinations, '没有匹配'), [])
 })

@@ -106,8 +106,8 @@ function BranchMenu({ node, navigation }: Pick<BranchProps, 'node' | 'navigation
           <LuGroup aria-hidden="true" />移动到分组
         </button>}
         <button disabled={disabled || !!node.children.length}
-          title={node.children.length ? '请先移走子文档，再调整文档归属' : '移出手册或加入其他手册'}
-          onClick={() => navigation.onRequestPlacement(node)}><LuFolder aria-hidden="true" />调整文档归属</button>
+          title={node.children.length ? '请先移走子文档，再移动本文' : '移出手册或加入其他手册'}
+          onClick={() => navigation.onRequestPlacement(node)}><LuFolder aria-hidden="true" />移动文档</button>
         <hr />
         <button disabled={disabled} onClick={() => navigation.onRequestPermission(node)}><LuShield aria-hidden="true" />权限设置</button>
         <button disabled={disabled} onClick={() => navigation.onRequestSlugChange(node)}><LuLink2 aria-hidden="true" />自定义 Slug</button>

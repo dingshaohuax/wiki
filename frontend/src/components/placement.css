@@ -1,0 +1,70 @@
+.reader-shell .placement-dialog[open] {
+  display: flex; flex-direction: column;
+  width: min(28rem, calc(100% - 2rem));
+  height: 33rem;
+  padding: 16px 20px 18px;
+}
+/* 沿用 chapter-dialog 的视口高度上限。内容变化时只让中间区域滚动。 */
+.placement-dialog .md-editor-dialog-form { flex: 1; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0 }
+.placement-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px }
+.placement-header h2 { font-size: 18px; font-weight: 600 }
+.placement-header p { display: flex; align-items: center; gap: 6px; color: var(--muted); grid-column: 1 / -1 }
+.placement-header span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.placement-header svg, .placement-option svg { flex: none; font-size: 17px }
+.placement-body { display: flex; flex-direction: column; gap: 12px; overflow: auto; overscroll-behavior: contain }
+.placement-body > * { flex: none }
+.placement-body > p:only-child { margin: auto; text-align: center }
+.placement-picker:not([hidden]) {
+  display: grid; flex: 1; min-height: 9rem; gap: 12px;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+}
+.placement-search { position: relative; display: flex; align-items: center; color: var(--muted) }
+.placement-search svg { position: absolute; inset-inline-start: 12px; font-size: 16px; pointer-events: none }
+.placement-search input[type=search] {
+  width: 100%; padding-inline-start: 36px; color: var(--ink);
+  border-radius: 8px; border-color: var(--playground-control-border);
+}
+.placement-list {
+  overflow: auto; scrollbar-width: thin;
+  padding: 4px; border: 1px solid var(--line); border-radius: 9px;
+}
+.placement-list > p { display: grid; place-items: center; height: 100%; color: var(--muted) }
+.placement-row { display: flex; align-items: center; min-height: 40px; border-radius: 6px }
+.placement-toggle {
+  display: grid; place-items: center; flex: none; width: 32px; height: 32px;
+  font-size: 16px; border-radius: 6px; color: var(--muted);
+}
+.placement-toggle[aria-expanded=true] svg { transform: rotate(90deg) }
+.placement-toggle:hover:enabled { background: color-mix(in srgb, var(--ink) 7%, transparent) }
+.placement-option {
+  position: relative; display: flex; align-items: center; align-self: stretch; flex: 1; min-width: 0;
+  padding: 8px 10px 8px 0; gap: 9px; cursor: pointer;
+}
+.placement-option:first-child { padding-inline-start: 32px }
+.placement-option input[type=radio] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit }
+.placement-option span { flex: 1; min-width: 0; overflow-wrap: anywhere }
+.placement-option small { flex: none; font-size: 12px; color: var(--muted) }
+.placement-option svg:first-of-type { color: var(--accent) }
+.placement-books { margin-inline-start: 40px; border-inline-start: 1px solid var(--line) }
+.placement-books .placement-row { margin-inline-start: 8px }
+.placement-books .placement-option { padding-inline-start: 10px }
+.placement-books .placement-option svg { color: var(--muted) }
+.placement-option:has(:disabled) { cursor: default; color: var(--muted) }
+.placement-option:has(:disabled) svg { color: inherit }
+.placement-row:has(.placement-option:hover input:enabled:not(:checked)) { background: color-mix(in srgb, var(--ink) 4%, transparent) }
+.placement-row:has(:checked) { color: var(--accent); background: var(--playground-hover, #edf4ff); font-weight: 550 }
+.placement-row:has(:checked) svg { color: var(--accent) }
+.placement-row:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px }
+.placement-dialog .chapter-hint p { font-size: 13px }
+.placement-picker:not([hidden]) + .chapter-hint { min-height: 3em }
+.placement-picker:not([hidden]) + .chapter-hint:has(p + p) { min-height: 4.5em }
+.placement-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px }
+.placement-actions .btn { min-width: 76px }
+.placement-actions .primary { min-width: 104px }
+
+@media (max-width: 540px) {
+  .reader-shell .placement-dialog[open] { padding: 12px 14px 14px }
+  .placement-search input[type=search] { font-size: 16px }
+  .placement-row { min-height: 44px }
+  .placement-actions .btn { min-height: 40px }
+}

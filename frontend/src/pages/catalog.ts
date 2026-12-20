@@ -26,3 +26,17 @@ export function catalogGroups(
   }
   return Array.from(groups.values()).filter(g => g.books.length || g.standalone.length || (g.category && mine && !query && !kind))
 }
+
+export function placementGroups({ categories, books }: Pick<Library, 'categories' | 'books'>, query: string) {
+  const groups = new Map<number, { id: number; name: string; books: Library['books'] }>()
+  groups.set(0, { id: 0, name: '未分类', books: [] })
+  for (const { id, name } of categories) groups.set(id, { id, name, books: [] })
+  for (const book of books) groups.get(book.categoryId)?.books.push(book)
+
+  const key = query.trim().toLowerCase()
+  return Array.from(groups.values()).flatMap(group => {
+    if (!key || group.name.toLowerCase().includes(key)) return [group]
+    const matches = group.books.filter(b => b.title.toLowerCase().includes(key) || ('/' + b.path).toLowerCase().includes(key))
+    return matches.length ? [{ ...group, books: matches }] : []
+  })
+}

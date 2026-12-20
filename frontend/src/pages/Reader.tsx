@@ -612,7 +612,7 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
       if (standalone && !target) {
         setPage({ documents: [moved], sections: [], canEdit: true, categoryName: category?.name })
         if (article) open({ ...moved, content: article.content })
-        setOperation({ state: 'feedback', message: '文档归属已更新' })
+        setOperation({ state: 'feedback', message: '文档已移动' })
       } else if (article?.id !== moved.id) {
         setPage(prev => prev && { ...prev, documents: prev.documents.filter(d => d.id !== moved.id) })
         setOperation({ state: 'feedback', message: '文档已移动' })
@@ -933,14 +933,14 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
               else instance.current?.commands.focus('start')
             }} /> : <ReaderHeading article={article} voteButton={showComments ? voteButton : undefined} />}
           {standalone && current && editing && <div className="reader-meta reader-document-actions">
-            <button type="button" aria-haspopup="dialog" title="调整文档归属"
+            <button type="button" aria-haspopup="dialog" title="移动文档"
               onClick={() => finishInput(() => void prepareDocument(current, 'placement'))}>
               <LuFolder /><span>{categoryName || '未分类'}</span><LuChevronDown />
             </button>
             <DocumentPermissionButton permission={permissionOf(current)} onClick={() => ask({ type: 'permission', target: current })} />
             <button title="文档操作" aria-label="文档操作" popoverTarget="document-options"><LuEllipsis /></button>
             <div id="document-options" className="reader-menu" popover="auto" onClickCapture={e => e.currentTarget.hidePopover()}>
-              <button onClick={() => finishInput(() => void prepareDocument(current, 'placement'))}><LuFolder />调整文档归属</button>
+              <button onClick={() => finishInput(() => void prepareDocument(current, 'placement'))}><LuFolder />移动文档</button>
               <button onClick={() => finishInput(() => void prepareDocument(current, 'duplicate'))}><LuFiles />创建副本</button>
               <button onClick={() => finishInput(convertAssets)}><LuFolderInput />转为本文资源</button>
               <hr />
@@ -992,7 +992,8 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
       busy={busy} error={dialogError} onCancel={() => setDialog(undefined)} onConfirm={confirmSection} />
     : dialog?.type === 'placement' ? <PlacementDialog username={username} node={dialog.node} book={book}
       inherited={!!book && !!inheritedHint(book, documents, dialog.node)}
-      busy={busy} error={dialogError} onCancel={() => setDialog(undefined)} onConfirm={placeDocument} />
+      busy={busy} error={dialogError} onClearError={() => setDialogError('')}
+      onCancel={() => setDialog(undefined)} onConfirm={placeDocument} />
     : dialog?.type === 'permission' ? <PermissionDialog
       scope={'children' in dialog.target ? 'document' : 'book'} title={dialog.target.title}
       permission={permissionOf(dialog.target)} nested={'children' in dialog.target && !!dialog.target.children.length}
