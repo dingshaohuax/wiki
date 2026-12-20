@@ -71,9 +71,9 @@ button, a { -webkit-tap-highlight-color: transparent }
 :is(.account-avatar, .profile-avatar) img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover }
 :is(.account-avatar, .profile-avatar) img:not([hidden]) + * { display: none }
 .topbar .reader-tools > button.login { width: auto; color: var(--accent); white-space: nowrap }
-#account-menu { position-anchor: auto; min-width: 154px; border-radius: 12px; padding: 5px; margin-top: 4px }
-#account-menu strong { display: block; padding: 10px 12px; font-size: 14px; max-width: 15em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
-#account-menu :is(a, button) { padding-inline: 12px; min-height: 40px; gap: 10px }
+#account-menu { position-anchor: auto; min-width: 136px; border-radius: 12px; padding: 6px; margin-top: 4px }
+#account-menu strong { display: block; text-align: center; padding: 10px 12px; font-size: 14px; max-width: 15em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+#account-menu :is(a, button) { justify-content: center; padding-inline: 12px; min-height: 40px; gap: 10px }
 #account-menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 8px }
 .account-saved {
   position: fixed; z-index: 70; top: 18px; left: 50%; transform: translateX(-50%); pointer-events: none;

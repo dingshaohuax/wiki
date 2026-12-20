@@ -145,8 +145,8 @@ function App({ page: route }: { page: 'home' | 'recent' | 'books' | 'book' | 'ar
     </Suspense>}
     {managing && session && ((page === 'profile' ? session.userId : session.admin)
       ? <Suspense fallback={<div className="notice">正在加载…</div>}>
-        {page === 'profile' ? <Profile onSaved={({ avatar }) => {
-          setSession({ ...session, avatar })
+        {page === 'profile' ? <Profile onSaved={({ avatar, nickname }) => {
+          setSession({ ...session, avatar, nickname })
           setAccount({ saved: '个人资料已保存' })
         }} /> : page === 'users' ? <Users /> : page === 'cleanup' ? <Cleanup /> : <Settings />}
       </Suspense>

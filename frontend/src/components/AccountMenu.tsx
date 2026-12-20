@@ -6,6 +6,7 @@ export default function AccountMenu({ session, onDocuments, onSecurity, onLogout
   session: Session; onDocuments: () => void; onSecurity: () => void; onLogout: () => void
 }) {
   const { pathname, search, hash, state } = useLocation()
+  const displayName = session.nickname?.trim() || session.username
   // 在管理页之间切换时，保留最初进入管理页的知识库位置。
   const returnState = pathname.startsWith('/admin/') || pathname === '/account/profile' ? state : { from: pathname + search + hash, returnState: state }
   return <>
@@ -16,7 +17,7 @@ export default function AccountMenu({ session, onDocuments, onSecurity, onLogout
     </button>
     <div id="account-menu" className="reader-menu" role="group" aria-label="用户菜单" popover="auto"
       onClick={e => { if ((e.target as Element).closest('a, button')) e.currentTarget.hidePopover() }}>
-      {session.username && <strong title={session.username}>{session.username}</strong>}
+      {displayName && <strong title={displayName}>{displayName}</strong>}
       <NavLink end to={'/' + session.username}><LuHouse />我的主页</NavLink>
       <NavLink to="/account/profile" state={returnState}><LuUserRoundPen />个人资料</NavLink>
       {session.admin && <>

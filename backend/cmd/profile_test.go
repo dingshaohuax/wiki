@@ -31,8 +31,9 @@ func checkProfileBooks(t *testing.T, request wikiRequest, admin, member *http.Co
 	const profile = `{"nickname":"同名","bio":"","avatar":"","banner":""}`
 	request("PUT", "profile", profile, admin, 200)
 	request("PUT", "profile", profile, member, 200)
-	if !strings.Contains(request("GET", "session", "", member, 200).Body.String(), `"username":"writer"`) {
-		t.Fatal("登录会话缺少用户名")
+	session := request("GET", "session", "", member, 200).Body.String()
+	if !strings.Contains(session, `"username":"writer"`) || !strings.Contains(session, `"nickname":"同名"`) {
+		t.Fatal("登录会话缺少用户名或昵称")
 	}
 
 	const guide = `{"categoryId":1,"path":"guide","title":"甲的指南","description":"","cover":"","position":0}`

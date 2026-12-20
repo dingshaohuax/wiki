@@ -1,5 +1,5 @@
 export type Session = {
-  userId: number; allowRegistration: boolean; requireApproval: boolean; avatar?: string
+  userId: number; allowRegistration: boolean; requireApproval: boolean; avatar?: string; nickname?: string
   admin: boolean; username?: string; loginEnabled: boolean; passwordEnabled: boolean; passwordNeedsCode?: boolean
   artalkServer?: string; artalkSite?: string; commentAdmin?: boolean
 }

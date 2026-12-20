@@ -30,6 +30,7 @@ type account struct {
 	Email           string
 	IsAdmin         bool
 	Username        string
+	Nickname        string
 	Avatar          string
 	PasswordEnabled bool
 	SessionVersion  string
@@ -50,7 +51,7 @@ func (a *Auth) loadAccount(ctx context.Context, field string, value any) (accoun
 		}
 		return current, nil
 	}
-	err := a.db.WithContext(ctx).Table("users").Select("id, email, username, avatar, is_admin, salt <> '' AS password_enabled, session_version").
+	err := a.db.WithContext(ctx).Table("users").Select("id, email, username, nickname, avatar, is_admin, salt <> '' AS password_enabled, session_version").
 		Where("NOT disabled").Where(map[string]any{field: value}).Scan(&current).Error
 	return current, err
 }

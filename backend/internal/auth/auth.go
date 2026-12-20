@@ -239,6 +239,7 @@ type cookieOutput struct {
 	Cookie http.Cookie `header:"Set-Cookie"`
 }
 
+			Nickname          string `json:"nickname,omitempty"`
 func (a *Auth) cookie(token string, maxAge int) *cookieOutput {
 	return &cookieOutput{Cookie: http.Cookie{
 		Name: cookieName, Value: token, MaxAge: maxAge, Path: "/api/",
@@ -257,6 +258,7 @@ func (a *Auth) registrationSettings(ctx context.Context) (RegistrationSettings, 
 		return settings, nil
 	}
 	if err := a.db.WithContext(ctx).Table("site_settings").Select("allow_registration, require_approval").
+			out.Body.Nickname = current.Nickname
 		Where("singleton").Take(&settings).Error; err != nil {
 		return settings, huma.Error503ServiceUnavailable("读取注册设置失败")
 	}
