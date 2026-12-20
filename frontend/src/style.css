@@ -128,7 +128,16 @@ button, a { -webkit-tap-highlight-color: transparent }
 }
 .profile-title { display: flex; align-items: center; gap: .4em; letter-spacing: normal }
 .profile-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.profile-name small { display: block; white-space: normal; margin-top: 3px; color: inherit; opacity: .8; font-size: 14px; font-weight: 400 }
+.profile-name small { display: flex; align-items: center; min-height: 24px; white-space: normal; opacity: .8; font-size: 14px; font-weight: 400 }
+button.share-profile {
+  display: inline-grid; place-items: center; flex: none; width: 30px; height: 24px; border-radius: 6px; font-size: 15px;
+}
+button.share-profile:is(:hover, :focus-visible) { background: color-mix(in srgb, currentColor 12%, transparent) }
+.profile-name small:has(input.share-profile) { flex-wrap: wrap; gap: 4px }
+input.share-profile {
+  min-width: 0; max-width: 100%; padding: 4px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--playground-surface); color: var(--ink); font-size: 14px; font-weight: 400;
+}
 .profile-avatar {
   flex: none; display: grid; place-items: center; width: 1.85em; height: 1.85em; border-radius: 50%;
   color: #fff; background: #367675; box-shadow: 0 0 0 2px #ffffff8a;
@@ -168,8 +177,7 @@ html[data-vizel-theme="dark"] .hero :is(.markdown-description, .stats, .stats sv
 .categories .tab:focus-visible { background: var(--playground-hover, #edf4ff); box-shadow: none }
 .categories .tab[aria-current=page] { font-weight: 650 }
 .categories .tab[aria-current=page]::after { position: absolute; content: ''; inset: auto 0 0; height: 3px; border-radius: 3px; background: var(--accent) }
-.share-profile { margin-left: auto; min-width: 0; height: 36px; white-space: nowrap }
-input.share-profile { max-width: 24em; padding: 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--playground-surface) }
+.categories .back-link { margin-left: auto; min-width: 0; height: 36px; white-space: nowrap }
 .settings .profile-url { margin-top: 14px; color: var(--accent); overflow-wrap: anywhere }
 .library:has(> .wiki-comments) { padding-bottom: 16px }
 .wiki-comments { position: relative }
@@ -295,11 +303,6 @@ input.share-profile { max-width: 24em; padding: 4px; border: 1px solid var(--lin
 .post-meta .meta-separator { font-weight: 700; transform: translateY(-.24em) }
 .post-meta svg { flex: none; font-size: 15px }
 .post-meta time { font-variant-numeric: tabular-nums }
-@media (min-width: 851px) {
-  .post-meta:is(:last-child, :has(+ img[hidden])) {
-    grid-area: 1 / 2 / 3; align-self: center; flex-direction: column; align-items: start; width: 180px; margin: 0 0 0 40px;
-  }
-}
 .recent-docs a:is(:hover, :focus-visible) h2 { color: var(--accent) }
 .notice, .empty { text-align: center; font-size: 15px; padding: 64px 14px; color: var(--muted) }
 .empty > svg { font-size: 42px; color: var(--accent) }
@@ -480,10 +483,6 @@ form:has(.cover-field) label, .cover-selected {
   .book-form :is(header, [role=alert]) { grid-column: 1 / -1 }
   .book-form .category-select { grid-area: 3 / 1 }
   .book-form label:has(.path-field) { grid-area: 4 / 1 }
-}
-@media (max-width: 410px) {
-  .categories:has(button.share-profile) { gap: 10px; padding-right: 2px; mask-image: none }
-  .categories .tab:nth-child(4) + button.share-profile { min-width: 36px; gap: 0; font-size: 0 }
 }
 @media (max-width: 365px) {
   .password-form .code-field .btn { min-width: 6em; padding-inline: 6px }

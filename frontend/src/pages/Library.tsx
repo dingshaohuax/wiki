@@ -4,7 +4,7 @@ import useInfiniteScroll from 'react-infinite-scroll-hook'
 import { Link, NavLink, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import {
   LuArrowLeft, LuArrowRight, LuBookOpen, LuBookPlus, LuCheck, LuClock3, LuEyeOff, LuFileText, LuFolder, LuFolderPlus, LuFolders,
-  LuLink2, LuLockKeyhole, LuPencil,
+  LuLockKeyhole, LuPencil, LuShare2,
 } from 'react-icons/lu'
 import { commentConfig, permissionOf, profileBooksURL, request, type Library as Catalog, type RecentDocument, type Session } from '../api/wiki'
 import { bookURL, documentURL, guestbookURL } from '../api/paths'
@@ -94,7 +94,8 @@ export default function Library({ username, session, search, page, dark }: {
   return <main className="wrap library">
     <SiteBanner title={active?.name ?? profile?.nickname ?? site?.name ?? '知识库'}
       subtitle={active?.description ?? profile?.bio ?? ''}
-      image={active?.cover ?? profile?.banner} category={!!active} profile={active ? undefined : profile}>
+      image={active?.cover ?? profile?.banner} category={!!active} profile={active ? undefined : profile}
+      profileAction={username && !categoryId && <ShareProfile username={username} />}>
       <div className="stats">
         {!active && <span><LuFolders />{categories.length} 个分类</span>}
         <span><LuBookOpen />{collection.length} 本手册</span>
@@ -109,13 +110,12 @@ export default function Library({ username, session, search, page, dark }: {
       <Link className="tab" aria-current={published ? 'page' : undefined} to={published ? from : '/' + username}>最近发布</Link>
       <Link className="tab" aria-current={catalog ? 'page' : undefined} to={catalog ? from : profileBooksURL(username)}>全部手册</Link>
       {(comments || guestbook) && <NavLink className="tab" to={guestbookURL(username)}>留言板</NavLink>}
-      <ShareProfile username={username} />
     </nav> : <nav aria-label="知识库导航" className="categories">
       {!session.userId && <NavLink className="tab" end to="/">首页</NavLink>}
       <NavLink className="tab" to={page === 'recent' ? from : '/recent'}>最近发布</NavLink>
       <NavLink className="tab" to={page === 'books' ? from : '/books'}>全部手册</NavLink>
       {(comments || guestbook) && <NavLink className="tab" to="/guestbook">留言板</NavLink>}
-      {session.username && <Link className="back-link share-profile" to={'/' + session.username}>我的主页<LuArrowRight /></Link>}
+      {session.username && <Link className="back-link" to={'/' + session.username}>我的主页<LuArrowRight /></Link>}
     </nav>}
     {mine && catalog && !categoryId && <div className="manage">
       {newCategory}
@@ -177,11 +177,12 @@ function ShareProfile({ username }: { username: string }) {
       setCopied(false)
     }
   }
+  const label = copied ? '主页链接已复制' : '分享主页'
   return copied === false
     ? <input className="share-profile" aria-label="请手动复制主页链接" readOnly value={url} autoFocus
       onFocus={e => e.currentTarget.select()} onBlur={() => setCopied(undefined)} />
-    : <button className="share-profile back-link" onClick={copy} aria-live="polite" title="分享主页">
-      {copied ? <><LuCheck />已复制</> : <><LuLink2 />分享主页</>}
+    : <button type="button" className="share-profile" onClick={copy} aria-live="polite" aria-label={label} title={label}>
+      {copied ? <LuCheck aria-hidden /> : <LuShare2 aria-hidden />}
     </button>
 }
 
