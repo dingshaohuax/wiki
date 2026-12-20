@@ -44,10 +44,16 @@ type CatalogBook struct {
 	DocumentCount int64 `json:"documentCount"`
 }
 
+type CatalogDocument struct {
+	DocumentSummary
+	Username string `json:"username"`
+}
+
 type Catalog struct {
-	Profile    *Profile      `json:"profile,omitempty"`
-	Categories []Category    `json:"categories"`
-	Books      []CatalogBook `json:"books"`
+	Profile    *Profile          `json:"profile,omitempty"`
+	Categories []Category        `json:"categories"`
+	Books      []CatalogBook     `json:"books"`
+	Standalone []CatalogDocument `json:"standalone"`
 }
 
 type Handbook struct {
@@ -59,10 +65,13 @@ type Handbook struct {
 }
 
 type ArticleView struct {
-	Article *Document         `json:"article,omitempty"`
-	Public  bool              `json:"public"`
-	Locked  *ReadLock         `json:"locked,omitempty"`
-	Menu    []ArticleMenuItem `json:"menu,omitempty"`
+	CanEdit      bool              `json:"canEdit"`
+	Username     string            `json:"username,omitempty"`
+	CategoryName string            `json:"categoryName,omitempty"`
+	Article      *Document         `json:"article,omitempty"`
+	Public       bool              `json:"public"`
+	Locked       *ReadLock         `json:"locked,omitempty"`
+	Menu         []ArticleMenuItem `json:"menu,omitempty"`
 }
 
 type ArticleMenuItem struct {
@@ -72,9 +81,10 @@ type ArticleMenuItem struct {
 }
 
 type NewDocument struct {
-	BookID    int64  `json:"bookId" minimum:"1"`
-	SectionID *int64 `json:"sectionId,omitempty" nullable:"true" minimum:"1"`
-	ParentID  *int64 `json:"parentId,omitempty" nullable:"true" minimum:"1"`
+	BookID     int64  `json:"bookId,omitempty" minimum:"0"`
+	CategoryID int64  `json:"categoryId,omitempty" minimum:"0"`
+	SectionID  *int64 `json:"sectionId,omitempty" nullable:"true" minimum:"1"`
+	ParentID   *int64 `json:"parentId,omitempty" nullable:"true" minimum:"1"`
 	DocumentDraft
 }
 
@@ -83,12 +93,21 @@ type EditDocument struct {
 	DocumentDraft
 }
 
+func documentsWithOwner(db *gorm.DB) *gorm.DB {
+	return db.Model(&Document{}).
+		Joins("LEFT JOIN books b ON b.id = documents.book_id").
+		Joins("JOIN users u ON u.id = documents.user_id")
+}
+
 // PublicDocuments 始终按访客权限查询，管理员打开公开链接也不例外。
 func PublicDocuments(db *gorm.DB) *gorm.DB {
-	return db.Model(&Document{}).Where(publicDocument).
-		Joins("JOIN books b ON b.id = documents.book_id AND b.visible AND b.view_pwd = ''").
-		Joins("JOIN users u ON u.id = b.user_id")
+	return documentsWithOwner(db).Where(publicDocument).
+		Where("(documents.book_id IS NULL OR (b.visible AND b.view_pwd = ''))")
 }
+
+const listedCategory = `(EXISTS (SELECT FROM books WHERE category_id = categories.id AND ` + listed + `)
+	OR EXISTS (SELECT FROM documents WHERE book_id IS NULL AND user_id = categories.user_id
+		AND category_id = categories.id AND ` + listed + `))`
 
 const bookFields = "id, category_id, title, description, cover, path, position, " +
 	"(SELECT username FROM users WHERE id = books.user_id) AS username, " + accessFields
@@ -103,6 +122,7 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 		q := db.WithContext(ctx)
 		books := q.Model(&Book{})
 		categories := q.Model(&Category{})
+		standalone := q.Model(&Document{}).Where("book_id IS NULL")
 		count := q.Model(&Document{}).Select("count(*)").Where("book_id = books.id")
 		if in.Username != "" {
 			profile, err := LoadProfile(q, in.Username)
@@ -112,13 +132,19 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 			out.Body.Profile = &profile
 			books = books.Where("user_id = ?", profile.ID)
 			categories = categories.Where("user_id = ?", profile.ID)
+			standalone = standalone.Where("user_id = ?", profile.ID)
 		}
 		if out.Body.Profile == nil || out.Body.Profile.ID != auth.UserID(ctx) {
 			books = books.Where(listed)
-			categories = categories.Where("EXISTS (SELECT FROM books WHERE category_id = categories.id AND " + listed + ")")
+			categories = categories.Where(listedCategory)
+			standalone = standalone.Where(listed)
 			count = count.Where(visibleDocument)
 		}
 		if err := categories.Order("id").Find(&out.Body.Categories).Error; err != nil {
+			return nil, httpError(err)
+		}
+		if err := standalone.Select(summaryFields + ", (SELECT username FROM users WHERE id = documents.user_id) AS username").
+			Order("updated_at DESC, id DESC").Find(&out.Body.Standalone).Error; err != nil {
 			return nil, httpError(err)
 		}
 		err := books.Select(bookFields+", (?) AS document_count", count).
@@ -178,10 +204,13 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 			query.Set("atk_notify_key", in.NotifyKey)
 		}
 		location := url.URL{Path: "/" + doc.Username + "/" + doc.Path + "/" + doc.DocKey, RawQuery: query.Encode()}
+		if doc.Path == "" {
+			location.Path = "/article/" + strconv.FormatInt(in.ID, 10)
+		}
 		return &documentLink{location.String(), "no-store"}, nil
 	}, func(op *huma.Operation) { op.DefaultStatus = http.StatusFound })
 
-	// 独立阅读始终排除隐藏内容，解锁前只返回下一步所需的目标。
+	// 作者可在永久地址继续编写独立文档。手册分享和访客阅读都排除隐藏内容。
 	type articleInput struct {
 		ID   int64 `path:"id" minimum:"1"`
 		Root int64 `query:"root" minimum:"1"`
@@ -198,7 +227,7 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 		var out body[Document]
 		q := db.WithContext(ctx)
 		if userID := auth.UserID(ctx); userID != 0 {
-			own := q.Where(ownedBook, userID)
+			own := q.Where("user_id = ?", userID)
 			if in.ReadOnly {
 				own = own.Where(visibleDocument)
 			}
@@ -246,7 +275,7 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 		// PostgreSQL 18 单独用 restrict_violation 表示 ON DELETE RESTRICT。
 		var pgErr interface{ SQLState() string }
 		if errors.Is(result.Error, gorm.ErrForeignKeyViolated) || (errors.As(result.Error, &pgErr) && pgErr.SQLState() == "23001") {
-			return nil, huma.Error409Conflict("请先移走或删除分类下的手册")
+			return nil, huma.Error409Conflict("请先移走或删除分类下的手册和独立文档")
 		}
 		return nil, affected(result)
 	})
@@ -264,6 +293,13 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 	allowDocument := func(op *huma.Operation) { op.MaxBodyBytes = 8 << 20 }
 	huma.Post(member, "/api/documents", func(ctx context.Context, in *body[NewDocument]) (*body[Document], error) {
 		d := in.Body
+		if d.BookID == 0 {
+			doc, err := createStandalone(db.WithContext(ctx), d)
+			return &body[Document]{doc}, httpError(err)
+		}
+		if d.CategoryID != 0 {
+			return nil, huma.Error422UnprocessableEntity("手册内的文档不能单独指定分类")
+		}
 		docs, err := appendDocuments(db.WithContext(ctx), ImportDocuments{
 			BookID: d.BookID, ParentID: d.ParentID, SectionID: d.SectionID,
 			Documents: []ImportEntry{{Title: d.Title, Content: d.Content}},
@@ -273,6 +309,11 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 		}
 		return &body[Document]{Document{docs[0], d.Content}}, nil
 	}, created, allowDocument)
+
+	huma.Put(member, "/api/documents/{id}/placement", func(ctx context.Context, in *update[DocumentPlacement]) (*body[DocumentSummary], error) {
+		doc, err := placeDocument(db.WithContext(ctx), in.ID, in.Body)
+		return &body[DocumentSummary]{doc}, httpError(err)
+	})
 
 	huma.Post(member, "/api/documents/{id}/duplicate", func(ctx context.Context, in *update[DuplicateDocument]) (*body[DuplicateResult], error) {
 		result, err := duplicateDocument(db.WithContext(ctx), in.ID, in.Body)
@@ -292,7 +333,7 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 				version = CASE WHEN (title, content) = (new_title, new_content) THEN version ELSE version + 1 END,
 				updated_at = CASE WHEN (title, content) = (new_title, new_content) THEN updated_at ELSE ? END
 			FROM (VALUES (?, ?)) AS draft(new_title, new_content)
-			WHERE id = ? AND version = ? AND `+ownedBook+returningSummary,
+			WHERE id = ? AND version = ? AND user_id = ?`+returningSummary,
 			documentHTML(d.Content), time.Now(), title, d.Content, in.ID, d.Version, auth.UserID(ctx)).Scan(&doc.DocumentSummary)
 		if result.Error == nil && result.RowsAffected == 0 {
 			return nil, huma.Error409Conflict("文档已在别处修改或删除，请保留当前内容并刷新")
@@ -320,7 +361,7 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 	huma.Put(member, "/api/documents/{id}/visibility", func(ctx context.Context, in *update[DocumentVisibility]) (*body[DocumentSummary], error) {
 		var out body[DocumentSummary]
 		result := db.WithContext(ctx).Raw(`UPDATE documents SET visible = ? AND view_pwd = '',
-			view_pwd = CASE WHEN ? THEN view_pwd ELSE '' END WHERE id = ? AND `+ownedBook+returningSummary,
+			view_pwd = CASE WHEN ? THEN view_pwd ELSE '' END WHERE id = ? AND user_id = ?`+returningSummary,
 			in.Body.Visible, in.Body.Visible, in.ID, auth.UserID(ctx)).Scan(&out.Body)
 		return &out, affected(result)
 	})
@@ -377,7 +418,7 @@ func saveBook(db *gorm.DB, id int64, d BookInput) (*body[Book], error) {
 		return &body[Book]{item}, affected(result)
 	}
 	// 单独编辑手册信息时保留访问权限。
-	result := db.Raw(`UPDATE books SET category_id = ?, title = ?, description = ?, cover = ?,
+	result := db.Raw(`UPDATE books SET category_id = nullif(?::bigint, 0), title = ?, description = ?, cover = ?,
 		path = ?, position = ?, visible = coalesce(?, visible) AND view_pwd = '',
 		view_pwd = CASE WHEN ? IS FALSE THEN '' ELSE view_pwd END WHERE id = ? AND user_id = ? RETURNING `+bookFields,
 		d.CategoryID, d.Title, d.Description, d.Cover, d.Path, d.Position, d.Visible, d.Visible, id, userID).Scan(&item)

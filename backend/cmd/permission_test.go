@@ -202,13 +202,13 @@ func checkPermissions(t *testing.T, tx *gorm.DB, handler http.Handler, admin *ht
 func checkArticleMenu(t *testing.T, tx *gorm.DB, admin *http.Cookie, request wikiRequest) {
 	t.Helper()
 	// 从非顶层的 3 分享。同级按位置排序，隐藏和另设密码的分支下各有公开文档。
-	if err := tx.Exec(`INSERT INTO documents(id, book_id, parent_id, position, title, content, visible) VALUES
-		(5, 1, 4, 1, '加密分支下级', '', true),
-		(6, 1, 3, 3, '修改方案', '其他正文', true),
-		(7, 1, 3, 2, '问题确定', '', true),
-		(8, 1, 6, 1, '方案详情', '详情正文', true),
-		(9, 1, 3, 4, '隐藏分支', '', false),
-		(10, 1, 9, 1, '隐藏分支下级', '', true)`).Error; err != nil {
+	if err := tx.Exec(`INSERT INTO documents(id, user_id, book_id, parent_id, position, title, content, visible) VALUES
+		(5, 1, 1, 4, 1, '加密分支下级', '', true),
+		(6, 1, 1, 3, 3, '修改方案', '其他正文', true),
+		(7, 1, 1, 3, 2, '问题确定', '', true),
+		(8, 1, 1, 6, 1, '方案详情', '详情正文', true),
+		(9, 1, 1, 3, 4, '隐藏分支', '', false),
+		(10, 1, 1, 9, 1, '隐藏分支下级', '', true)`).Error; err != nil {
 		t.Fatal(err)
 	}
 	const protect = `{"permission":"password","password":"secret"}`

@@ -37,12 +37,12 @@ func TestDocumentSEO(t *testing.T) {
 		INSERT INTO categories(name) VALUES ('开发');
 		INSERT INTO books(category_id, title, path, visible) VALUES
 			(1, '前端开发手册', 'vue', true), (1, '内部手册', 'private', false), (1, '其他', 'other', true);
-		INSERT INTO documents(book_id, parent_id, slug, title, content, visible) VALUES
-			(1, NULL, '入门', 'Vue & Go', E'**公开正文**\n\n<script>alert(1)</script>\n\n[链接](javascript:alert(1))', true),
-			(1, NULL, 'hidden', '内部章节', '内部正文', false),
-			(1, 2, NULL, '内部子章节', '内部正文', true),
-			(2, NULL, NULL, '内部草稿', '内部正文', true),
-			(1, NULL, NULL, '新文档', E'![](/logo.svg)\n\n图片后的第一段', true);
+		INSERT INTO documents(user_id, book_id, parent_id, slug, title, content, visible) VALUES
+			(1, 1, NULL, '入门', 'Vue & Go', E'**公开正文**\n\n<script>alert(1)</script>\n\n[链接](javascript:alert(1))', true),
+			(1, 1, NULL, 'hidden', '内部章节', '内部正文', false),
+			(1, 1, 2, NULL, '内部子章节', '内部正文', true),
+			(1, 2, NULL, NULL, '内部草稿', '内部正文', true),
+			(1, 1, NULL, NULL, '新文档', E'![](/logo.svg)\n\n图片后的第一段', true);
 		UPDATE documents SET html = '<p id="cached"><strong>公开正文</strong></p>' WHERE id = 1`).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestDocumentSEO(t *testing.T) {
 		INSERT INTO users (email, username, nickname) VALUES ('test@example.com', 'apix', '丁 & 丁');
 		INSERT INTO categories (user_id, name) VALUES (2, '开发');
 		INSERT INTO books (user_id, category_id, title, path) VALUES (2, 2, '同名手册', 'vue');
-		INSERT INTO documents (book_id, title, content, slug) VALUES (4, '另一篇', '独立正文', '入门');
+		INSERT INTO documents (user_id, book_id, title, content, slug) VALUES (2, 4, '另一篇', '独立正文', '入门');
 	`).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -237,5 +237,16 @@ func TestDocumentSEO(t *testing.T) {
 	}
 	if res := get("/owner/private"); res.Code != 200 || res.Header().Get("X-Robots-Tag") != "noindex" || strings.Contains(res.Body.String(), "内部手册") {
 		t.Fatal("隐藏手册应只返回前端入口")
+	}
+	// 从手册移出后，永久地址成为唯一公开正文。原手册路径和编辑链接不能被收录。
+	if err := tx.Exec("UPDATE documents SET book_id = NULL, slug = NULL WHERE id = 6").Error; err != nil {
+		t.Fatal(err)
+	}
+	standalone := get("/article/6")
+	if standalone.Code != 200 || standalone.Header().Get("X-Robots-Tag") != "" ||
+		!strings.Contains(standalone.Body.String(), `rel="canonical" href="https://wiki.example.com/article/6"`) ||
+		!strings.Contains(standalone.Body.String(), "独立正文") ||
+		get("/article/6?edit=1").Header().Get("X-Robots-Tag") != "noindex" || get("/apix/vue/6").Code != 404 {
+		t.Fatal("文档移出手册后未正确切换收录地址")
 	}
 }

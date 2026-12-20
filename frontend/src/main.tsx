@@ -57,7 +57,7 @@ function App({ page: route }: { page: 'home' | 'recent' | 'books' | 'book' | 'ar
   const brandClicks = useRef({ count: 0, last: 0 })
   const articleRoot = params.get('root') || id
   const search = params.get('q') ?? ''
-  const searchLabel = page === 'books' ? '搜索手册' : username ? '搜索文档' : '搜索文档、手册、作者'
+  const searchLabel = page === 'books' ? '搜索手册、独立文档' : username ? '搜索文档' : '搜索文档、手册、作者'
   const input = useRef<HTMLInputElement>(null)
 
   function handleBrandClick(e: MouseEvent<HTMLAnchorElement>) {
@@ -85,7 +85,7 @@ function App({ page: route }: { page: 'home' | 'recent' | 'books' | 'book' | 'ar
       syncDocumentPage()
     }
     if (username && !reading) return
-    const title = { home: '首页', recent: '最近发布', books: '全部手册', book: '手册', article: '独立阅读',
+    const title = { home: '首页', recent: '最近发布', books: '知识库', book: '手册', article: '独立阅读',
       guestbook: '留言板', documents: '文档设置', cleanup: '资源清理', settings: '站点设置', users: '用户管理', profile: '基本资料', security: '账户安全' }
     document.title = title[page] + titleSuffix
   }, [page, username, titleSuffix])
@@ -116,7 +116,9 @@ function App({ page: route }: { page: 'home' | 'recent' | 'books' | 'book' | 'ar
         {standalone ? <div className="brand">{brand}</div>
           : <Link to="/" className="brand" onClick={handleBrandClick} onBlur={() => { brandClicks.current.count = 0 }}>{brand}</Link>}
         {home && <a className="landing-github" href="https://github.com/dingshaohuax/wiki" target="_blank" rel="noreferrer" aria-label="GitHub 源码"><FaGithub /></a>}
-        {page === 'book' && <Link to={state?.from ?? '/' + encodeURIComponent(username)} className="back-link" aria-label="返回知识库"><LuArrowLeft /><span>知识库</span></Link>}
+        {(page === 'book' || (standalone && (state?.from || session?.username))) &&
+          <Link to={state?.from ?? '/' + encodeURIComponent(username || session?.username || '') + '?view=books'}
+            className="back-link" aria-label="返回知识库"><LuArrowLeft /><span>知识库</span></Link>}
         {(page === 'recent' || page === 'books') && <label className="search">
           <LuSearch />
           <input ref={input} placeholder={searchLabel + '…'} aria-label={searchLabel} value={search}

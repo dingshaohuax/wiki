@@ -266,10 +266,12 @@ func appendDocuments(db *gorm.DB, batch ImportDocuments) ([]DocumentSummary, err
 	// 在锁定手册前完成渲染，随后将 Markdown 和 HTML 一起写入。
 	type storedDocument struct {
 		Document
-		HTML string
+		UserID int64
+		HTML   string
 	}
 	docs := make([]storedDocument, len(entries))
 	for i, entry := range entries {
+		docs[i].UserID = auth.UserID(db.Statement.Context)
 		docs[i].Content = entry.Content
 		docs[i].HTML = documentHTML(entry.Content)
 	}
@@ -314,7 +316,8 @@ func appendDocuments(db *gorm.DB, batch ImportDocuments) ([]DocumentSummary, err
 func duplicateDocument(db *gorm.DB, id int64, input DuplicateDocument) (DuplicateResult, error) {
 	var result DuplicateResult
 	var source Document
-	if err := db.Select("title, content, version").Where(ownedBook, auth.UserID(db.Statement.Context)).Take(&source, id).Error; err != nil {
+	userID := auth.UserID(db.Statement.Context)
+	if err := db.Select("title, content, version").Where("user_id = ?", userID).Take(&source, id).Error; err != nil {
 		return result, err
 	}
 	// 客户端只标记需要换址的资源，去掉标记后必须与已保存的正文完全一致。
@@ -343,16 +346,20 @@ func duplicateDocument(db *gorm.DB, id int64, input DuplicateDocument) (Duplicat
 
 	// 正文渲染期间不占用写锁。锁定后复核版本，并按原文档的最新位置插入同级副本。
 	err = db.Transaction(func(tx *gorm.DB) error {
-		bookID, err := lockBook(tx, "document", id)
+		current, err := lockDocument(tx, id, 0)
 		if err != nil {
-			return err
-		}
-		var current Document
-		if err := tx.Select("parent_id, section_id, version").Clauses(clause.Locking{Strength: "UPDATE"}).Take(&current, id).Error; err != nil {
 			return err
 		}
 		if current.Version != input.Version {
 			return huma.Error409Conflict(changed)
+		}
+		result.Document.Content = content
+		bookID := current.BookID
+		if bookID == 0 {
+			result.DocumentList = DocumentList{Documents: []DocumentSummary{}, Sections: []Section{}}
+			return tx.Raw(`INSERT INTO documents (id, user_id, category_id, title, content, html, visible)
+				VALUES (?, ?, nullif(?::bigint, 0), ?, ?, ?, false)`+returningSummary,
+				targetID, userID, current.CategoryID, title, content, html).Scan(&result.Document.DocumentSummary).Error
 		}
 		order, err := loadOrder(tx, bookID)
 		if err != nil {
@@ -364,10 +371,9 @@ func duplicateDocument(db *gorm.DB, id int64, input DuplicateDocument) (Duplicat
 		if err != nil {
 			return err
 		}
-		result.Document.Content = content
-		if err := tx.Raw(`INSERT INTO documents (id, book_id, parent_id, section_id, title, content, html, visible, position)
-			VALUES (?, ?, ?, ?, ?, ?, ?, false, ?)`+returningSummary,
-			targetID, bookID, current.ParentID, current.SectionID, title, content, html, position).Scan(&result.Document.DocumentSummary).Error; err != nil {
+		if err := tx.Raw(`INSERT INTO documents (id, user_id, book_id, parent_id, section_id, title, content, html, visible, position)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, false, ?)`+returningSummary,
+			targetID, userID, bookID, current.ParentID, current.SectionID, title, content, html, position).Scan(&result.Document.DocumentSummary).Error; err != nil {
 			return err
 		}
 		return listDirectory(tx, bookID, true, false, &result.DocumentList)
@@ -377,7 +383,7 @@ func duplicateDocument(db *gorm.DB, id int64, input DuplicateDocument) (Duplicat
 
 var slugPattern = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(-[\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*$`)
 
-const summaryFields = `id, book_id, parent_id, section_id, slug, title, position, version, updated_at, ` + accessFields
+const summaryFields = `id, book_id, category_id, parent_id, section_id, slug, title, position, version, updated_at, ` + accessFields
 const returningSummary = ` RETURNING ` + summaryFields
 
 func normalizeSlug(value string) string {
@@ -391,7 +397,7 @@ func setSlug(db *gorm.DB, id int64, value string) (DocumentSummary, error) {
 	if slug != "" && (utf8.RuneCountInString(slug) > 80 || !slugPattern.MatchString(slug) || strings.Trim(slug, "0123456789") == "") {
 		return doc, huma.Error422UnprocessableEntity("路径最多 80 字，可用文字、数字和短横线，不能为纯数字")
 	}
-	result := db.Raw(`UPDATE documents SET slug = nullif(?, '') WHERE id = ? AND `+ownedBook+returningSummary, slug, id, auth.UserID(db.Statement.Context)).Scan(&doc)
+	result := db.Raw(`UPDATE documents SET slug = nullif(?, '') WHERE id = ? AND user_id = ? AND book_id IS NOT NULL`+returningSummary, slug, id, auth.UserID(db.Statement.Context)).Scan(&doc)
 	var pgErr interface{ SQLState() string }
 	if errors.Is(result.Error, gorm.ErrDuplicatedKey) || (errors.As(result.Error, &pgErr) && pgErr.SQLState() == "23505") {
 		return doc, huma.Error409Conflict("本手册已使用这个文档路径")
@@ -401,16 +407,16 @@ func setSlug(db *gorm.DB, id int64, value string) (DocumentSummary, error) {
 
 func deleteDocument(db *gorm.DB, id int64, cascade bool) error {
 	return db.Transaction(func(tx *gorm.DB) error {
-		bookID, err := lockBook(tx, "document", id)
+		doc, err := lockDocument(tx, id, 0)
 		if err != nil {
 			return err
 		}
-		if !cascade {
-			var children int64
-			if err := tx.Model(&Document{}).Where("book_id = ? AND parent_id = ?", bookID, id).Count(&children).Error; err != nil {
+		if !cascade && doc.BookID != 0 {
+			children, err := hasChildren(tx, doc)
+			if err != nil {
 				return err
 			}
-			if children > 0 {
+			if children {
 				return huma.Error409Conflict("文档包含子文档，请确认是否一起删除")
 			}
 		}

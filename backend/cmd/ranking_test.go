@@ -69,9 +69,9 @@ func checkRankings(t *testing.T, tx *gorm.DB, owner *http.Cookie, request wikiRe
 	if err := tx.Exec(`INSERT INTO users (id, email, username) VALUES (9, 'writer@example.com', 'writer');
 		INSERT INTO categories (id, user_id, name) VALUES (9, 9, '分类');
 		INSERT INTO books (id, user_id, category_id, path, title) VALUES (9, 9, 9, 'public', '另一手册');
-		INSERT INTO documents (id, book_id, title) VALUES (9, 9, '另一篇');
-		INSERT INTO documents (id, book_id, parent_id, title, created_at)
-			VALUES (8, 1, 2, '旧文档', now() - interval '2 days')`).Error; err != nil {
+		INSERT INTO documents (id, user_id, book_id, title) VALUES (9, 9, 9, '另一篇');
+		INSERT INTO documents (id, user_id, book_id, parent_id, title, created_at)
+			VALUES (8, 1, 1, 2, '旧文档', now() - interval '2 days')`).Error; err != nil {
 		t.Fatal(err)
 	}
 	docs := []entry{{9, 3, 0}, {4, 0, 5}, {1, 1, 0}, {3, 0, 2}, {2, 0, 2}}

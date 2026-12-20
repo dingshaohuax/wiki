@@ -18,8 +18,7 @@ func referencedAssets(db *gorm.DB, userID int64, assets []dogecloud.Asset) (map[
 		return used, nil
 	}
 	index := indexAssetNames(assets)
-	rows, err := db.Raw(`SELECT d.content, coalesce(d.html, '') FROM documents d
-		JOIN books b ON b.id = d.book_id WHERE b.user_id = ?
+	rows, err := db.Raw(`SELECT content, coalesce(html, '') FROM documents WHERE user_id = ?
 		UNION ALL SELECT cover, '' FROM categories WHERE user_id = ?
 		UNION ALL SELECT cover, '' FROM books WHERE user_id = ?
 		UNION ALL SELECT avatar, banner FROM users WHERE id = ?

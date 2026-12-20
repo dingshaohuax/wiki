@@ -432,8 +432,8 @@ func copyAssetLinks(ctx context.Context, db *gorm.DB, storage *dogecloud.Client,
 		     WHEN refs.pos <> '-1' AND documents.content !~ refs.pattern THEN 'removed'
 		     ELSE '' END AS source_state
 		FROM (VALUES ?) AS refs(doc_id, pos, pattern)
-		LEFT JOIN (documents JOIN books b ON b.id = documents.book_id AND b.user_id = ?)
-			ON documents.id = refs.doc_id::bigint
+		LEFT JOIN documents ON documents.id = refs.doc_id::bigint AND documents.user_id = ?
+		LEFT JOIN books b ON b.id = documents.book_id
 		ORDER BY refs.pos::int`, values, auth.UserID(ctx)).Scan(&rows).Error
 	if err != nil {
 		return copyResult{}, err
@@ -517,8 +517,7 @@ func authorizeAsset(db *gorm.DB, scope, ref string, owner int64) (int64, error) 
 			return owner, nil
 		}
 		var found int
-		return owner, affected(db.Model(&Category{}).Where(`user_id = ? AND cover = ? AND EXISTS (
-			SELECT 1 FROM books WHERE books.category_id = categories.id AND `+listed+")", owner, link).
+		return owner, affected(db.Model(&Category{}).Where("user_id = ? AND cover = ? AND "+listedCategory, owner, link).
 			Select("1").Limit(1).Scan(&found))
 	case bookCover:
 		if userID == owner {

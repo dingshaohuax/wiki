@@ -34,7 +34,7 @@ type Category struct {
 func (Category) TableName() string { return "categories" }
 
 type BookDraft struct {
-	CategoryID  int64  `json:"categoryId" minimum:"1"`
+	CategoryID  int64  `json:"categoryId" required:"false" minimum:"0" gorm:"default:null"`
 	Title       string `json:"title" maxLength:"120"`
 	Description string `json:"description" maxLength:"500"`
 	Cover       string `json:"cover" maxLength:"2048"`
@@ -78,11 +78,12 @@ type DocumentDraft struct {
 }
 
 type DocumentSummary struct {
-	ID        int64   `json:"id"`
-	BookID    int64   `json:"bookId"`
-	SectionID *int64  `json:"sectionId"`
-	ParentID  *int64  `json:"parentId"`
-	Slug      *string `json:"slug"`
+	ID         int64   `json:"id"`
+	BookID     int64   `json:"bookId"`
+	CategoryID int64   `json:"categoryId" gorm:"default:null"`
+	SectionID  *int64  `json:"sectionId"`
+	ParentID   *int64  `json:"parentId"`
+	Slug       *string `json:"slug"`
 	Access
 	Locked    bool      `json:"locked,omitempty" gorm:"-"`
 	Title     string    `json:"title"`

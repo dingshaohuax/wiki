@@ -27,7 +27,8 @@ export default function CatalogDialog({ edit, data, selected, close, done }: {
   const [busy, setBusy] = useState(false)
   const [confirmName, setConfirmName] = useState<string>()
   const deleting = confirmName !== undefined
-  const blocked = category && data.books.some(b => b.categoryId === item?.id)
+  const blocked = category && item && (data.books.some(b => b.categoryId === item.id)
+    || data.standalone.some(d => d.categoryId === item.id))
 
   useEffect(() => () => upload.current?.abort(), [])
   useEffect(() => {
@@ -83,7 +84,7 @@ export default function CatalogDialog({ edit, data, selected, close, done }: {
     className={deleting ? 'modal deleting' : category ? 'modal' : 'modal book-form'}
     confirmLabel={deleting ? '确认删除' : '保存'} confirmDisabled={deleting && confirmName !== name}
     headerStart={item && !deleting && <button type="button" className="md-editor-dialog-button danger"
-      aria-label="删除" title={blocked ? '需要先移走分类下的手册' : '删除' + label} disabled={busy || blocked}
+      aria-label="删除" title={blocked ? '需要先移走分类下的手册和独立文档' : '删除' + label} disabled={busy || blocked}
       onClick={() => { setError(''); setConfirmName('') }}><LuTrash2 aria-hidden /></button>}>
     {!deleting ? <>
       <label>{category ? '名称' : '手册名称'}<input ref={nameInput} required name="name" maxLength={category ? 80 : 120} defaultValue={name} /></label>

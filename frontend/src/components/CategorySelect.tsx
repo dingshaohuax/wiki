@@ -2,9 +2,10 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { LuCheck, LuChevronDown } from 'react-icons/lu'
 import type { Category } from '../api/wiki'
 
-export default function CategorySelect({ categories, defaultValue }: {
+export default function CategorySelect({ categories: choices, defaultValue }: {
   categories: Category[]; defaultValue?: number
 }) {
+  const categories = [{ id: 0, name: '未分类' }, ...choices]
   const id = useId()
   const list = useRef<HTMLDivElement>(null)
   const [value, setValue] = useState(defaultValue)
@@ -19,7 +20,7 @@ export default function CategorySelect({ categories, defaultValue }: {
     return () => cancelAnimationFrame(frame)
   }, [active])
 
-  function choose(category: Category) {
+  function choose(category: { id: number }) {
     setValue(category.id)
     list.current?.hidePopover()
   }
@@ -47,13 +48,13 @@ export default function CategorySelect({ categories, defaultValue }: {
     <label>
       <span id={id}>所属分类</span>
       <button type="button" role="combobox" aria-labelledby={id} aria-controls={id + '-list'}
-        aria-expanded={active !== undefined} aria-required="true" disabled={!current}
+        aria-expanded={active !== undefined}
         aria-activedescendant={active === undefined ? undefined : id + '-' + active}
         popoverTarget={id + '-list'} onKeyDown={navigate}>
-        <span>{current?.name}</span><LuChevronDown aria-hidden />
+        <span>{current.name}</span><LuChevronDown aria-hidden />
       </button>
     </label>
-    <input type="hidden" name="category" value={current?.id ?? ''} />
+    <input type="hidden" name="category" value={current.id} />
     <div ref={list} id={id + '-list'} popover="auto" role="listbox" aria-labelledby={id}
       onBeforeToggle={e => setActive(e.newState === 'open' ? selected : undefined)}
       onMouseDown={e => e.preventDefault()}>

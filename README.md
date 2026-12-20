@@ -5,7 +5,7 @@
 
 <p align="center">
   <strong>可独立部署的 Markdown 知识库</strong><br />
-  一个站点支持多位作者独立写作，按手册或章节选择公开、密码访问或隐藏。
+  支持多位作者直接写单篇文档、按分类整理或编成手册，可选择公开、密码访问或隐藏。
 </p>
 
 <p align="center">
@@ -29,6 +29,10 @@
 3. 运行 `task dev`，打开 [http://localhost:5174/](http://localhost:5174/)。
 
 本地写作时，设置 `USER_EMAIL`、`USER_USERNAME` 和 `AUTH_LOG_CODE=true` 后重启。点击首页右上角「登录」，输入邮箱并点「获取验证码」，用终端里的验证码登录。详见[本地运行](https://dingshaohuax.github.io/wiki/getting-started/)。
+
+登录后从「我的主页」点「写文档」即可开始，独立文档默认仅自己可见。打开「知识库」可继续编辑，也可以将文档移入手册。移动后，`/article/{文档 ID}` 和站内附件地址保持不变。
+
+**已有站点升级独立文档功能**时请先备份。关闭自动迁移的站点需在启动新版前执行 [升级脚本](deploy/upgrade-independent-documents.sql)。启用 Artalk 评论权限策略时还要[更新评论视图](deploy/README.md#升级独立文档)。
 
 ## 开放注册
 

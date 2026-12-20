@@ -23,7 +23,7 @@ Wiki 用 React 提供阅读和编辑界面，Go 负责权限校验、业务规�
 ## 保存一篇文档
 
 1. **提交草稿。** 点击保存时，阅读器调用 [`useDocument.ts`](https://github.com/dingshaohuax/wiki/blob/main/frontend/src/pages/useDocument.ts) 的 `flush(true)`。自动保存也走同一条路径。请求 `PUT /api/documents/{id}` 携带标题、Markdown 正文和当前版本号。
-2. **校验并写入。** [`library/handler.go`](https://github.com/dingshaohuax/wiki/blob/main/backend/internal/library/handler.go) 在登录用户路由组里处理请求，写入时按手册所属用户校验权限。校验标题和正文后，后端生成[首屏 HTML](../seo/)，按文档 ID 和版本号更新同一行。只有标题或正文改变时才递增版本号并更新修改时间。
+2. **校验并写入。** [`library/handler.go`](https://github.com/dingshaohuax/wiki/blob/main/backend/internal/library/handler.go) 在登录用户路由组里处理请求，写入时按文档作者校验权限。校验标题和正文后，后端生成[首屏 HTML](../seo/)，按文档 ID 和版本号更新同一行。标题、正文或归属改变时会递增版本号并更新修改时间。独立文档有可选的分类，章节通过手册继承分类。数据库用复合外键保证文档、手册和分类的作者一致。
 3. **保留后续输入。** 保存成功后，前端将服务端返回的版本号和修改时间合入当前草稿。保存期间新输入的文字会留在编辑器里。
 
 如果两个窗口都打开了第 3 版，窗口 A 先修改并保存，文档就更新到第 4 版。此时窗口 B 仍带着第 3 版提交，更新匹配不到记录，后端返回 `409`。窗口 B 会保留草稿并暂停自动保存。文档已被删除时也会得到同样的响应。

@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS categories (
 CREATE TABLE IF NOT EXISTS books (
     id bigserial PRIMARY KEY,
     user_id bigint NOT NULL DEFAULT 1 REFERENCES users(id),
-    category_id bigint NOT NULL,
+    category_id bigint,
     FOREIGN KEY (user_id, category_id) REFERENCES categories(user_id, id) ON DELETE RESTRICT,
     title varchar(120) NOT NULL CHECK (btrim(title) <> ''),
     description varchar(500) NOT NULL DEFAULT '',
@@ -60,7 +60,7 @@ CREATE TABLE IF NOT EXISTS books (
     position integer NOT NULL DEFAULT 0
 );
 
-CREATE INDEX IF NOT EXISTS books_owner_idx ON books(user_id);
+CREATE UNIQUE INDEX IF NOT EXISTS books_owner_id_idx ON books(user_id, id);
 CREATE INDEX IF NOT EXISTS books_category_idx ON books(category_id);
 
 CREATE TABLE IF NOT EXISTS book_sections (
@@ -73,7 +73,9 @@ CREATE TABLE IF NOT EXISTS book_sections (
 
 CREATE TABLE IF NOT EXISTS documents (
     id bigserial PRIMARY KEY,
-    book_id bigint NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    user_id bigint NOT NULL REFERENCES users(id),
+    book_id bigint,
+    category_id bigint,
     section_id bigint,
     parent_id bigint CHECK (parent_id <> id),
     slug varchar(80),
@@ -88,12 +90,38 @@ CREATE TABLE IF NOT EXISTS documents (
     updated_at timestamptz NOT NULL DEFAULT now(),
     UNIQUE (book_id, slug),
     UNIQUE (book_id, id),
+    -- 独立文档可选分类，书内章节通过手册所属分类归档。复合外键阻止跨作者关联。
+    CONSTRAINT documents_owner_book_fk FOREIGN KEY (user_id, book_id) REFERENCES books(user_id, id) ON DELETE CASCADE,
+    CONSTRAINT documents_owner_category_fk FOREIGN KEY (user_id, category_id) REFERENCES categories(user_id, id) ON DELETE RESTRICT,
+    CONSTRAINT documents_placement_check CHECK (book_id IS NULL OR category_id IS NULL),
+    CONSTRAINT documents_tree_check CHECK (book_id IS NOT NULL OR (parent_id IS NULL AND section_id IS NULL)),
     -- 只能关联同一手册的分组。解散分组时保留文档及其所属手册。
     CONSTRAINT documents_section_fk FOREIGN KEY (book_id, section_id) REFERENCES book_sections(book_id, id) ON DELETE SET NULL (section_id),
     -- 子文档和父文档必须属于同一本手册。
     CONSTRAINT documents_parent_fk FOREIGN KEY (book_id, parent_id) REFERENCES documents(book_id, id) ON DELETE CASCADE
 );
 
+-- 兼容开启自动迁移的旧站。关闭自动迁移时使用 deploy/upgrade-independent-documents.sql。
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid = 'documents'::regclass AND attname = 'user_id' AND NOT attisdropped) THEN
+        ALTER TABLE books ALTER COLUMN category_id DROP NOT NULL;
+        DROP INDEX IF EXISTS books_owner_idx;
+        ALTER TABLE documents ADD COLUMN user_id bigint, ADD COLUMN category_id bigint;
+        UPDATE documents d SET user_id = b.user_id FROM books b WHERE b.id = d.book_id;
+        ALTER TABLE documents
+            ALTER COLUMN user_id SET NOT NULL,
+            ADD FOREIGN KEY (user_id) REFERENCES users(id),
+            ALTER COLUMN book_id DROP NOT NULL,
+            DROP CONSTRAINT IF EXISTS documents_book_id_fkey,
+            ADD CONSTRAINT documents_owner_book_fk FOREIGN KEY (user_id, book_id) REFERENCES books(user_id, id) ON DELETE CASCADE,
+            ADD CONSTRAINT documents_owner_category_fk FOREIGN KEY (user_id, category_id) REFERENCES categories(user_id, id) ON DELETE RESTRICT,
+            ADD CONSTRAINT documents_placement_check CHECK (book_id IS NULL OR category_id IS NULL),
+            ADD CONSTRAINT documents_tree_check CHECK (book_id IS NOT NULL OR (parent_id IS NULL AND section_id IS NULL));
+    END IF;
+END $$;
+
+CREATE INDEX IF NOT EXISTS documents_owner_category_idx ON documents(user_id, category_id, id) WHERE book_id IS NULL;
 CREATE INDEX IF NOT EXISTS documents_order_idx ON documents(book_id, position, id);
 CREATE INDEX IF NOT EXISTS documents_parent_idx ON documents(book_id, parent_id, position, id);
 CREATE INDEX IF NOT EXISTS documents_recent_idx

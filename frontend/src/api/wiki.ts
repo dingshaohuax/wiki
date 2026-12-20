@@ -37,14 +37,19 @@ export type Book = Access & {
   username: string; path: string; position: number
 }
 export type BookSection = { id: number; bookId: number; title: string; position: number }
-export type Library = { profile?: Profile; categories: Category[]; books: (Book & { documentCount: number })[] }
+export type Library = {
+  profile?: Profile
+  categories: Category[]
+  books: (Book & { documentCount: number })[]
+  standalone: (DocumentSummary & { username: string })[]
+}
 export type RecentDocument = {
   id: number; title: string; slug: string | null; username: string; bookTitle: string; bookPath: string; bookCover?: string
   excerpt: string; image?: string
   createdAt: string | null; updatedAt: string; version: number
 }
 export type DocumentSummary = Access & {
-  id: number; bookId: number; title: string; position: number; updatedAt: string; version: number
+  id: number; bookId: number; categoryId?: number; title: string; position: number; updatedAt: string; version: number
   parentId: number | null; sectionId: number | null; slug: string | null; locked?: boolean
 }
 export type DocumentNode = DocumentSummary & { children: DocumentNode[] }

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import Editor, { type EditorTheme } from '@dingshaohuax/md-editor'
 import { LuEyeOff } from 'react-icons/lu'
 import { commentConfig, request, type Article, type Session } from '../api/wiki'
@@ -13,10 +13,15 @@ import { articleTarget, articleTree, type ArticleMenuItem } from './articleMenu'
 import { finishReaderBoot, syncDocumentPage } from './documentPage'
 import { MobileChapters, MobileOutline, ReaderHeading, useReaderNavigation } from './readerNavigation'
 
+const Reader = lazy(() => import('./Reader'))
+
 type ArticleView = {
   article?: Article
   menu?: ArticleMenuItem[]
   public: boolean
+  canEdit?: boolean
+  username?: string
+  categoryName?: string
   locked?: { scope: 'book' | 'document'; id: number }
 }
 type Props = { id: string; root: string; appearance: EditorTheme; session?: Session }
@@ -97,6 +102,11 @@ export default function ArticleReader({ id, root, appearance, session }: Props) 
       title={locked.scope === 'book' ? '解锁手册' : String(locked.id) === id ? '解锁本文' : '解锁上级文档'} />
   </main>
   if (!article && !tree) return <ReaderSkeleton standalone />
+  // 作者在永久链接内直接读写独立文档。手册的单篇分享页始终保留原有只读菜单。
+  if (article && !article.bookId && view.canEdit && session?.userId && session.username && session.username === view.username) {
+    return <Reader key={article.id} username={session.username} appearance={appearance} session={session}
+      standalone={article} categoryName={view.categoryName} />
+  }
 
   return <main className={tree ? 'reader-shell' : 'reader-shell reader-standalone'} data-panel={panel}>
     {article && <StandaloneTools article={article} restricted={!view.public} outlineOpen={panel === 'outline'} onToggleOutline={toggleOutline} />}

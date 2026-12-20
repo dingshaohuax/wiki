@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { ancestorKeys, chapterPath, documentTree, findChapter, flatten, itemKey, rootDocuments } from '../src/pages/documentTree.ts'
+import { ancestorKeys, chapterPath, documentTree, findChapter, flatten, itemKey, resolvePlacement, rootDocuments } from '../src/pages/documentTree.ts'
 
 const sections = [
   { id: 1, title: '基础', position: 2 },
@@ -16,6 +16,33 @@ const docs = [
 ]
 const read = outline => flatten(rootDocuments(outline))
 const titles = list => list.map(item => item.title)
+
+test('文档归属互斥，区分同编号的手册和分类，不把失效选项当作未分类', () => {
+  const catalog = { books: [{ id: 1 }], categories: [{ id: 1 }] }
+  const doc = { bookId: 0, categoryId: 1, visible: true }
+  const inBook = resolvePlacement(doc, catalog, 'book-1', false)
+  assert.equal(inBook.book.id, 1)
+  assert.equal(inBook.category, undefined)
+  assert.equal(inBook.access, undefined)
+  assert.equal(resolvePlacement(doc, catalog, '1', false), undefined)
+  assert.equal(resolvePlacement(doc, catalog, 'book-11', false), undefined)
+  assert.equal(resolvePlacement(doc, catalog, '11', false), undefined)
+  assert.equal(resolvePlacement(doc, undefined, '0', false), undefined)
+  assert.equal(resolvePlacement(doc, catalog, '0', false).category, undefined)
+})
+
+test('移出受限上级时默认隐藏，允许显式改为公开或密码访问', () => {
+  const catalog = { books: [{ id: 1 }], categories: [{ id: 1 }] }
+  const doc = { bookId: 1, visible: true }
+  const moved = resolvePlacement(doc, catalog, '1', true)
+  assert.equal(moved.category.id, 1)
+  assert.equal(moved.book, undefined)
+  assert.equal(moved.access, 'hidden')
+  assert.equal(resolvePlacement(doc, catalog, 'book-1', true), undefined)
+  assert.equal(resolvePlacement(doc, catalog, '0', true, 'public').access, 'public')
+  assert.equal(resolvePlacement(doc, catalog, '0', true, 'password').access, 'password')
+  assert.equal(resolvePlacement({ ...doc, visible: false }, catalog, '0', true).access, undefined)
+})
 
 test('展开当前文档的祖先时区分同号分组和文档，保留当前节点自身的折叠状态', () => {
   const outline = documentTree(docs, sections)

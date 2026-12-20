@@ -113,9 +113,9 @@ export default function ReaderTools({ canEdit, mode, article, book, chapters, re
       disabled={disabled || !article} onClick={() => onMode(source ? 'write' : 'source')}>
       <LuCodeXml />{collapsed && switcher}
     </button>
-    <button aria-label="导入" title="导入 Markdown 或 ZIP" disabled={disabled} onClick={onImport}>
+    {book && <button aria-label="导入" title="导入 Markdown 或 ZIP" disabled={disabled} onClick={onImport}>
       <LuUpload />{collapsed && '导入'}
-    </button>
+    </button>}
   </>
 
   return <Toolbar showOutline={!!article && !source} outlineOpen={outlineOpen} onToggleOutline={onToggleOutline}>

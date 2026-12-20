@@ -36,8 +36,8 @@ FROM (VALUES
 JOIN wiki.categories c ON c.name = b.category
 ORDER BY b.pos;
 
-INSERT INTO wiki.documents (book_id, position, title, content)
-SELECT b.id, d.pos, d.title, d.content
+INSERT INTO wiki.documents (user_id, book_id, position, title, content)
+SELECT b.user_id, b.id, d.pos, d.title, d.content
 FROM (VALUES
 ('vue', 10, '从一张可搜索的书单开始', $md$打开书单，输入「山」，只留下《山茶文具店》。清空搜索框，三本书都应该回来。这个小交互很适合用来理解 Vue 3 的响应式系统。
 

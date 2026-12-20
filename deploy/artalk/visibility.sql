@@ -8,8 +8,9 @@ SELECT btrim(:'artalk_site', E' \t\r\n') AS site_name WHERE :'artalk_site' ~ '[^
 BEGIN;
 CREATE OR REPLACE VIEW wiki.comment_pages WITH (security_barrier = true) AS
 WITH RECURSIVE visible(id) AS (
-    SELECT d.id FROM wiki.documents d JOIN wiki.books b ON b.id = d.book_id
-    WHERE b.visible AND b.view_pwd = '' AND d.visible AND d.view_pwd = '' AND d.parent_id IS NULL
+    SELECT d.id FROM wiki.documents d LEFT JOIN wiki.books b ON b.id = d.book_id
+    WHERE (d.book_id IS NULL OR (b.visible AND b.view_pwd = ''))
+      AND d.visible AND d.view_pwd = '' AND d.parent_id IS NULL
     UNION
     SELECT d.id FROM wiki.documents d JOIN visible v ON d.parent_id = v.id
     WHERE d.visible AND d.view_pwd = ''

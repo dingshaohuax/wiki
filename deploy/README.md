@@ -3,6 +3,7 @@
 | 场景 | 操作 |
 | --- | --- |
 | 已有服务器，更新 Wiki | [自动发布](#自动发布) → [上线验收](#上线验收) |
+| 旧库首次支持独立文档 | [升级独立文档](#升级独立文档) |
 | 多吉云仍使用旧的 `wiki/` 前缀 | 发布前先完成[附件目录迁移](#附件目录迁移) |
 | 已启用 PostgreSQL 评论权限策略，升级个人留言板 | 用实际站点名[重新执行最新版 `artalk/visibility.sql`](artalk/README.md#4-设置评论权限)，扩展公开路径视图 |
 | 只改 Wiki 环境变量 | 编辑 `/opt/wiki/.env`，执行 `systemctl restart wiki` |
@@ -12,6 +13,20 @@
 | 启用附件、图片和封面 | [多吉云上传和 URL 鉴权](#配置多吉云上传和-url-鉴权) |
 
 服务器命令默认在 root 的 Bash 中执行。开发机、Wiki 和 Artalk 各用各的配置，**不要把整个本地 `.env` 复制到服务器**。
+
+## 升级独立文档
+
+空库直接使用新版建表脚本。已有库先确认已支持多用户和用户名，尚未升级的老版本先完成[对应迁移](#从单管理员版本升级)。只有一位作者也可能已经使用多用户表结构。
+
+1. 停止旧版 Wiki 并备份 PostgreSQL。旧版写入文档时不会提供作者，不能与新结构混用。
+2. 生产环境通常关闭自动迁移。使用表所有者在项目根目录执行下方命令，按实际库名替换 `wiki`。脚本在事务中为旧文档回填手册作者，保留文档编号、归属、正文和权限，允许手册及独立文档不选分类。脚本可重复执行。开发库开启 `WIKI_AUTO_MIGRATE=true` 且账号有修改表结构的权限时，启动新版也会执行相同升级。
+
+   ```bash
+   psql -X -v ON_ERROR_STOP=1 -d wiki -f deploy/upgrade-independent-documents.sql
+   ```
+
+3. 已启用 Artalk 行级权限策略时，用原站点名按[评论权限说明](artalk/README.md#4-设置评论权限)重新执行 [visibility.sql](artalk/visibility.sql)，以便公开独立文档沿用原评论键。无需搬迁评论或 OSS 文件。
+4. 启动新版后，检查已有手册和章节。新建一篇独立文档，验证访客不能读取隐藏内容，公开后能从永久链接访问，移入受限手册后重新受限。验证完成后开放写入。若需回退，在开放写入前恢复备份和旧版程序。
 
 ## 附件目录迁移
 
@@ -46,7 +61,7 @@
    | 多人版，有 `wiki.books.user_id`，还没有 `wiki.site_settings.allow_registration` | 只执行 [upgrade-usernames.sql](upgrade-usernames.sql)，无论是否已经执行过原主页升级脚本 |
 
    例如在项目根目录执行 `psql -X -v ON_ERROR_STOP=1 -d wiki -f deploy/upgrade-usernames.sql`。原有文档、附件、密码仍然保留，旧 `/book/…` 地址需改成 `/用户名/…`。回退旧版时需恢复对应的数据库备份。
-3. 在 `/opt/wiki/.env` 填入 `USER_EMAIL` 与 `USER_USERNAME`，后者必须和脚本中的用户名一致。配置好 SMTP 后再启动服务，生产环境保持 `AUTH_LOG_CODE=false`。
+3. 完成[独立文档升级](#升级独立文档)。在 `/opt/wiki/.env` 填入 `USER_EMAIL` 与 `USER_USERNAME`，后者必须和脚本中的用户名一致。配置好 SMTP 后再启动服务，生产环境保持 `AUTH_LOG_CODE=false`。
 4. 注册默认关闭。站长可在「站点设置」中打开「允许注册」，并决定是否需要管理员审核。若启用审核，请在启动前配置 `WIKI_PUBLIC_URL=https://wiki.example.com`，用实际站点根地址替换示例。关闭注册后已有用户仍可登录，待审核的申请仍可通过邮件处理。
 
 ## 自动发布

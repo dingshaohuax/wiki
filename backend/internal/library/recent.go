@@ -49,8 +49,7 @@ func registerRecentDocuments(api huma.API, db *gorm.DB) {
 				return nil, huma.Error403Forbidden("只能查看自己的最近编辑")
 			}
 			sortTime = "documents.updated_at"
-			q = q.Model(&Document{}).Joins("JOIN books b ON b.id = documents.book_id AND b.user_id = ?", auth.UserID(ctx)).
-				Joins("JOIN users u ON u.id = b.user_id")
+			q = documentsWithOwner(q).Where("documents.user_id = ?", auth.UserID(ctx))
 		} else {
 			q = PublicDocuments(q)
 		}

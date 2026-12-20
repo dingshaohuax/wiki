@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"net"
 	"net/http"
 	"os"
@@ -44,7 +45,7 @@ const publicDocument = `documents.visible AND documents.view_pwd = '' AND (docum
 
 func ownsDocument(db *gorm.DB, userID, id int64) (bool, error) {
 	var owned bool
-	err := db.Raw("SELECT EXISTS (SELECT FROM documents WHERE id = ? AND "+ownedBook+")", id, userID).Scan(&owned).Error
+	err := db.Raw("SELECT EXISTS (SELECT FROM documents WHERE id = ? AND user_id = ?)", id, userID).Scan(&owned).Error
 	return owned, err
 }
 
@@ -58,8 +59,9 @@ type guardedDocument struct {
 
 // 正文、附件引用或分享目录与各级密码在同一个数据库快照内核对，防止移动章节时沿用旧权限。
 func guardedDocumentQuery(db *gorm.DB, id int64, fields string) *gorm.DB {
-	return db.Model(&Document{}).Select(fields+", b.user_id, b.book_hash, chain.passwords").
-		Joins("JOIN (SELECT id AS bid, user_id, view_pwd AS book_hash FROM books WHERE "+listed+") b ON b.bid = documents.book_id").
+	return db.Model(&Document{}).Select(fields+", documents.user_id, b.book_hash, chain.passwords").
+		Joins("LEFT JOIN (SELECT id AS bid, view_pwd AS book_hash FROM books WHERE "+listed+") b ON b.bid = documents.book_id").
+		Where("(documents.book_id IS NULL OR b.bid IS NOT NULL)").
 		Joins(`JOIN LATERAL (`+ancestors+`
 			SELECT json_object_agg(id, view_pwd) FILTER (WHERE view_pwd <> '') AS passwords,
 				json_object_agg(id, parent_id) FILTER (WHERE parent_id IS NOT NULL) AS parents
@@ -84,6 +86,22 @@ func loadArticle(db *gorm.DB, id, root int64) (ArticleView, error) {
 	if root == 0 {
 		root = id
 	}
+	ctx := db.Statement.Context
+	if userID := auth.UserID(ctx); userID != 0 && root == id {
+		var own struct {
+			Document
+			CategoryName string
+		}
+		err := db.Model(&Document{}).Select(summaryFields+", content, (SELECT name FROM categories WHERE id = documents.category_id) AS category_name").
+			Where("id = ? AND user_id = ? AND book_id IS NULL", id, userID).Take(&own).Error
+		if err == nil {
+			return ArticleView{Article: &own.Document, Username: auth.Username(ctx), CategoryName: own.CategoryName,
+				CanEdit: true, Public: own.Visible && !own.PasswordProtected}, nil
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return ArticleView{}, err
+		}
+	}
 	var row struct {
 		Doc  guardedDocument   `gorm:"embedded"`
 		Menu []ArticleMenuItem `gorm:"serializer:json"`
@@ -94,7 +112,7 @@ func loadArticle(db *gorm.DB, id, root int64) (ArticleView, error) {
 		Joins(`JOIN LATERAL (
 			WITH RECURSIVE tree(id, parent_id, title, position) AS (
 				SELECT r.id, NULL::bigint, r.title, r.position FROM documents r
-				WHERE r.id = ? AND r.book_id = documents.book_id
+				WHERE r.id = ? AND (r.id = documents.id OR r.book_id = documents.book_id)
 				UNION
 				SELECT d.id, d.parent_id, d.title, d.position FROM documents d
 				JOIN tree t ON d.parent_id = t.id
@@ -202,20 +220,32 @@ func canRead(ctx context.Context, scope string, id int64, hash string) bool {
 }
 
 type PermissionInput struct {
-	Permission string `json:"permission" enum:"public,password,hidden"`
-	Password   string `json:"password,omitempty"`
+	Permission       string `json:"permission" enum:"public,password,hidden"`
+	Password         string `json:"password,omitempty"`
+	ExpectedBookID   *int64 `json:"expectedBookId,omitempty" minimum:"0"`
+	ExpectedParentID *int64 `json:"expectedParentId,omitempty" minimum:"0"`
 }
 
 func setPermission(db *gorm.DB, table string, id int64, input PermissionInput) (*body[Access], error) {
 	var out body[Access]
-	owner := "user_id = ?"
-	if table == "documents" {
-		owner = ownedBook
+	filter := gorm.Expr("id = ? AND user_id = ?", id, auth.UserID(db.Statement.Context))
+	// 旧窗口中显示的手册或上级限制可能已失效。检查与修改在同一条 SQL 内完成。
+	guard := table == "documents" && input.ExpectedBookID != nil
+	if guard {
+		filter = gorm.Expr("? AND coalesce(book_id, 0) = ?", filter, *input.ExpectedBookID)
+		if input.ExpectedParentID != nil {
+			filter = gorm.Expr("? AND coalesce(parent_id, 0) = ?", filter, *input.ExpectedParentID)
+		}
 	}
-	userID := auth.UserID(db.Statement.Context)
+	changed := func() error {
+		return huma.Error409Conflict("文档已移动或删除，请刷新后重新确认权限")
+	}
 	if input.Permission == "password" && input.Password == "" {
 		// 留空只允许保留已有密码，不能将无密码的文档意外设为公开。
-		err := db.Table(table).Select(accessFields).Where("id = ? AND "+owner, id, userID).Take(&out.Body).Error
+		err := db.Table(table).Select(accessFields).Where(filter).Take(&out.Body).Error
+		if guard && errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, changed()
+		}
 		if err != nil {
 			return nil, httpError(err)
 		}
@@ -235,8 +265,11 @@ func setPermission(db *gorm.DB, table string, id int64, input PermissionInput) (
 		}
 		hash = string(encoded)
 	}
-	result := db.Raw("UPDATE "+table+" SET visible = ?, view_pwd = ? WHERE id = ? AND "+owner+" RETURNING "+accessFields,
-		input.Permission == "public", hash, id, userID).Scan(&out.Body)
+	result := db.Raw("UPDATE "+table+" SET visible = ?, view_pwd = ? WHERE ? RETURNING "+accessFields,
+		input.Permission == "public", hash, filter).Scan(&out.Body)
+	if guard && result.Error == nil && result.RowsAffected == 0 {
+		return nil, changed()
+	}
 	return &out, affected(result)
 }
 

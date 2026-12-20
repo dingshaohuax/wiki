@@ -39,7 +39,7 @@ func (p pageTemplate) registerIndex(mux *http.ServeMux, load func(*http.Request)
 		panic(err)
 	}
 	for path, title := range map[string]string{
-		"/{$}": "首页", "/recent": "最近发布", "/books": "全部手册", "/category/{id}": "全部手册",
+		"/{$}": "首页", "/recent": "最近发布", "/books": "知识库", "/category/{id}": "知识库",
 		"/review": "注册审核", "/admin/users": "用户管理", "/admin/documents": "文档设置",
 		"/account/profile": "基本资料", "/account/security": "账户安全",
 		"/guestbook": "留言板", "/admin/cleanup": "资源清理", "/admin/settings": "站点设置",

@@ -13,12 +13,12 @@ description: 检查公开文档的静态正文和规范链接，了解阅读器�
 | 公开手册 `/{用户名}/{手册路径}` | 返回手册标题、简介和规范链接，目录由前端加载 |
 | 隐藏、需要密码或不存在的手册 | 返回 HTTP 200 和 `X-Robots-Tag: noindex`，HTML 不含手册数据 |
 | 公开的手册文档页 | 返回正文，规范链接优先使用 Slug，没有 Slug 时使用数字 ID，去掉查询参数 |
-| [独立阅读页](../../guide/reading/) `/article/{文档 ID}` | 公开时返回正文，并标记 `noindex` |
+| [独立阅读页](../../guide/reading/) `/article/{文档 ID}` | 公开独立文档使用此地址作为规范链接。手册章节的分享页和编辑页标记为 `noindex` |
 | 隐藏、需要密码或不存在的文档 | 返回 HTTP 404 和 `X-Robots-Tag: noindex`，HTML 不含文档数据 |
 
 首屏只包含公开信息。阅读器启动后会根据访客的[实际权限](../../guide/permissions/)请求数据并显示解锁表单或正文。
 
-访问 `/doc/{文档 ID}` 时，公开文档会跳转到当前作者的章节地址。不同作者可以使用相同的手册路径和文档 Slug，服务端会先按用户名定位作者。
+访问 `/doc/{文档 ID}` 时，公开章节跳转到当前作者的章节地址，公开独立文档跳转到永久地址。不同作者可以使用相同的手册路径和文档 Slug，服务端会先按用户名定位作者。
 
 如果规范链接的域名或协议错误，检查反向代理是否保留原始 `Host`，并将 `X-Forwarded-Proto` 设置为外部请求的协议。参见 [Nginx 模板](https://github.com/dingshaohuax/wiki/blob/main/deploy/native/nginx.conf.example)。
 

@@ -420,7 +420,7 @@ html:not([data-reader-booting]) #root:has(~ #initial-article) .reader-shell {
 .reader-tools > .reader-outline-toggle { display: none; }
 @media (width >= 60rem) {
   .reader-book { margin-inline: 0; gap: 10px; }
-  .reader-shell[data-source] .reader-paper { grid-column: 2 / -1; }
+  .reader-shell:not(.reader-standalone)[data-source] .reader-paper { grid-column: 2 / -1; }
 }
 @media (width > 72rem) {
   /* 编辑器自带左 2rem、右 1rem 的内边距，三栏时补齐右侧。 */
@@ -534,6 +534,17 @@ textarea.reader-title { field-sizing: content; resize: none; background: transpa
 textarea.reader-title:focus { box-shadow: 0 1px var(--accent); }
 .reader-meta { font-size: 13px; color: var(--muted); margin: 12px 0 4px; padding-inline: var(--md-editor-padding-inline); flex-wrap: wrap; }
 .reader-meta > span, .reader-meta > button { margin-left: 6px; }
+.reader-document-actions { margin-block: .5rem; gap: 4px; }
+.reader-document-actions > button {
+  display: flex; align-items: center; gap: 6px;
+  padding: 7px 8px; margin: 0; min-width: 0; border-radius: 6px;
+}
+.reader-document-actions > button:first-child { max-width: min(50%, 18rem); margin-inline-start: -8px; }
+.reader-document-actions > button span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.reader-document-actions > button svg { flex: none; font-size: 15px; }
+.reader-document-actions > button:is(:hover, :focus-visible, :has(+ :popover-open)) {
+  color: var(--accent); background: var(--playground-hover, #edf4ff);
+}
 .reader-meta .artalk-page-vote-up:not([hidden]) {
   display: inline-flex;
   align-items: center;
@@ -687,6 +698,8 @@ body:has(.reader-standalone) #initial-reader :is(.reader-chapters, .reader-mobil
 }
 @media (width < 60rem) {
   .reader-standalone .reader-mobile { justify-content: flex-end; }
+  .reader-standalone[data-source] { grid-template-rows: auto; }
+  .reader-standalone[data-source] .reader-mobile { display: none; }
   .reader-standalone .reader-mobile button { flex-shrink: 1; }
   .reader-standalone .reader-mobile [aria-expanded=true] > svg:last-child { transform: rotate(180deg); }
 }

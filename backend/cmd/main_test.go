@@ -333,8 +333,8 @@ func TestWiki(t *testing.T) {
 	checkChapters("documents/recent", nil, 4, 2, 3, 1)
 
 	// 第一页在相同创建时间处截断，第二页在没有创建时间的旧文档中截断。
-	if err := tx.Exec(`INSERT INTO documents (book_id, title, created_at)
-		SELECT 1, CASE WHEN n = 1 THEN '教程 Go%_示例' ELSE 'GoX' END, CASE WHEN n > 6 THEN now() END
+	if err := tx.Exec(`INSERT INTO documents (user_id, book_id, title, created_at)
+		SELECT 1, 1, CASE WHEN n = 1 THEN '教程 Go%_示例' ELSE 'GoX' END, CASE WHEN n > 6 THEN now() END
 		FROM generate_series(1, 17) AS n`).Error; err != nil {
 		t.Fatal(err)
 	}

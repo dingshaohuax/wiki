@@ -2,7 +2,7 @@ import { Accessibility, defaultPreset, PointerActivationConstraints, PointerSens
 import { DragDropProvider, DragOverlay, useDraggable, useDroppable, type DragEndEvent, type DragMoveEvent } from '@dnd-kit/react'
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import {
-  LuCopy, LuEllipsisVertical, LuEyeOff, LuFilePlus, LuFolderInput, LuGroup, LuLink2, LuLockKeyhole,
+  LuCopy, LuEllipsisVertical, LuEyeOff, LuFilePlus, LuFolder, LuFolderInput, LuGroup, LuLink2, LuLockKeyhole,
   LuPencilLine, LuShield, LuTrash2, LuUngroup, LuUpload,
 } from 'react-icons/lu'
 import { permissionOf, type BookSection, type DocumentNode, type DocumentPlacement, type Permission } from '../../api/wiki'
@@ -19,6 +19,7 @@ type EditorProps = SidebarProps<DocumentNode> & TreeState & {
   onRenameSection: (section: BookSection) => void
   onDissolveSection: (section: BookSection) => void
   onAssignSection: (node: DocumentNode) => void
+  onRequestPlacement: (node: DocumentNode) => void
   onDuplicate: (node: DocumentNode) => void
   onConvertAssets: () => void
   onRequestDelete: (node: DocumentNode) => void
@@ -104,6 +105,9 @@ function BranchMenu({ node, navigation }: Pick<BranchProps, 'node' | 'navigation
         {!node.parentId && navigation.hasSections && <button disabled={disabled} onClick={() => navigation.onAssignSection(node)}>
           <LuGroup aria-hidden="true" />移动到分组
         </button>}
+        <button disabled={disabled || !!node.children.length}
+          title={node.children.length ? '请先移走子文档，再调整文档归属' : '移出手册或加入其他手册'}
+          onClick={() => navigation.onRequestPlacement(node)}><LuFolder aria-hidden="true" />调整文档归属</button>
         <hr />
         <button disabled={disabled} onClick={() => navigation.onRequestPermission(node)}><LuShield aria-hidden="true" />权限设置</button>
         <button disabled={disabled} onClick={() => navigation.onRequestSlugChange(node)}><LuLink2 aria-hidden="true" />自定义 Slug</button>

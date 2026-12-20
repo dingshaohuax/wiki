@@ -28,7 +28,9 @@ tar -xzf /root/wiki.tar.gz
 
 ## 升级已有数据库
 
-已支持用户名注册的站点，关闭自动迁移时请先备份并执行 `deploy/upgrade-guestbook.sql`。启用了 Artalk 行级安全策略的站点还需重新执行 `deploy/artalk/visibility.sql` 更新留言板视图。
+**首次升级独立文档功能**时，停止旧服务，备份 PostgreSQL。已支持多用户和用户名的站点，关闭自动迁移时使用表所有者执行 `psql -X -v ON_ERROR_STOP=1 -d wiki -f deploy/upgrade-independent-documents.sql`。按实际库名调整。脚本从手册回填文档作者，保留章节和附件。启用了 Artalk 行级安全策略的站点还需使用原站点名重新执行 `deploy/artalk/visibility.sql`。详见[升级说明](https://github.com/dingshaohuax/wiki/blob/main/deploy/README.md#升级独立文档)。
+
+尚未支持个人留言板的用户名版本还需先执行 `deploy/upgrade-guestbook.sql`。
 
 下面的升级脚本适用于**只有站长一个账号且没有待审申请**的旧库。旧版申请缺少用户名，仍有待审申请时请等其过期后再升级。新建空库直接使用 [schema.sql](https://github.com/dingshaohuax/wiki/blob/main/backend/internal/library/schema.sql) 建表，跳过本节。
 
@@ -45,7 +47,7 @@ tar -xzf /root/wiki.tar.gz
 psql -X -v ON_ERROR_STOP=1 -d wiki -f deploy/upgrade-usernames.sql
 ```
 
-全部脚本成功后再启动新版。升级保留已有手册归属，无需移动云端文件。**新版只使用以用户名开头的手册和章节地址**。请检查已分享的链接及正文中的站内引用，按需更新为 `/{用户名}/{手册路径}` 或 `/{用户名}/{手册路径}/{文档 ID 或 Slug}`。独立阅读链接 `/article/{文档 ID}` 仍可使用。`WIKI_AUTO_MIGRATE` 不会给旧表补列，回退旧版时也需恢复对应的数据库备份。
+完成用户名升级后，再按本节开头的说明升级独立文档，全部脚本成功后再启动新版。**新版只使用以用户名开头的手册和章节地址**。请检查已分享的链接及正文中的站内引用，按需更新为 `/{用户名}/{手册路径}` 或 `/{用户名}/{手册路径}/{文档 ID 或 Slug}`。独立阅读链接 `/article/{文档 ID}` 仍可使用。回退旧版时需恢复对应的数据库备份。
 
 ## 配置反向代理
 

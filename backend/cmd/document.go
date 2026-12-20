@@ -92,8 +92,11 @@ func (p pageTemplate) documentHandler(db *gorm.DB) http.HandlerFunc {
 			}
 		case path == "":
 			data.Title = "独立阅读"
-			w.Header().Set("X-Robots-Tag", "noindex")
 			page, err = library.PublicArticlePage(q, id, r.URL.Query().Get("root"))
+			// 手册章节仍以手册地址为主，独立文档只有这一份公开正文。
+			if page.BookID != 0 || r.URL.Query().Has("edit") {
+				w.Header().Set("X-Robots-Tag", "noindex")
+			}
 		default:
 			page, err = library.PublicDocumentPage(q, username, path, id)
 		}

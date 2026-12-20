@@ -34,7 +34,7 @@ export default function DocumentDialog({ action, base, busy, error, onConfirm, o
         <h2 className="md-editor-dialog-title">创建副本</h2>
         <div id="chapter-hint" className="duplicate-hint">
           <div>
-            <p>在「{node.title}」之后创建同级副本，<strong>默认隐藏</strong>。</p>
+            <p>{node.bookId ? `在「${node.title}」之后创建同级副本` : `复制「${node.title}」并保留分类`}，<strong>默认隐藏</strong>。</p>
             <p className="chapter-hint">不复制子文档、评论、密码和自定义路径。</p>
           </div>
           {assetCount > 0 && <div>

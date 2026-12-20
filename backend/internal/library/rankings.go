@@ -59,6 +59,9 @@ func registerRankings(api huma.API, db *gorm.DB, client *artalk.Client) {
 			count := stats[keys[i]]
 			docs[i] = rankedItem{ID: row.ID, Title: row.Title, Username: row.Username, BookPath: row.BookPath,
 				Slug: row.Slug, Comments: count.Comments, Likes: count.Likes}
+			if row.BookID == 0 {
+				continue
+			}
 			// 先按手册 ID 汇总所有公开文档，再分别截取两榜。
 			j, ok := index[row.BookID]
 			if !ok {
