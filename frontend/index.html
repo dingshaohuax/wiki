@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-playground-theme="blue">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="icon" href="/logo.svg" />
-    <title>丁的知识库</title>
+    <title>Wiki</title>
     <style>
       html[data-reader-booting] #initial-article { display: none; }
       html[data-reader-booting] #initial-reader { display: block; padding-top: var(--reader-header); }
@@ -18,14 +18,15 @@
           // 模块加载失败或过慢时恢复静态阅读。禁用脚本时正文始终可见。
           setTimeout(() => root.removeAttribute('data-reader-booting'), 5000)
         }
-        try {
-          const theme = JSON.parse(localStorage.getItem('wiki:reader-theme'))
-          if (['blue', 'orange', 'pink', 'green'].includes(theme?.color)) root.dataset.playgroundTheme = theme.color
-          if (theme?.appearance === 'dark') root.dataset.vizelTheme = 'dark'
-        } catch { /* 使用默认主题 */ }
+        let mode
+        try { mode = JSON.parse(localStorage.getItem('wiki:reader-theme'))?.appearance } catch { /* 跟随系统 */ }
+        if (mode === 'dark' || (mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)) {
+          root.dataset.vizelTheme = 'dark'
+        }
       }
     </script>
     <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/src/pages/landing.css" />
     <link rel="stylesheet" href="/src/pages/reader.css" />
   </head>
   <body>

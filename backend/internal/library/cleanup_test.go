@@ -60,13 +60,16 @@ func TestScheduledCleanup(t *testing.T) {
 	defer func() { http.DefaultTransport = previous }()
 	lists := 0
 	var batches []int
-	// 同一秒上传的文件，已用于封面、站点图标和首页横幅的对象都应保留。
+	// 同一秒上传的文件，已用于封面、站点图标和个人横幅的对象都应保留。
 	prefix := "RBNvo1WzZ4oRRq0W9-hkng_20000101-000000_"
 	cover, icon, banner := prefix+"0.png", prefix+"1.png", prefix+"2.png"
-	if err := tx.Exec("INSERT INTO categories (name, cover) VALUES (?, ?)", "分类", "/api/assets/category-cover/ABC."+cover).Error; err != nil {
+	if err := tx.Exec("INSERT INTO categories (name, cover) VALUES (?, ?)", "分类", "/api/assets/category-cover/1-ABC."+cover).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := tx.Exec("UPDATE site_settings SET icon = ?, banner = ?", coverLink(siteIcon, icon, 1), coverLink(siteBanner, banner, 1)).Error; err != nil {
+	if err := tx.Exec("UPDATE site_settings SET icon = ?", coverLink(siteIcon, icon, 1)).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Exec("UPDATE users SET banner = ? WHERE id = 1", coverLink(profileBanner, banner, 1)).Error; err != nil {
 		t.Fatal(err)
 	}
 	http.DefaultTransport = cleanupTransport(func(req *http.Request) (*http.Response, error) {
@@ -76,7 +79,7 @@ func TestScheduledCleanup(t *testing.T) {
 			lists++
 			files := make([]string, 104)
 			for i := range files {
-				files[i] = fmt.Sprintf(`{"key":"wiki/assets/%s%d.png","fsize":42}`, prefix, i)
+				files[i] = fmt.Sprintf(`{"key":"users/1/assets/%s%d.png","fsize":42}`, prefix, i)
 			}
 			answer = `{"code":200,"data":{"files":[` + strings.Join(files, ",") + `]}}`
 		case "/oss/file/delete.json":
@@ -85,7 +88,7 @@ func TestScheduledCleanup(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, name := range []string{cover, icon, banner} {
-				if slices.Contains(keys, "wiki/assets/"+name) {
+				if slices.Contains(keys, "users/1/assets/"+name) {
 					t.Fatalf("不应删除已使用的图片 %s", name)
 				}
 			}

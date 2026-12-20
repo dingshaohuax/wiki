@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { strFromU8, unzipSync } from 'fflate'
-import { exportDocuments } from '../src/components/exportDocuments.ts'
+import { exportDocuments, readExportArticles } from '../src/components/exportDocuments.ts'
 import { readDocuments } from '../src/components/importDocuments.ts'
+import { articleForExport } from '../src/pages/documentTree.ts'
 
 const origin = 'https://wiki.example.test'
 const object = 'VcZND81vnV98goCThX4_3w_20261215-234501_'
@@ -137,6 +138,40 @@ test('ZIP 往返保留中文标题、章节互链、共享图片和附件卡片�
   const [parent, child] = result.documents.map(doc => doc.content.replace(/\0(\d+)\0/g, (_, n) => String(80 + Number(n))))
   assert.equal(parent, docs[0].content.replace('/article/8', '/article/81').replace('doc-7', 'doc-80'))
   assert.equal(child, docs[1].content.replaceAll('doc-7', 'doc-81'))
+})
+
+test('整本导出使用移动后的层级和新 Slug，保留当前草稿及上级限制', async t => {
+  const book = { username: 'alice', path: 'guide', visible: true }
+  const draft = { ...article('尚未保存'), visible: true, slug: 'old' }
+  const chapters = [
+    { id: 8, title: '上级', parentId: null, visible: false },
+    { id: 7, title: '旧标题', parentId: 8, visible: true, slug: 'new' },
+  ]
+  const fetch = t.mock.method(globalThis, 'fetch', async url => {
+    assert.equal(url, '/api/documents/8')
+    return Response.json({ ...chapters[0], content: '[下级](/alice/guide/new)' })
+  })
+  const { signal } = new AbortController()
+  const current = articleForExport(chapters[1], draft)
+  const docs = await readExportArticles(current, { book, chapters, restricted: true }, () => {}, signal)
+  const zip = await exportDocuments(docs, origin, () => {}, signal, book)
+  const { documents } = await readDocuments(new File([zip], '整本.zip'))
+  assert.equal(fetch.mock.callCount(), 1)
+  assert.deepEqual(documents, [
+    { title: '上级', parentIndex: null, hidden: true, content: '[下级](/article/\x001\x00)' },
+    { title: '文档', parentIndex: 0, content: '尚未保存' },
+  ])
+  const [single] = await readExportArticles(current, { book, restricted: true }, () => {}, signal)
+  assert.equal(single.visible, false)
+  assert.equal(single.slug, 'new')
+})
+
+test('读取其他章节时发现父级已变化，停止导出以免丢失继承权限', async t => {
+  const draft = { ...article('上级'), visible: false }
+  const child = { id: 8, parentId: 7, title: '章节', visible: true }
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ ...child, parentId: 9, content: '正文' }))
+  const options = { chapters: [draft, child], restricted: true }
+  await assert.rejects(readExportArticles(draft, options, () => {}, new AbortController().signal), /目录已变更/)
 })
 
 test('重命名 ZIP 后仍恢复原标题，隐藏和密码文档都按隐藏导入', async () => {

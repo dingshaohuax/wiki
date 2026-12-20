@@ -7,8 +7,8 @@ description: 在公开文档上点赞和回复，接入 Artalk，使用 Wiki 管
 
 启用 Artalk 后，访客无需登录就能在[无需密码的公开文档](../permissions/)下方评论，也能在留言板留言。
 
-- 给站点留言，点全站首页的「留言板」，进入 `/guestbook`。
 - 给作者留言，点作者主页的「留言板」，进入 `/guestbook/用户名`，例如 `/guestbook/zhangsan`。
+- 给站点留言，直接打开全站留言板 `/guestbook`。
 
 全站和每位作者的留言板各自保存留言和回复。浏览器里的草稿也按留言板分开保存。**个人留言对所有访客公开。**
 
@@ -27,7 +27,7 @@ ARTALK_SERVER=https://comments.example.com
 ARTALK_SITE=Wiki
 ```
 
-- `ARTALK_SERVER` 填浏览器可访问的服务地址，不加 `/sidebar/`。留空时首页和文档页不加载评论。
+- `ARTALK_SERVER` 填浏览器可访问的服务地址，不加 `/sidebar/`。留空时不启用评论和留言板。
 - `ARTALK_SITE` 填 Artalk 中的站点名称，未填或全为空白时使用 `Wiki`。前端从 `/api/session` 获取 `artalkSite`，后端也按该值校验评论。修改知识库的显示名称不会影响评论。
 
 :::caution[本地调试使用独立的评论服务]

@@ -57,9 +57,10 @@ function CommentDialog({ action, done, close }: {
   </Dialog>
 }
 
-export default function Comments({ server, site, userId, dark, article, guestbookOwner, voteButton, canManage }: {
+export default function Comments({ server, site, userId, dark, article, guestbookOwner, guestbookKey, voteButton, canManage }: {
   server: string; site: string; userId: number; dark: boolean; article?: Article; voteButton?: RefObject<HTMLButtonElement | null>; canManage?: boolean
   guestbookOwner?: string
+  guestbookKey?: string
 }) {
   const root = useRef<HTMLDivElement>(null)
   const instance = useRef<Artalk | null>(null)
@@ -68,7 +69,7 @@ export default function Comments({ server, site, userId, dark, article, guestboo
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [listReady, setListReady] = useState(false)
-  const pageKey = article ? '/doc/' + article.id : guestbookURL(guestbookOwner)
+  const pageKey = article ? '/doc/' + article.id : guestbookURL(guestbookKey ?? guestbookOwner)
   const pageTitle = article?.title ?? (guestbookOwner ? `@${guestbookOwner} 的留言板` : '全站留言板')
   const currentDark = useEffectEvent(() => dark)
 

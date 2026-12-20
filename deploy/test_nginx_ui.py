@@ -4,6 +4,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from subprocess import CompletedProcess
 from unittest.mock import patch
 
 if __package__:
@@ -52,6 +53,21 @@ server {{
     }}
 }}
 """.encode()
+
+
+class CheckSitesTest(unittest.TestCase):
+    def test_session_unavailable(self):
+        def curl(cmd, **kwargs):
+            response = {
+                f"https://{WIKI}/": "200 text/html",
+                f"https://{WIKI}/api/library": "200 application/json",
+                f"https://{WIKI}/api/session": "503 application/problem+json",
+            }
+            return CompletedProcess(cmd, 0, response[cmd[-1]])
+
+        with patch("subprocess.run", side_effect=curl), patch("time.sleep"), patch("builtins.print"):
+            with self.assertRaisesRegex(RuntimeError, "/api/session"):
+                nginx_ui.check_sites(preview=False, wiki_only=True)
 
 
 class PublishTest(unittest.TestCase):

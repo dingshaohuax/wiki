@@ -61,12 +61,7 @@ func TestRegistration(t *testing.T) {
 	oldTransport := http.DefaultTransport
 	defer func() { http.DefaultTransport = oldTransport }()
 	http.DefaultTransport = assetStore{}
-	a, err := auth.New(tx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer a.Close()
-	handler, _ := newHandler(tx, a)
+	handler, _ := newHandler(tx, testAuth(t, tx), nil)
 	request := testRequests(t, &handler)
 	mail := make(registrationMail, 8)
 	defer log.SetOutput(log.Writer())

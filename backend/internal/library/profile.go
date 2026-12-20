@@ -2,6 +2,7 @@ package library
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -9,16 +10,23 @@ import (
 	"gorm.io/gorm"
 )
 
+type profileUpdate struct {
+	Username *string `json:"username,omitempty" maxLength:"32"`
+	ProfileDraft
+}
+
 type ProfileDraft struct {
-	Nickname string `json:"nickname" maxLength:"80"`
-	Bio      string `json:"bio" maxLength:"500"`
-	Avatar   string `json:"avatar" maxLength:"2048"`
-	Banner   string `json:"banner" maxLength:"2048"`
+	ThemeColor string `json:"themeColor,omitempty" enum:"blue,orange,pink,green"`
+	Nickname   string `json:"nickname" maxLength:"80"`
+	Bio        string `json:"bio" maxLength:"500"`
+	Avatar     string `json:"avatar" maxLength:"2048"`
+	Banner     string `json:"banner" maxLength:"2048"`
 }
 
 type Profile struct {
-	ID       int64  `json:"id"`
-	Username string `json:"username"`
+	GuestbookKey string `json:"guestbookKey"`
+	ID           int64  `json:"id"`
+	Username     string `json:"username"`
 	ProfileDraft
 }
 
@@ -33,13 +41,29 @@ func loadUserProfile(db *gorm.DB, userID int64) (Profile, error) {
 	return loadProfile(db.Where("id = ?", userID))
 }
 
+const guestbookKeySQL = "coalesce(nullif(legacy_guestbook, ''), id::text)"
+
 func loadProfile(db *gorm.DB) (Profile, error) {
 	var p Profile
-	err := db.Table("users").Select("id, username, nickname, bio, avatar, banner").Take(&p).Error
+	err := db.Table("users").Select("id, username, nickname, bio, avatar, banner, theme_color, " + guestbookKeySQL + " AS guestbook_key").Take(&p).Error
 	if err == nil && p.Nickname == "" {
 		p.Nickname = p.Username
 	}
 	return p, err
+}
+
+func checkUsername(db *gorm.DB, id int64, name string) error {
+	if !auth.ValidUsername(name) || (strings.Contains(name, "-") && name != auth.Username(db.Statement.Context)) {
+		return huma.Error422UnprocessableEntity("用户名格式不正确或属于系统保留地址")
+	}
+	var taken bool
+	if err := db.Raw("SELECT EXISTS(SELECT FROM users WHERE username = ? AND id <> ?) OR EXISTS(SELECT FROM registration_requests WHERE username = ? AND expires_at > now())", name, id, name).Scan(&taken).Error; err != nil {
+		return err
+	}
+	if taken {
+		return huma.Error409Conflict("该用户名已被占用或正在审核中")
+	}
+	return nil
 }
 
 func registerProfile(member huma.API, db *gorm.DB) {
@@ -48,9 +72,14 @@ func registerProfile(member huma.API, db *gorm.DB) {
 		p, err := loadUserProfile(db.WithContext(ctx), auth.UserID(ctx))
 		return &body[Profile]{p}, httpError(err)
 	})
-	huma.Put(member, path, func(ctx context.Context, in *body[ProfileDraft]) (*body[Profile], error) {
+	huma.Get(member, path+"/username", func(ctx context.Context, in *struct {
+		Username string `query:"username" required:"true" maxLength:"32"`
+	}) (*struct{}, error) {
+		return nil, httpError(checkUsername(db.WithContext(ctx), auth.UserID(ctx), in.Username))
+	})
+	huma.Put(member, path, func(ctx context.Context, in *body[profileUpdate]) (*body[Profile], error) {
 		id := auth.UserID(ctx)
-		p := in.Body
+		p := in.Body.ProfileDraft
 		p.Nickname = strings.TrimSpace(p.Nickname)
 		p.Bio = strings.TrimSpace(p.Bio)
 		p.Avatar = strings.TrimSpace(p.Avatar)
@@ -61,7 +90,32 @@ func registerProfile(member huma.API, db *gorm.DB) {
 		if !validCover(p.Avatar, profileAvatar, id) || !validCover(p.Banner, profileBanner, id) {
 			return nil, huma.Error422UnprocessableEntity("头像或横幅地址无效")
 		}
-		result := db.WithContext(ctx).Table("users").Where("id = ? AND NOT disabled", id).Select("*").Updates(&p)
-		return &body[Profile]{Profile{ID: id, Username: auth.Username(ctx), ProfileDraft: p}}, affected(result)
+		var saved Profile
+		err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			fields := map[string]any{"nickname": p.Nickname, "bio": p.Bio, "avatar": p.Avatar, "banner": p.Banner}
+			if p.ThemeColor != "" {
+				fields["theme_color"] = p.ThemeColor
+			}
+			if name := in.Body.Username; name != nil {
+				if err := auth.LockUsername(tx, *name); err != nil {
+					return err
+				}
+				if err := checkUsername(tx, id, *name); err != nil {
+					return err
+				}
+				fields["username"] = *name
+			}
+			result := tx.Table("users").Where("id = ? AND NOT disabled", id).Updates(fields)
+			if errors.Is(result.Error, gorm.ErrDuplicatedKey) {
+				return huma.Error409Conflict("该用户名已被占用")
+			}
+			if err := affected(result); err != nil {
+				return err
+			}
+			var err error
+			saved, err = loadUserProfile(tx, id)
+			return err
+		})
+		return &body[Profile]{saved}, httpError(err)
 	})
 }

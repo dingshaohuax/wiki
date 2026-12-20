@@ -26,13 +26,12 @@ const (
 	categoryCover = "category-cover"
 	bookCover     = "book-cover"
 	siteIcon      = "site-icon"
-	siteBanner    = "site-banner"
 	profileAvatar = "profile-avatar"
 	profileBanner = "profile-banner"
 )
 
 func isCover(scope string) bool {
-	return scope == categoryCover || scope == bookCover || scope == siteIcon || scope == siteBanner ||
+	return scope == categoryCover || scope == bookCover || scope == siteIcon ||
 		scope == profileAvatar || scope == profileBanner
 }
 
@@ -40,24 +39,18 @@ func assetLink(scope, name string) string {
 	return assetPrefix + scope + "/" + dogecloud.EscapeName(name)
 }
 
-// 上传封面时分类或手册可能尚未创建。每次选用分配独立地址，旧封面归初始管理员。
+// 上传封面时分类或手册可能尚未创建。每次选用分配独立地址。
 func coverLink(scope, name string, userID int64) string {
-	token := rand.Text()
-	if userID != 1 {
-		token = strconv.FormatInt(userID, 10) + "-" + token
-	}
+	token := strconv.FormatInt(userID, 10) + "-" + rand.Text()
 	return assetLink(scope, token+"."+name)
 }
 
 func splitCover(ref string) (int64, string) {
 	token, name, ok := strings.Cut(ref, ".")
-	userID := int64(1)
-	if raw, nonce, scoped := strings.Cut(token, "-"); scoped {
-		id, err := strconv.ParseInt(raw, 10, 64)
-		if err != nil || id <= 1 || raw != strconv.FormatInt(id, 10) {
-			return 0, ""
-		}
-		userID, token = id, nonce
+	raw, token, scoped := strings.Cut(token, "-")
+	userID, err := strconv.ParseInt(raw, 10, 64)
+	if !scoped || err != nil || userID <= 0 || raw != strconv.FormatInt(userID, 10) {
+		return 0, ""
 	}
 	if !ok || token == "" || strings.Trim(token, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") != "" {
 		return 0, ""
@@ -191,7 +184,7 @@ func registerAssets(api, member huma.API, db *gorm.DB, storage *dogecloud.Client
 			route, limit = assetPrefix+"{target}", dogecloud.MaxCoverSize
 		}
 		scopeFor := func(ctx context.Context, target string) (string, error) {
-			if covers && (target == siteIcon || target == siteBanner) && !auth.IsAdmin(ctx) {
+			if covers && target == siteIcon && !auth.IsAdmin(ctx) {
 				return "", huma.Error403Forbidden("仅管理员可以修改站点图片")
 			}
 			if storage == nil {
@@ -494,7 +487,7 @@ func authorizeAsset(db *gorm.DB, scope, ref string, owner int64) (int64, error) 
 	ctx := db.Statement.Context
 	userID := auth.UserID(ctx)
 	switch scope {
-	case siteIcon, siteBanner:
+	case siteIcon:
 		if owner != 1 {
 			break
 		}
@@ -505,7 +498,7 @@ func authorizeAsset(db *gorm.DB, scope, ref string, owner int64) (int64, error) 
 		if err != nil {
 			return 0, httpError(err)
 		}
-		if scope == siteIcon && settings.Icon == link || scope == siteBanner && settings.Banner == link {
+		if settings.Icon == link {
 			return owner, nil
 		}
 	case profileAvatar, profileBanner:

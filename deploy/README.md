@@ -3,6 +3,7 @@
 | 场景 | 操作 |
 | --- | --- |
 | 已有服务器，更新 Wiki | [自动发布](#自动发布) → [上线验收](#上线验收) |
+| 多吉云仍使用旧的 `wiki/` 前缀 | 发布前先完成[附件目录迁移](#附件目录迁移) |
 | 已启用 PostgreSQL 评论权限策略，升级个人留言板 | 用实际站点名[重新执行最新版 `artalk/visibility.sql`](artalk/README.md#4-设置评论权限)，扩展公开路径视图 |
 | 只改 Wiki 环境变量 | 编辑 `/opt/wiki/.env`，执行 `systemctl restart wiki` |
 | 评论服务需要恢复或换站点 | [重建容器](artalk/README.md#重建容器) · [切换评论站点](artalk/README.md#切换评论站点) · [排查加载失败](artalk/README.md#常见问题) |
@@ -11,6 +12,28 @@
 | 启用附件、图片和封面 | [多吉云上传和 URL 鉴权](#配置多吉云上传和-url-鉴权) |
 
 服务器命令默认在 root 的 Bash 中执行。开发机、Wiki 和 Artalk 各用各的配置，**不要把整个本地 `.env` 复制到服务器**。
+
+## 附件目录迁移
+
+新版本只读写 `users/{用户ID}/assets/`。首次从旧目录升级时，请在同一维护窗口完成以下操作。
+
+1. 停止所有 Wiki 实例，暂停上传和清理，备份 PostgreSQL 数据库和对象清单。
+2. 在同一个桶内复制目录内容，保留原文件名。将 `wiki/assets/` 复制到 `users/1/assets/`，将 `wiki/users/{用户ID}/assets/` 复制到 `users/{用户ID}/assets/`。如果之前已经整理到 `wiki/users/1/assets/`，也复制到 `users/1/assets/`。同名文件先核对内容，不要覆盖不同的文件。按用户核对文件数、大小和校验值。
+3. 对 Wiki 数据库执行 [upgrade-asset-paths.sql](upgrade-asset-paths.sql)，例如 `psql -v ON_ERROR_STOP=1 -d wiki -f deploy/upgrade-asset-paths.sql`（按实际数据库名调整）。脚本可重复执行，只更新用户 1 的封面、头像、个人横幅和站点图标引用。旧站点横幅不再参与引用核对，如需保留请在启用清理前单独备份。普通 `/api/assets/doc-…` 引用无需修改。检查文档正文、缓存 HTML 和自填图片地址中的 `/wiki/assets/`、`/wiki/users/` 直链，手动改为对应资源地址，避免沿用旧签名。
+4. 如有按路径配置的 CDN 鉴权或访问策略，确保新目录同样受保护。部署新版后分别用站长、成员和访客检查图片与附件，测试上传、重复上传和清理扫描。新上传的文件应出现在对应用户目录。迁移前的清理结果需重新扫描。
+5. 验收后再开放写入，确认没有旧链接依赖后再清理旧副本。若开放写入前需要回退，恢复原数据库备份和旧版本，继续使用保留的旧目录。
+
+## 升级个人主页主题
+
+关闭自动迁移的站点请在启动新版服务前用表所有者执行 [upgrade-profile-theme.sql](upgrade-profile-theme.sql)。已有账号默认使用经典蓝。
+
+## 升级固定首页文案
+
+关闭自动迁移的站点升级时，用表所有者执行 [upgrade-static-home.sql](upgrade-static-home.sql)。脚本删除 `wiki.site_settings` 的 `title` 和 `subtitle` 两列，保留站点名称、横幅和其他配置。
+
+## 从已有用户名的版本升级
+
+已支持用户名注册的站点，若关闭自动迁移，请先备份并用表所有者执行 `psql -X -v ON_ERROR_STOP=1 -d wiki -f deploy/upgrade-guestbook.sql`。已启用 Artalk 行级安全策略的站点还需按[评论权限说明](artalk/README.md#4-设置评论权限)更新视图，再启动新版服务。旧留言板保留原键，新账号按用户 ID 区分留言板。
 
 ## 从单管理员版本升级
 
@@ -31,8 +54,8 @@
 当前服务器已在 Nginx UI 分成 `wiki` 和 `artalk` 两个站点。应用代码合入 `main` 后，在 GitHub Actions 查看 **Build & Deploy Wiki**。仅修改文档或两个发布工作流时不会重启服务。如需重新部署，可手动选择 `main` 运行该工作流。
 
 1. 发布前核对本次变更有无新增配置、数据库结构或授权要求。生产配置在 `/opt/wiki/.env`，按需对照[模板](../.env.example)补齐。涉及数据库时先备份。
-2. Actions 测试部署脚本，构建 Linux amd64 程序，上传并校验发布包，更新 `wiki.service` 并重启。**发布脚本不会同步本地 `.env`、执行数据库迁移、更新 Artalk 容器或修改评论策略。**
-3. 已拆站时，发布脚本通过正式域名检查 Wiki 首页和 `/api/library`，保留面板里的站点配置。涉及评论的改动还需[单独验收](#上线验收)。
+2. Actions 测试部署脚本，构建 Linux amd64 程序，运行前端测试、`go vet` 和后端测试。后端的开发和生产构建均使用临时 PostgreSQL 测试库。全部通过后，才上传并校验发布包，更新 `wiki.service` 并重启。**发布脚本不会同步本地 `.env`、执行数据库迁移、更新 Artalk 容器或修改评论策略。**
+3. 已拆站时，发布脚本通过正式域名检查 Wiki 首页、`/api/library` 和 `/api/session`，保留面板里的站点配置。涉及评论的改动还需[单独验收](#上线验收)。
 
 ```bash
 systemctl status wiki --no-pager
@@ -165,7 +188,7 @@ curl -sSG "https://$COMMENTS_HOST/api/v2/comments" \
 
 1. 进入[云存储控制台](https://console.dogecloud.com/oss) → 空间管理 → 目标空间 → 加速域名。确认[自定义加速域名](https://docs.dogecloud.com/oss/manual-config-domain)已绑定该空间，HTTPS 证书有效，CNAME 已生效。
 2. 在该域名的「操作」列点「修改配置」，也可以从融合 CDN 的「域名列表」点进同一个域名。在「访问控制」页找到「URL 鉴权」，点编辑并开启。按[多吉云 URL 鉴权文档](https://docs.dogecloud.com/cdn/manual-auth-key)设置独立的鉴权密钥并保存，覆盖整个域名，不给公开文档或文件扩展名设例外。请勿复用云存储 API 密钥。Wiki 自动生成 `auth_key` 参数，失效时间由后端设为签发后 60 秒。
-3. 在空间的「加速域名」页停用仍可访问的 `.oss.dogecdn.com` 测试域名。检查同一空间的其他域名和源站入口，确保不能匿名直读 `wiki/assets/` 和 `wiki/users/` 下的文件。CDN 使用独立于 Wiki 网页的域名，两个目录只供当前站点使用。域名鉴权无法限制通过其他公开入口发起的访问。
+3. 在空间的「加速域名」页停用仍可访问的 `.oss.dogecdn.com` 测试域名。检查同一空间的其他域名和源站入口，确保不能匿名直读 `users/` 下的文件。CDN 使用独立于 Wiki 网页的域名，该目录只供当前站点使用。域名鉴权无法限制通过其他公开入口发起的访问。
 
 ### Wiki 服务端
 

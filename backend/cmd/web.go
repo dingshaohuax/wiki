@@ -4,6 +4,7 @@ package main
 
 import (
 	"embed"
+	"html/template"
 	"io/fs"
 	"net/http"
 
@@ -33,13 +34,22 @@ func registerWeb(mux *http.ServeMux, db *gorm.DB) {
 }
 
 func (p pageTemplate) registerIndex(mux *http.ServeMux, load func(*http.Request) *library.SiteSettings) {
+	landing, err := assets.ReadFile("dist/landing.html")
+	if err != nil {
+		panic(err)
+	}
 	for path, title := range map[string]string{
 		"/{$}": "首页", "/recent": "最近发布", "/books": "全部手册", "/category/{id}": "全部手册",
-		"/review": "注册审核", "/admin/users": "用户管理",
-		"/account/profile": "个人资料", "/guestbook": "留言板", "/admin/cleanup": "资源清理", "/admin/settings": "站点设置",
+		"/review": "注册审核", "/admin/users": "用户管理", "/admin/documents": "文档设置",
+		"/account/profile": "基本资料", "/account/security": "账户安全",
+		"/guestbook": "留言板", "/admin/cleanup": "资源清理", "/admin/settings": "站点设置",
 	} {
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
-			p.render(w, http.StatusOK, pageData{Title: title, Site: load(r)})
+			data := pageData{Title: title, Site: load(r)}
+			if path == "/{$}" {
+				data.Landing = template.HTML(landing)
+			}
+			p.render(w, http.StatusOK, data)
 		})
 	}
 }

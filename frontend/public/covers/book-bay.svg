@@ -1,0 +1,208 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 420" width="1600" height="420" fill="none">
+  <style>
+    @media (prefers-color-scheme: dark) {
+      #sky stop { stop-color: #224052 }
+      #sky stop:last-child { stop-color: #5a767d }
+      #shine stop { stop-color: #89bdd6 }
+      #shine stop:first-child { stop-opacity: .46 }
+      #sea stop { stop-color: #56899c }
+      #sea stop:last-child { stop-color: #194458 }
+      #sun { fill: #fff4cf }
+      #bird { fill: #98b6be }
+      #clouds { opacity: .14 }
+      #ridge { opacity: .23 }
+      #shore, #near { filter: brightness(.56) hue-rotate(23deg) }
+      #boat { filter: brightness(.86) }
+      #stars { display: block }
+    }
+  </style>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#def4f5" stop-opacity="0"/>
+      <stop offset=".52" stop-color="#e1f3ed"/>
+      <stop offset="1" stop-color="#fff3ce"/>
+    </linearGradient>
+    <linearGradient id="sea" x2="0" y2="1">
+      <stop stop-color="#b2e3da"/>
+      <stop offset="1" stop-color="#50b6b0"/>
+    </linearGradient>
+    <radialGradient id="shine">
+      <stop stop-color="#fff3bc" stop-opacity=".88"/>
+      <stop offset="1" stop-color="#fff9d5" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="paper">
+      <stop stop-color="#feeed1"/><stop offset=".64" stop-color="#fffdf2"/><stop offset="1" stop-color="#fff"/>
+    </linearGradient>
+    <linearGradient id="sail">
+      <stop stop-color="#fff"/><stop offset="1" stop-color="#fff6d6"/>
+    </linearGradient>
+    <path id="tree" d="M0 0l-6 25 3-2-8 21 6-4-10 24 6-3-10 21 16-2v11h6V80l16 2L9 60l6 4L5 40l6 4-8-21 3 2Z"/>
+    <g id="copse">
+      <use href="#tree" transform="translate(0 36) scale(.56)"/>
+      <use href="#tree" transform="translate(13 14) scale(.85)"/>
+      <use href="#tree" transform="translate(29 29) scale(.62)"/>
+      <use href="#tree" x="43"/>
+      <use href="#tree" transform="translate(55 24) scale(.74)"/>
+      <use href="#tree" transform="translate(68 14) scale(.82)"/>
+      <use href="#tree" transform="translate(84 38) scale(.53)"/>
+    </g>
+    <path id="bird" d="M0 2Q11 1 17 9Q22 1 37 0Q22 5 17 15Q11 6 0 2Z" fill="#376669"/>
+    <path id="cloud" d="M0 36Q21 33 40 34Q47 19 70 22Q96-9 124 18Q146 13 153 26Q175 25 183 32L232 37L80 39Z" fill="#fff"/>
+    <g id="ripples" stroke="#f8fce6" stroke-width="2" stroke-linecap="round">
+      <path d="M0 0h34m6 0h6m22 0h43M17 7h55m6 0h7m-43 8h18"/>
+    </g>
+    <g id="spark" fill="#ffffed">
+      <path d="M0-9Q1-1 5 0Q1 1 0 9Q-1 1-5 0Q-1-1 0-9"/>
+    </g>
+  </defs>
+
+  <path fill="url(#sky)" d="M0 0h1600v278H0z"/>
+  <ellipse fill="url(#shine)" cx="999" cy="211" rx="340" ry="165"/>
+  <circle id="sun" cx="999" cy="205" r="62" fill="#ffda89"/>
+  <g id="stars" display="none" opacity=".78">
+    <use href="#spark" x="141" y="42"/>
+    <use href="#spark" x="408" y="121"/>
+    <use href="#spark" x="638" y="90"/>
+    <use href="#spark" x="572" y="183"/>
+    <use href="#spark" x="934" y="67"/>
+    <use href="#spark" x="1201" y="99"/>
+    <use href="#spark" x="1353" y="26"/>
+  </g>
+  <g id="clouds" opacity=".86">
+    <use href="#cloud" transform="translate(58 39) scale(1.23 1)"/>
+    <use href="#cloud" transform="translate(366 125) scale(.72 .59)"/>
+    <use href="#cloud" transform="translate(996 155) scale(.87 .65)"/>
+    <use href="#cloud" transform="translate(1202 58) scale(1.17 1.02)"/>
+    <path fill="#fff" d="M168 95l114-3 75 3-51 2zM1116 117l145-3-53 6zM873 194l117-4-12 5z"/>
+  </g>
+  <g>
+    <use href="#bird" transform="translate(458 68) rotate(-9) scale(.99)"/>
+    <use href="#bird" transform="translate(522 102) rotate(9) scale(.74)"/>
+    <use href="#bird" transform="translate(560 63) rotate(-15) scale(.55)"/>
+    <use href="#bird" transform="translate(1090 104) rotate(8) scale(.56)"/>
+    <use href="#bird" transform="translate(1126 86) rotate(-10) scale(.39)"/>
+  </g>
+
+  <!-- The distant shore -->
+  <g id="ridge">
+  <path fill="#c3e1d8" d="M0 107l87 46 134-43 53 28 17-3 48 27 70 27 48-9 63 15 55-19 26 8 21-3 112 46 65 18 79-14 30-18 26 4 66 23 55-16 43-23 21 5 66-31 49 7 76-41 134-28 60-39 96 22v195H0Z"/>
+  <path fill="#9ed2c9" d="M0 98l92 26 134 57 65 11 33-7 48 7 84 23 28-6 67 2 49 15 41-4 28 5 70 20 107 12 47-17 29 3 57 5 70-12 102-26 57-28 25 5 74-19 103-13 190-43v165H0Z"/>
+  <path fill="#72b7ae" d="M0 136l122 37 39 3 79 27 98 8 35 9 55-6 26 7 19-3 47 9 59 18 83 9 43 13 121 1 98-8 56-9 68 2 83-27 63-9 36 3 135-43 116-5 119-37v149H0Z"/>
+  <path fill="#529f98" d="M0 137l76 23 133 62 79-8 82 22 87 3 58 8 52 15 55 8H0Zm1001 133l78-11 32-13 80-11 66-22 166-9 177-51v131Z"/>
+  </g>
+  <path fill="url(#sea)" d="M0 264H1600V420H0z"/>
+  <ellipse cx="975" cy="271" rx="339" ry="121" fill="url(#shine)"/>
+  <path opacity=".72" fill="#fff5ce" d="M487 264h726l-140 4-105-1 56 5-89-2-121 5-57-6-168-1ZM875 282l180-6-49 5 24 3-42 1-27 3 4-4Z"/>
+  <path fill="#39988e" opacity=".26" d="M0 284l486-3 72 6-112 3-36 17-62 1-92 14 126 5-29 7-178 16 223 17-184 25H0ZM1600 295l-421 7 72 6-36 3 72 3 35 9-82 5 59 6-4 3 305 37Z"/>
+
+  <!-- Forest at the left inlet -->
+  <g id="shore">
+  <g fill="#318780">
+    <path d="M0 182l132 22 72 16 59 3 84 19 43 1 66 25 38 3 21 11-81 4-307 5L0 314Z"/>
+    <use href="#copse" transform="translate(199 184) scale(.59)"/>
+    <use href="#copse" transform="translate(244 196) scale(.44)"/>
+    <use href="#copse" transform="translate(276 188) scale(.57)"/>
+    <use href="#copse" transform="translate(325 214) scale(.42)"/>
+    <use href="#copse" transform="translate(353 203) scale(.55)"/>
+    <use href="#copse" transform="translate(394 228) scale(.41)"/>
+    <use href="#copse" transform="translate(426 244) scale(.32)"/>
+  </g>
+  <path d="M305 277q65-8 147-7l33 8-64-1-73 8Z" fill="#65b297"/>
+  <g fill="#196960">
+    <path d="M0 193l129 31 55 15 96 17 34 9 27 25 66 16-81 2-85-5-67 15L0 355Z"/>
+    <use href="#copse" transform="translate(65 61) scale(2.1)"/>
+    <use href="#copse" transform="translate(161 123) scale(1.57)"/>
+    <use href="#copse" transform="translate(207 175) scale(1.22)"/>
+    <use href="#copse" transform="translate(287 217) scale(.81)"/>
+  </g>
+  <path fill="#378575" d="M0 271l105-44 96 29 33 23 62 14-31 4-93-16-129 41Z"/>
+  <path fill="#84b978" d="M0 290l48-23 77-14 108 27-106-10-75 39Z"/>
+
+  <!-- Headland, light and keeper's cottage -->
+  <g fill="#358981">
+    <path d="M1135 283l68-19 40-20 79-7 126-34 152-18v145Z"/>
+    <use href="#copse" transform="translate(1203 218) scale(.51)"/>
+    <use href="#copse" transform="translate(1240 207) scale(.47)"/>
+    <use href="#copse" transform="translate(1357 171) scale(.99)"/>
+    <use href="#copse" transform="translate(1414 128) scale(1.11)"/>
+    <use href="#copse" transform="translate(1503 67) scale(1.66)"/>
+  </g>
+  <g transform="translate(1306 105)">
+    <path fill="#fffae9" d="M-14 39h28l10 100h-48Z"/>
+    <path fill="#e76c47" d="M-16 61h32l2 19h-36ZM-20 103h40l2 19h-44Z"/>
+    <path fill="#1d596d" opacity=".2" d="M2 39h12l10 100H6Z"/>
+    <path fill="#1e5254" d="M-19 35h38v6h-38zM-14 17h28v19h-28zM-6 45h5v10h-5zm-2 42h5v10h-5zm-2 40h7v12h-7z"/>
+    <path fill="#ffce71" d="M-10 20h7v12h-7zm11 0h8v12H1z"/>
+    <path fill="#de6241" d="M-18 17L0 4l18 13Z"/>
+    <path stroke="#1e5254" stroke-width="2" d="M0-4v10M-19 35v-9h38v9"/>
+    <path fill="#fff3d5" d="M18 119l15-14 16 14h25v21H18Z"/>
+    <path fill="#de6847" d="M14 120l18-17h30l15 17H47l-15-13-13 13Z"/>
+    <path fill="#27565a" d="M29 125h7v12h-7zm24-1h5v7h-5zm10 0h5v7h-5z"/>
+  </g>
+  <path fill="#96be70" d="M1135 283l72-29 98-18 49 1 111-21 135-2v92l-241-31-89 6Z"/>
+  <path fill="#fce4a9" d="M1302 236q-64 15-30 21t-18 19l48-8q19-11-25-15-19-2 25-17Z"/>
+  <path fill="#2a7569" d="M1089 299l34-11 24-13 26 3 48-11 33-1 38 7 53-29 82-5 115-39 58 2v147l-275-53-60-3-26 8-34-3-73 5Z"/>
+  <path fill="#579b7c" d="M1102 296l46-21 26 3-26 6-12 10Zm82-12 32-16 39-1-25 9-26 14Zm114-12 47-28 55-1-51 12-16 15Z"/>
+  <path stroke="#e1f7da" stroke-width="3" d="M1083 300h42m-10 3h99m9 0h9m-52 4h54"/>
+
+  </g>
+  <!-- A little boat folded from an open book -->
+  <g id="boat">
+    <path fill="#11796e" opacity=".33" d="M647 356l145-7 160 9-110 7 51 6-68 4 34 5-88 4 21-5-69-7 37-6Z"/>
+    <path fill="#fff5d2" opacity=".8" d="M739 359h116l-14 4-59 3 29 6-60-3 8-5Z"/>
+    <path fill="#285e5d" d="M803 119h4v196h-4z"/>
+    <path fill="#f37445" d="M805 123q-31-17-64-3l15 7-15 12q29-13 64 3Z"/>
+    <path fill="#e9e9d1" d="M799 143L682 282l117 13Z"/>
+    <path fill="url(#sail)" d="M799 143q-72 61-115 139l115-6Z"/>
+    <path fill="#fef3d2" d="M813 171v124l96-14Z"/>
+    <path fill="#fffef5" d="M813 171q59 47 96 110l-96-7Z"/>
+    <path fill="#147970" d="M662 302q69-11 139 20 62-29 137-19l-37 41q-27 9-100 9t-106-12Z"/>
+    <path fill="#0a5b58" d="M800 321l2 33q-72 1-106-13l-34-39q91-9 138 19Z"/>
+    <path fill="#ffedca" d="M675 299q68-20 126 15 52-33 127-16l-15 23q-56-6-112 13-60-20-106-12Z"/>
+    <path fill="#fffdf2" d="M678 284q75-5 123 28 53-34 119-26l-11 27q-50-7-108 15-48-20-111-15Z"/>
+    <path fill="url(#paper)" d="M801 312q63-30 119-26l-11 27q-46-8-108 15Z"/>
+    <path fill="#ff9952" d="M751 292l16 4-6 51-8-8-10 4Z"/>
+    <path fill="#2a8981" d="M714 350q87 9 160-1l-17 8-108 1Z"/>
+    <path fill="#eaf9e5" d="M634 348q66-4 89 4l94 3-83 3-57-6Zm219 4 54-6 48 3-39 2-30 5-46 1Z"/>
+  </g>
+  <g opacity=".73">
+    <use href="#ripples" x="462" y="300"/>
+    <use href="#ripples" x="567" y="276"/>
+    <use href="#ripples" x="910" y="300"/>
+    <use href="#ripples" x="995" y="332"/>
+    <use href="#ripples" x="853" y="385"/>
+    <use href="#ripples" x="366" y="348"/>
+    <use href="#ripples" x="582" y="376"/>
+    <use href="#ripples" x="1065" y="373"/>
+    <use href="#ripples" x="722" y="403"/>
+    <use href="#ripples" x="752" y="358"/>
+  </g>
+  <use href="#spark" x="619" y="340"/>
+  <use href="#spark" x="1029" y="306"/>
+  <use href="#spark" x="493" y="362"/>
+  <use href="#spark" x="973" y="379"/>
+  <use href="#spark" x="1160" y="337"/>
+  <use href="#spark" x="808" y="388"/>
+  <path fill="#f6ffed" opacity=".64" d="M490 324h127l-61 3ZM252 338h87l-26 3ZM908 333h62l-36 2ZM1123 326h86l-54 3ZM935 359h114l-53 3ZM454 396h142l-86 4ZM600 411h85l-47 2Z"/>
+
+  <!-- Near shore -->
+  <g id="near">
+  <g fill="#155953">
+    <path d="M0 240l113 31 53 49 81 13 103 46 73 8 54 33H0ZM1142 420l45-38 88-21 38-33 105-21 40-59 142-57v229Z"/>
+    <use href="#copse" transform="translate(-66 15) scale(3.46)"/>
+    <use href="#copse" transform="translate(126 169) scale(2.02)"/>
+    <use href="#copse" transform="translate(218 261) scale(1.27)"/>
+    <use href="#copse" transform="translate(1267 275) scale(1.06)"/>
+    <use href="#copse" transform="translate(1332 192) scale(1.77)"/>
+    <use href="#copse" transform="translate(1421 24) scale(3.24)"/>
+  </g>
+  <path fill="#398773" d="M0 288l132 34 116 11 101 46 71 8 52 33H0Zm1600-12-55 19-157 39-62 2-42 38-105 28-26 18h447Z"/>
+  <g fill="#0d4747">
+    <path d="M0 264l166 76 25 31 87 11 110 38H0Zm1600-58-64 83-85 39-82 50-108 42h339Z"/>
+    <use href="#copse" transform="translate(-122 47) scale(4.45)"/>
+    <use href="#copse" transform="translate(58 245) scale(1.93)"/>
+    <use href="#copse" transform="translate(1367 193) scale(2.59)"/>
+    <use href="#tree" transform="translate(1570 32) scale(4.5)"/>
+  </g>
+  </g>
+</svg>

@@ -3,7 +3,6 @@ package library
 import (
 	"bytes"
 	"context"
-	"encoding/xml"
 	"errors"
 	"io"
 	"mime"
@@ -157,7 +156,8 @@ func (a externalAsset) download(ctx context.Context, client *http.Client) (*down
 
 func externalMediaType(kind, name, header string, data []byte) string {
 	declared, _, _ := mime.ParseMediaType(header)
-	head := bytes.TrimLeft(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")), " \t\r\n\f")
+	raw := bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
+	head := bytes.TrimLeft(raw, " \t\r\n\f")
 	detected, _, _ := mime.ParseMediaType(http.DetectContentType(head))
 	// MP4 和 WebM 可以只含音轨。DetectContentType 只能识别容器。
 	audioContainer := kind == "audio" && (detected == "video/mp4" || detected == "video/webm")
@@ -186,10 +186,7 @@ func externalMediaType(kind, name, header string, data []byte) string {
 		return ""
 	}
 	if declared == "image/svg+xml" {
-		var svg struct {
-			XMLName xml.Name `xml:"svg"`
-		}
-		if xml.Unmarshal(data, &svg) != nil {
+		if !validSVG(raw) {
 			return ""
 		}
 		return declared

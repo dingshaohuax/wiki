@@ -18,7 +18,7 @@ import { existingRichAssets, resolveAssets, resolvePastedAssets, richAssetPaste,
 import Comments from '../components/Comments'
 import DocumentSidebar from '../components/DocumentSidebar'
 import SidebarEditor from '../components/DocumentSidebar/Editor'
-import { chapterPath, documentTree, findChapter, flatten, rootDocuments, type Move } from './documentTree'
+import { articleForExport, chapterPath, documentTree, findChapter, flatten, rootDocuments, type Move } from './documentTree'
 import { finishReaderBoot, syncDocumentPage, takeInitialDocument } from './documentPage'
 import ReaderTools, { type Mode } from '../components/ReaderTools'
 import type { SourceEditorHandle } from '../components/source'
@@ -115,19 +115,18 @@ function BookReader({ username, path, appearance, session }: ReaderProps & { ses
   const endpoint = `/api/books/${encodeURIComponent(path)}?username=${encodeURIComponent(username)}`
   const name = article?.title.trim() || untitled
 
-  const { directory, roots, documents } = useMemo(() => {
+  const { directory, roots, documents, index } = useMemo(() => {
     const directory = documentTree(page?.documents ?? [], page?.sections, moves)
     const roots = rootDocuments(directory)
     const documents = flatten(roots)
-    const current = documents.find(node => node.id === article?.id)
-    if (current) current.title = name
-    return { directory, roots, documents }
+    const index = documents.findIndex(node => node.id === article?.id)
+    if (index >= 0) documents[index].title = name
+    return { directory, roots, documents, index }
   }, [page, moves, article?.id, name])
-  const index = documents.findIndex(d => d.id === article?.id)
   const current = documents[index]
   const routeKey = location.state?.chapterId ? String(location.state.chapterId) : docKey
   const selected = article ? current : findChapter(documents, routeKey)
-  const pathToChapter = chapterPath(documents, selected)
+  const pathToChapter = useMemo(() => chapterPath(documents, selected), [documents, selected])
   const passwordTarget = page?.locked ? page.book : pathToChapter.find(d => d.locked)
   const moving = moves.length > 0
   const href = (node: DocumentSummary) => base + '/' + encodeURIComponent(node.slug || node.id)
@@ -756,7 +755,7 @@ function BookReader({ username, path, appearance, session }: ReaderProps & { ses
   </main>
 
   return <main className="reader-shell" data-panel={panel} data-source={source || undefined}>
-    <ReaderTools canEdit={canEdit} mode={mode} article={article} book={book} chapters={editing ? documents : undefined}
+    <ReaderTools canEdit={canEdit} mode={mode} article={articleForExport(current, article)} book={book} chapters={editing ? documents : undefined}
       restricted={permissionOf(book) !== 'public' || pathToChapter.some(d => permissionOf(d) !== 'public')}
       canShare={book.visible && pathToChapter.every(d => d.visible)} disabled={locked || moving || showSkeleton} status={toolbarStatus}
       outlineOpen={panel === 'outline'} onToggleOutline={toggleOutline}

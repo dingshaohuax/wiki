@@ -23,6 +23,16 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: wiki-test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v6
         with:
@@ -55,6 +65,15 @@ jobs:
 
       - name: Build Linux binary
         run: task linux
+
+      - name: Test Wiki
+        env:
+          TEST_PGSQL_PARAMS: host=127.0.0.1 user=postgres password=wiki-test dbname=postgres sslmode=disable
+        run: |
+          pnpm --dir frontend test
+          go -C backend vet ./...
+          go -C backend test -count=1 ./...
+          go -C backend test -count=1 -tags production ./...
 
       - name: Install or update Wiki via SSH
         env:

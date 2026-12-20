@@ -23,7 +23,7 @@ func checkSiteSettings(t *testing.T, db *gorm.DB, cookie *http.Cookie,
 		}
 	}
 	check(request("GET", "site-settings", "", nil, 200), library.SiteSettings{
-		RegistrationSettings: auth.RegistrationSettings{RequireApproval: true}, Name: "丁的知识库", Brand: "Wiki", Title: "丁的知识库", Subtitle: "记录技术与生活，整理一路上的思考。",
+		RegistrationSettings: auth.RegistrationSettings{RequireApproval: true}, Name: "Wiki", Brand: "Wiki",
 	})
 	const documents = "admin/document-settings"
 	const reference = `{"referenceAssets":true}`
@@ -43,13 +43,15 @@ func checkSiteSettings(t *testing.T, db *gorm.DB, cookie *http.Cookie,
 	for _, invalid := range []string{`{}`, `{"referenceAssets":null}`, `{"referenceAssets":"false"}`} {
 		request("PUT", documents, invalid, cookie, 422)
 	}
-	const draft = `{"name":" 站点 ","brand":"导航","title":"开卷","subtitle":" ","icon":"https://example.com/i.png","banner":"https://example.com/b.png","allowRegistration":false,"requireApproval":true}`
+	const draft = `{"name":" 站点 ","brand":"导航","icon":"https://example.com/i.png","allowRegistration":false,"requireApproval":true}`
 	request("PUT", "site-settings", draft, nil, 401)
-	saved := library.SiteSettings{RegistrationSettings: auth.RegistrationSettings{RequireApproval: true}, Name: "站点", Brand: "导航", Title: "开卷", Icon: "https://example.com/i.png", Banner: "https://example.com/b.png"}
+	request("PUT", "site-settings", strings.Replace(draft, "{", `{"banner":"https://example.com/b.png",`, 1), cookie, 422)
+	saved := library.SiteSettings{RegistrationSettings: auth.RegistrationSettings{RequireApproval: true}, Name: "站点", Brand: "导航", Icon: "https://example.com/i.png"}
 	check(request("PUT", "site-settings", draft, cookie, 200), saved)
 	for from, to := range map[string]string{
-		"站点": " ", "导航": strings.Repeat("长", 25), "开卷": "",
-		saved.Icon: "javascript:alert(1)", saved.Banner: "/api/assets/site-banner/invalid",
+		"站点": " ", "导航": strings.Repeat("长", 25),
+		`"brand":"导航"`: `"brand":"导航\u0000"`,
+		saved.Icon:     "javascript:alert(1)",
 	} {
 		request("PUT", "site-settings", strings.Replace(draft, from, to, 1), cookie, 422)
 	}
@@ -61,15 +63,22 @@ func checkSiteSettings(t *testing.T, db *gorm.DB, cookie *http.Cookie,
 		t.Fatalf("开放注册开关未实时生效 %s", raw)
 	}
 	check(request("PUT", "site-settings", draft, cookie, 200), saved)
-	// 重启后保留管理员设置的引用偏好。
+	// 从可配置首页文案的版本升级，保留其余设置。
+	if err := db.Exec("ALTER TABLE site_settings ADD COLUMN title text, ADD COLUMN subtitle text").Error; err != nil {
+		t.Fatal(err)
+	}
 	if err := library.Init(db, testSchema); err != nil {
 		t.Fatal(err)
 	}
 	checkDocuments(request("GET", documents, "", cookie, 200), true)
+	var obsolete int
+	if err := db.Raw("SELECT count(*) FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'site_settings' AND column_name IN ('title', 'subtitle')").Scan(&obsolete).Error; err != nil || obsolete != 0 {
+		t.Fatalf("旧首页字段未移除: %d %v", obsolete, err)
+	}
 	public := request("GET", "site-settings", "", nil, 200)
 	check(public, saved)
-	if strings.Contains(public.Body.String(), "referenceAssets") {
-		t.Fatalf("公开站点设置不应包含文档设置：%s", public.Body)
+	if strings.Contains(public.Body.String(), "banner") || strings.Contains(public.Body.String(), "referenceAssets") {
+		t.Fatalf("公开站点设置不应包含横幅或文档设置：%s", public.Body)
 	}
 	checkDocuments(request("PUT", documents, `{"referenceAssets":false}`, cookie, 200), false)
 	// 再次启动时保留切换后的复制模式。

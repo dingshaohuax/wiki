@@ -98,6 +98,16 @@ type Document struct {
 
 func (Document) TableName() string { return "documents" }
 
+// PostgreSQL 文本字段不能存储空字符。
+func containsNUL(fields ...string) bool {
+	for _, field := range fields {
+		if strings.ContainsRune(field, 0) {
+			return true
+		}
+	}
+	return false
+}
+
 func validExternalURL(cover string) bool {
 	if cover == "" {
 		return true

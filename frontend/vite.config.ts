@@ -4,9 +4,12 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import ReaderSkeleton from './src/components/ReaderSkeleton.tsx'
 
+import Landing from './src/pages/Landing.tsx'
+
+const landing = renderToStaticMarkup(createElement(Landing, {}))
 const skeleton = renderToStaticMarkup(createElement(ReaderSkeleton))
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, command }) => {
   const env = loadEnv(mode, '..', ['HTTP_PORT', 'UI_PORT', 'ARTALK_SERVER'])
   const backend = `http://localhost:${env.HTTP_PORT || '18081'}`
   const page = { target: backend, changeOrigin: false }
@@ -30,9 +33,15 @@ export default defineConfig(({ mode }) => {
   }
   return {
     plugins: [react(), {
-      name: 'reader-skeleton',
+      name: 'static-pages',
+      buildStart() {
+        if (command === 'build') this.emitFile({ type: 'asset', fileName: 'landing.html', source: landing })
+      },
       // 入口模块下载期间也显示同一套骨架，React 挂载时直接接替。
-      transformIndexHtml(html) {
+      transformIndexHtml(html, ctx) {
+        if (ctx.server && ctx.originalUrl?.split('?')[0] === '/') {
+          html = html.replace('<div id="root">', root => root + landing)
+        }
         return html.replace('<!--reader-skeleton-->', skeleton)
       },
     }],

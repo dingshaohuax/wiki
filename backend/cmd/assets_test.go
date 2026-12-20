@@ -15,7 +15,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dingshaohuax/wiki/backend/internal/auth"
 	"github.com/dingshaohuax/wiki/backend/internal/library"
 	"gorm.io/gorm"
 )
@@ -40,7 +39,7 @@ func (s assetStore) RoundTrip(req *http.Request) (*http.Response, error) {
 	case req.Method == "PUT" && req.URL.Path == "/oss/upload/put.json":
 		key := query.Get("key")
 		dir, name := path.Split(key)
-		if (dir != "wiki/assets/" && dir != "wiki/users/2/assets/") || len(name) < 22 {
+		if (dir != "users/1/assets/" && dir != "users/2/assets/") || len(name) < 22 {
 			return nil, fmt.Errorf("无效的存储路径 %s", key)
 		}
 		if strings.HasSuffix(name, ".svg") && req.Header.Get("Content-Type") != "image/svg+xml" {
@@ -79,12 +78,7 @@ func TestSVGCoverUploadAndReuse(t *testing.T) {
 	previous := http.DefaultTransport
 	defer func() { http.DefaultTransport = previous }()
 	http.DefaultTransport = store
-	a, err := auth.New(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer a.Close()
-	handler, _ := newHandler(nil, a)
+	handler, _ := newHandler(nil, testAuth(t, nil), nil)
 	request := testRequests(t, &handler)
 	admin := loginWithCode(t, request)
 	const svg = `<?xml version="1.0" standalone="no"?><!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M0 0h10v10Z"/></svg>`
@@ -94,12 +88,12 @@ func TestSVGCoverUploadAndReuse(t *testing.T) {
 		t.Helper()
 		var got struct{ ContentType, URL string }
 		if json.Unmarshal(res.Body.Bytes(), &got) != nil || got.ContentType != "image/svg+xml" ||
-			!strings.HasPrefix(got.URL, "/api/assets/"+scope+"/") || !strings.HasSuffix(got.URL, "_cover.svg") {
+			!strings.HasPrefix(got.URL, "/api/assets/"+scope+"/1-") || !strings.HasSuffix(got.URL, "_cover.svg") {
 			t.Fatalf("SVG 封面响应有误：%d %s", res.Code, res.Body)
 		}
 	}
 	check(request("POST", "assets/book-cover?filename=cover.svg", svg, admin, 201), "book-cover")
-	check(request("GET", "assets/site-banner?hash="+hash, "", admin, 200), "site-banner")
+	check(request("GET", "assets/site-icon?hash="+hash, "", admin, 200), "site-icon")
 	for key, data := range store {
 		if len(store) != 1 || data != svg {
 			t.Fatalf("应以 image/svg+xml 原样上传一次：%s", key)
@@ -126,7 +120,7 @@ func checkMemberAssets(t *testing.T, db *gorm.DB, admin, member *http.Cookie, re
 		return file.URL
 	}
 	request("POST", "assets/site-icon?filename=site.png", "{}", member, 403)
-	request("GET", "assets/site-banner?hash="+assetHash, "", member, 403)
+	request("GET", "assets/site-banner?hash="+assetHash, "", member, 422)
 	request("POST", "documents/1/assets?filename=forbidden.json", "{}", member, 404)
 	request("GET", "documents/2/assets?hash="+assetHash, "", admin, 404)
 	request("POST", "documents/2/assets/external", `{"url":"http://127.0.0.1/image.png","kind":"image"}`, admin, 404)
@@ -142,7 +136,7 @@ func checkMemberAssets(t *testing.T, db *gorm.DB, admin, member *http.Cookie, re
 	request("GET", first, "", member, 404)
 	request("GET", second, "", admin, 404)
 	request("GET", second+"/download", "", admin, 404)
-	const prefix = "wiki/users/2/assets/"
+	const prefix = "users/2/assets/"
 	if res := request("GET", second, "", member, 302); !strings.Contains(res.Header().Get("Location"), "/"+prefix) {
 		t.Fatalf("签名目录错误：%s", res.Header())
 	}
@@ -344,18 +338,14 @@ func checkAssetScopes(t *testing.T, store assetStore, cookie *http.Cookie,
 	request("GET", category, "", nil, 404)
 
 	icon := assetURL(request("POST", "assets/site-icon?filename=icon.png", image, cookie, 201), "site-icon")
-	banner := assetURL(request("GET", "assets/site-banner?hash="+pngHash, "", cookie, 200), "site-banner")
+	request("GET", "assets/site-banner?hash="+pngHash, "", cookie, 422)
 	request("GET", icon, "", nil, 404)
-	request("GET", banner, "", nil, 404)
-	const settings = `{"name":"站点","brand":"导航","title":"开卷","subtitle":"","icon":%q,"banner":%q,"allowRegistration":false,"requireApproval":true}`
-	request("PUT", "site-settings", fmt.Sprintf(settings, book, banner), cookie, 422)
-	request("PUT", "site-settings", fmt.Sprintf(settings, icon, icon), cookie, 422)
-	request("PUT", "site-settings", fmt.Sprintf(settings, icon, banner), cookie, 200)
+	const settings = `{"name":"站点","brand":"导航","icon":%q,"allowRegistration":false,"requireApproval":true}`
+	request("PUT", "site-settings", fmt.Sprintf(settings, book), cookie, 422)
+	request("PUT", "site-settings", fmt.Sprintf(settings, icon), cookie, 200)
 	redirect(icon, nil, image)
-	redirect(banner, nil, image)
-	request("PUT", "site-settings", fmt.Sprintf(settings, "", ""), cookie, 200)
+	request("PUT", "site-settings", fmt.Sprintf(settings, ""), cookie, 200)
 	request("GET", icon, "", nil, 404)
-	request("GET", banner, "", nil, 404)
 
 	const copyRoute = "documents/1/assets/copy"
 	copyBody := `{"urls":["` + doc + `"]}`

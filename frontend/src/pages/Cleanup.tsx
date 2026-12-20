@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useLocation } from 'react-router'
+import SettingsNav from '../components/SettingsNav'
 import {
-  LuArrowLeft, LuChevronLeft, LuChevronRight, LuCircleCheck, LuClock3, LuDatabase, LuHistory,
+  LuChevronLeft, LuChevronRight, LuCircleCheck, LuClock3, LuDatabase, LuHistory,
   LuScanSearch, LuTrash2,
 } from 'react-icons/lu'
 import { request } from '../api/wiki'
@@ -36,7 +36,6 @@ function filename(file: FileItem) {
 }
 
 export default function Cleanup() {
-  const { state } = useLocation()
   const [data, setData] = useState<Status>()
   const [scan, setScan] = useState<Scan>()
   const [busy, setBusy] = useState<Action>()
@@ -50,9 +49,12 @@ export default function Cleanup() {
   }
   useEffect(load, [])
 
-  if (!data) return <div className="notice" role="status">
-    {error || '正在加载清理设置…'} {error && <button className="btn" onClick={load}>重试</button>}
-  </div>
+  if (!data) return <main className="wrap cleanup">
+    <SettingsNav />
+    <div className="notice" role="status">
+      {error || '正在加载清理设置…'} {error && <button className="btn" onClick={load}>重试</button>}
+    </div>
+  </main>
   const { configured, settings, nextRun, lastRun } = data
   const blocked = !configured || !!busy
 
@@ -87,9 +89,9 @@ export default function Cleanup() {
   }
 
   return <main className="wrap cleanup">
-    <Link className="back-link" to={state?.from ?? '/'} state={state?.returnState}><LuArrowLeft />返回知识库</Link>
+    <SettingsNav />
     <h1>资源清理</h1>
-    <p>按用户核对文档、封面和站点图片。成员文件名已隐藏，上传未满 24 小时的文件会保留。请确保多吉云的 <code>wiki/assets/</code> 和 <code>wiki/users/</code> 目录仅供本站使用。</p>
+    <p>按用户核对文档、封面和站点图片。成员文件名已隐藏，上传未满 24 小时的文件会保留。请确保多吉云的 <code>users/</code> 目录仅供本站使用。</p>
     {error && <p role="alert">{error} <button className="btn" onClick={() => location.reload()}>重新加载</button></p>}
     <div className="cleanup-layout">
       <section className="cleanup-storage">
@@ -131,7 +133,7 @@ export default function Cleanup() {
         : `已选 ${confirm.length} 个文件，共 ${space(confirm)}。删除前会重新核对已保存的引用，请先完成编辑和导入。`}</p>
       {Array.isArray(confirm) && <ul>{confirm.map(file =>
         <li key={file.name} title={filename(file)}><bdi>{filename(file)}</bdi> · {bytes(file.size)}</li>)}</ul>}
-      <p className="danger">请确认 {settings.bucket} 下的 wiki/assets/ 和 wiki/users/ 仅供本站使用。删除后无法恢复。</p>
+      <p className="danger">请确认 {settings.bucket} 下的 users/ 仅供本站使用。删除后无法恢复。</p>
     </Dialog>}
   </main>
 }

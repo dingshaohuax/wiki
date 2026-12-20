@@ -1,17 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { loginDestination, profileBooksURL } from '../src/api/wiki.ts'
-import { bookURL, documentURL } from '../src/api/paths.ts'
+import { profileBooksURL } from '../src/api/wiki.ts'
+import { bookURL, documentURL, legacyLibraryURL } from '../src/api/paths.ts'
 
-test('登录后按会话进入本人主页，阅读中或会话不可用时刷新原页', async t => {
-  const replies = [Response.json({ userId: 2, username: 'member-2' }), Response.json({ userId: 0 }), Response.error()]
-  const fetch = t.mock.method(globalThis, 'fetch', async () => replies.shift())
-  assert.equal(await loginDestination(true), undefined)
-  assert.equal(fetch.mock.callCount(), 0)
-  assert.equal(await loginDestination(false), '/member-2')
-  assert.equal(fetch.mock.calls[0].arguments[0], '/api/session')
-  assert.equal(await loginDestination(false), undefined)
-  assert.equal(await loginDestination(false), undefined)
+test('普通首页不进入全站列表，旧搜索和分类书签仍能打开', () => {
+  assert.equal(legacyLibraryURL(''), undefined)
+  assert.equal(legacyLibraryURL('?ref=abc&q=%20'), undefined)
+  assert.deepEqual(legacyLibraryURL('?q=C%2B%2B'), { pathname: '/recent', search: 'q=C%2B%2B' })
+  assert.deepEqual(legacyLibraryURL('?view=books&q=Vue'), { pathname: '/books', search: 'q=Vue' })
+  assert.deepEqual(legacyLibraryURL('?category=7&view=books'), { pathname: '/category/7', search: '' })
 })
 
 test('手册和文档路径使用用户名区分同名手册', () => {

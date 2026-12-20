@@ -27,7 +27,7 @@ description: 在全新 Ubuntu 主机上安装 Wiki、Artalk、PostgreSQL 和 Ngi
 
 | 配置文件 | 需要核对的内容 |
 | --- | --- |
-| `/opt/wiki/.env` | `PGSQL_PARAMS` 使用 `wiki_web`，保留 `WIKI_AUTO_MIGRATE=false`。需要站长登录时填写固定的 `USER_USERNAME`、`USER_EMAIL` 和 SMTP 配置。启用注册审核还需填写 `WIKI_PUBLIC_URL` |
+| `/opt/wiki/.env` | `PGSQL_PARAMS` 使用 `wiki_web`，保留 `WIKI_AUTO_MIGRATE=false`。需要站长登录时填写初始 `USER_USERNAME`、`USER_EMAIL` 和 SMTP 配置。启用注册审核还需填写 `WIKI_PUBLIC_URL` |
 | `/etc/zhiyu/artalk.env` | 使用 `wiki_artalk` 和同一个数据库。`ATK_SITE_DEFAULT` 与 Wiki 的 `ARTALK_SITE` 一致，可信来源包含两个 HTTPS 域名 |
 
 用[创建管理员和设置评论权限](https://github.com/dingshaohuax/wiki/blob/main/deploy/native/README.md#创建管理员和设置评论权限)中的 `systemd-run` 命令加载服务的环境文件和工作目录。直接运行 `artalk admin` 可能把账号写到默认的 SQLite 数据库。

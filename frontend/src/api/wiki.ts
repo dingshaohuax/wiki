@@ -4,12 +4,6 @@ export type Session = {
   artalkServer?: string; artalkSite?: string; commentAdmin?: boolean
 }
 
-export async function loginDestination(reading: boolean) {
-  if (reading) return
-  const session = await request<Session>('/api/session').catch(() => undefined)
-  if (session?.userId && session.username) return '/' + encodeURIComponent(session.username)
-}
-
 export function commentConfig(session?: Session) {
   if (!session?.artalkServer || !session.artalkSite) return
   return { server: session.artalkServer, site: session.artalkSite, userId: session.userId, canManage: session.admin && session.commentAdmin }
@@ -20,11 +14,12 @@ export function commentDraftKey(server: string, site: string, pageKey: string, u
 }
 
 export type SiteSettings = {
-  name: string; brand: string; title: string; subtitle: string; icon: string; banner: string
+  name: string; brand: string; icon: string
   allowRegistration: boolean; requireApproval: boolean
 }
 export type Profile = {
-  id: number; username: string; nickname: string; bio: string; avatar: string; banner: string
+  themeColor: 'blue' | 'orange' | 'pink' | 'green'
+  id: number; username: string; guestbookKey: string; nickname: string; bio: string; avatar: string; banner: string
 }
 export function profileBooksURL(username: string, category?: number, search?: string) {
   const params = new URLSearchParams(category ? { category: String(category) } : { view: 'books' })
@@ -44,7 +39,8 @@ export type Book = Access & {
 export type BookSection = { id: number; bookId: number; title: string; position: number }
 export type Library = { profile?: Profile; categories: Category[]; books: (Book & { documentCount: number })[] }
 export type RecentDocument = {
-  id: number; title: string; slug: string | null; username: string; bookTitle: string; bookPath: string; excerpt: string; image?: string
+  id: number; title: string; slug: string | null; username: string; bookTitle: string; bookPath: string; bookCover?: string
+  excerpt: string; image?: string
   createdAt: string | null; updatedAt: string; version: number
 }
 export type DocumentSummary = Access & {

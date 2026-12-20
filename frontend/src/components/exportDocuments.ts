@@ -1,5 +1,5 @@
 import { strToU8, Zip, ZipDeflate, ZipPassThrough } from 'fflate'
-import type { Article, Book } from '../api/wiki'
+import { permissionOf, request, type Article, type Book, type DocumentSummary } from '../api/wiki.ts'
 import { bookURL } from '../api/paths.ts'
 import { normalizeSlug } from '../pages/documentTree.ts'
 import { chapterComment, markdownAttachment } from './zipMetadata.ts'
@@ -7,6 +7,31 @@ import { documentLinks, linkSuffix } from './documentLinks.ts'
 
 const MiB = 1024 * 1024
 const objectName = /^[\w-]{22}_\d{8}-\d{6}_(.+)$/
+
+export type ExportOptions = { book?: Book; chapters?: DocumentSummary[]; restricted: boolean }
+type Progress = (message: string) => void
+
+export async function readExportArticles(draft: Article, { book, chapters, restricted }: ExportOptions,
+  onProgress: Progress, signal: AbortSignal) {
+  const list = chapters ?? [draft]
+  if (list.length > 1000) throw new Error('一次最多导出 1,000 篇文档。')
+  const articles: Article[] = []
+  const encoder = new TextEncoder()
+  const bookRestricted = book && permissionOf(book) !== 'public'
+  let size = 0
+  for (const item of list) {
+    signal.throwIfAborted()
+    if (chapters) onProgress(`正在读取文档 ${articles.length + 1}/${list.length}…`)
+    const doc = item.id === draft.id ? draft : await request<Article>(`/api/documents/${item.id}`, 'GET', undefined, signal)
+    if (doc.parentId !== item.parentId) throw new Error('手册目录已变更，请保存草稿并刷新后重新导出。')
+    size += encoder.encode(doc.content).length
+    if (size > 20 * MiB) throw new Error('正文合计超过 20 MiB，请分批导出。')
+    // 单篇包含继承的限制，整本只需将手册的限制加到顶层文档。
+    const inherited = chapters ? !doc.parentId && bookRestricted : restricted
+    articles.push(inherited || permissionOf(item) !== 'public' ? { ...doc, visible: false } : doc)
+  }
+  return articles
+}
 
 function fileName(name: string) {
   const safe = name.normalize('NFC').replace(/[<>:"/\\|?*\p{Cc}]/gu, '_').trim().replace(/[ .]+$/, '')
@@ -77,7 +102,7 @@ function chapterPaths(articles: Article[], book?: Book) {
   return { paths, routes }
 }
 
-export async function exportDocuments(articles: Article[], origin: string, onProgress: (message: string) => void,
+export async function exportDocuments(articles: Article[], origin: string, onProgress: Progress,
   signal: AbortSignal, book?: Book): Promise<Blob> {
   signal.throwIfAborted()
   if (!articles.length || articles.length > 1000) throw new Error('一次可导出 1 至 1,000 篇文档。')

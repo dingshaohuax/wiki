@@ -20,6 +20,14 @@ CREATE TABLE IF NOT EXISTS users (
     retry_at timestamptz NOT NULL DEFAULT '-infinity'
 );
 
+ALTER TABLE users ADD COLUMN IF NOT EXISTS theme_color varchar(10) NOT NULL DEFAULT 'blue'
+    CHECK (theme_color IN ('blue', 'orange', 'pink', 'green'));
+
+-- 旧版 Artalk 以用户名标识留言板。只在升级时记录旧键，新用户使用 ID。
+ALTER TABLE users ADD COLUMN IF NOT EXISTS legacy_guestbook varchar(32);
+ALTER TABLE users ALTER COLUMN legacy_guestbook SET DEFAULT '';
+UPDATE users SET legacy_guestbook = username WHERE legacy_guestbook IS NULL;
+
 CREATE TABLE IF NOT EXISTS registration_requests (
     email text PRIMARY KEY,
     username varchar(32) NOT NULL UNIQUE,
@@ -94,15 +102,13 @@ CREATE INDEX IF NOT EXISTS documents_recent_idx
 -- 仅首次建站写入默认值，重新初始化时保留站点配置和管理员凭据。
 CREATE TABLE IF NOT EXISTS site_settings (
     singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
-    name varchar(80) NOT NULL DEFAULT '丁的知识库' CHECK (btrim(name) <> ''),
+    name varchar(80) NOT NULL DEFAULT 'Wiki' CHECK (btrim(name) <> ''),
     brand varchar(24) NOT NULL DEFAULT 'Wiki' CHECK (btrim(brand) <> ''),
-    title varchar(80) NOT NULL DEFAULT '丁的知识库' CHECK (btrim(title) <> ''),
-    subtitle varchar(200) NOT NULL DEFAULT '记录技术与生活，整理一路上的思考。',
     icon varchar(2048) NOT NULL DEFAULT '',
-    banner varchar(2048) NOT NULL DEFAULT '',
     allow_registration boolean NOT NULL DEFAULT false,
     require_approval boolean NOT NULL DEFAULT true,
     asset_cleanup_enabled boolean NOT NULL DEFAULT true,
     reference_assets boolean NOT NULL DEFAULT false
 );
+ALTER TABLE site_settings DROP COLUMN IF EXISTS title, DROP COLUMN IF EXISTS subtitle;
 INSERT INTO site_settings DEFAULT VALUES ON CONFLICT DO NOTHING;

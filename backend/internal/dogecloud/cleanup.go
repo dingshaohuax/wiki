@@ -18,7 +18,7 @@ import (
 
 // 管理页只能选择其他用户的匿名对象。删除前按目录重新计算，令牌不能当作文件名。
 func (c *Client) CleanupID(name string) string {
-	if c.prefix == directory {
+	if c.prefix == userDirectory(1) {
 		return name
 	}
 	mac := hmac.New(sha256.New, []byte(c.secretKey))

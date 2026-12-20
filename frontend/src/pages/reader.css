@@ -23,7 +23,7 @@
 .reader-tools svg, .reader-menu svg { font-size: 16px; flex: none; }
 .reader-tools > button:hover:enabled, .reader-tools > button[aria-pressed=true],
 .reader-tools > button:has(+ :popover-open), .reader-menu :is(button:enabled, a):hover,
-.reader-menu :is(button[aria-pressed=true], a[aria-current=page]), .reader-chapter:has(:popover-open) > button[popovertarget] { color: var(--accent); background: var(--playground-hover, #edf4ff); }
+.reader-menu :is(button[aria-pressed=true], a[aria-current=page], a[aria-current=location]), .reader-chapter:has(:popover-open) > button[popovertarget] { color: var(--accent); background: var(--playground-hover, #edf4ff); }
 .reader-menu {
   padding: 4px;
   border: 1px solid var(--playground-border, #dfe7f1);

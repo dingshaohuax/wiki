@@ -1,7 +1,6 @@
 package auth
 
 import (
-	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
@@ -11,15 +10,13 @@ import (
 	"log"
 	"math/big"
 	"net/http"
-	"net/mail"
-	"net/url"
 	"os"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/dingshaohuax/wiki/backend/internal/artalk"
+	"github.com/dingshaohuax/wiki/backend/internal/platform/validate"
 	"github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
 )
@@ -52,15 +49,12 @@ type verification struct {
 }
 
 type Auth struct {
-	db           *gorm.DB
-	email        string
-	username     string
-	publicURL    string
-	artalkServer string
-	artalkSite   string
-	Comments     *artalk.Client
-	secure       bool
-	send         func(string, mailPurpose, string) error
+	db        *gorm.DB
+	email     string
+	username  string
+	publicURL string
+	secure    bool
+	send      func(string, mailPurpose, string) error
 
 	// shortcut: 验证码只在发码进程有效，多实例部署时需粘性路由或共享验证码。
 	mu         sync.Mutex
@@ -79,29 +73,8 @@ func New(db *gorm.DB) (*Auth, error) {
 		secure:   os.Getenv("COOKIE_SECURE") == "true",
 		codes:    make(map[codeKey]*verification),
 	}
-	// 浏览器只接收公开地址和站点名，管理凭据留在服务端。
-	if server := strings.TrimSpace(os.Getenv("ARTALK_SERVER")); server != "" {
-		u := siteOrigin(server)
-		if u == nil {
-			return nil, errors.New("ARTALK_SERVER 应填写公开的 http(s) 域名和可选端口")
-		}
-		a.artalkServer = u.Scheme + "://" + u.Host
-		a.artalkSite = cmp.Or(strings.TrimSpace(os.Getenv("ARTALK_SITE")), "Wiki")
-		name := strings.TrimSpace(os.Getenv("ARTALK_ADMIN_NAME"))
-		email := strings.TrimSpace(os.Getenv("ARTALK_ADMIN_EMAIL"))
-		password := os.Getenv("ARTALK_ADMIN_PASSWORD")
-		if name != "" || email != "" || password != "" {
-			if !validAddress(email) || password == "" {
-				return nil, errors.New("评论管理需要 ARTALK_ADMIN_EMAIL 和 ARTALK_ADMIN_PASSWORD")
-			}
-			if host := u.Hostname(); u.Scheme != "https" && host != "localhost" && host != "127.0.0.1" && host != "::1" {
-				return nil, errors.New("远程评论管理需要 HTTPS")
-			}
-		}
-		a.Comments = artalk.New(a.artalkServer, a.artalkSite, name, email, password)
-	}
 	if raw := strings.TrimSpace(os.Getenv("WIKI_PUBLIC_URL")); raw != "" {
-		u := siteOrigin(raw)
+		u := validate.Origin(raw)
 		if u == nil {
 			return nil, errors.New("WIKI_PUBLIC_URL 应填写站点的 http(s) 域名和可选端口")
 		}
@@ -113,7 +86,7 @@ func New(db *gorm.DB) (*Auth, error) {
 	if !ValidUsername(a.username) {
 		return nil, errors.New("请配置 USER_USERNAME，使用 2–32 位小写字母、数字或连字符，首位为字母、末位不能是连字符，且不能使用系统保留名")
 	}
-	if !validAddress(a.email) {
+	if !validate.Email(a.email) {
 		return nil, errors.New("USER_EMAIL 应为完整邮箱地址")
 	}
 	if os.Getenv("AUTH_LOG_CODE") == "true" {
@@ -132,21 +105,20 @@ func New(db *gorm.DB) (*Auth, error) {
 		// 站长固定占用 1 号账号。更换联系邮箱要清除旧凭据，不能接管已有成员或改动已发布的用户名。
 		result := db.Exec(`INSERT INTO users (id, is_admin, email, username, session_version)
 			VALUES (1, true, ?, ?, ?)
-			ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, username = EXCLUDED.username,
+			ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, username = CASE WHEN users.email = '' THEN EXCLUDED.username ELSE users.username END,
 				salt = '', password_hash = '', session_version = EXCLUDED.session_version,
 				attempts = 0, retry_at = '-infinity'
-			WHERE users.is_admin AND users.email <> EXCLUDED.email
-				AND (users.email = '' OR users.username = EXCLUDED.username)`, a.email, a.username, rand.Text())
+			WHERE users.is_admin AND users.email <> EXCLUDED.email`, a.email, a.username, rand.Text())
 		if result.Error != nil {
 			return nil, fmt.Errorf("初始化站长失败，请检查 USER_EMAIL 和 USER_USERNAME 是否已被占用: %w", result.Error)
 		}
 		if result.RowsAffected == 0 {
 			var ok bool
-			if err := db.Raw("SELECT EXISTS(SELECT FROM users WHERE is_admin AND email = ? AND username = ?)", a.email, a.username).Scan(&ok).Error; err != nil {
+			if err := db.Raw("SELECT EXISTS(SELECT FROM users WHERE is_admin AND email = ?)", a.email).Scan(&ok).Error; err != nil {
 				return nil, err
 			}
 			if !ok {
-				return nil, errors.New("USER_USERNAME 与已注册的站长用户名不一致，请使用原用户名")
+				return nil, errors.New("站长账号初始化失败")
 			}
 		}
 	}
@@ -156,20 +128,6 @@ func New(db *gorm.DB) (*Auth, error) {
 		}
 	}
 	return a, nil
-}
-
-func validAddress(s string) bool {
-	addr, err := mail.ParseAddress(s)
-	return err == nil && addr.Address == s && !strings.ContainsAny(s, "\r\n")
-}
-
-func siteOrigin(s string) *url.URL {
-	u, err := url.Parse(s)
-	if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") ||
-		u.User != nil || u.ForceQuery || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
-		return nil
-	}
-	return u
 }
 
 type sessionKey struct{}
@@ -239,7 +197,6 @@ type cookieOutput struct {
 	Cookie http.Cookie `header:"Set-Cookie"`
 }
 
-			Nickname          string `json:"nickname,omitempty"`
 func (a *Auth) cookie(token string, maxAge int) *cookieOutput {
 	return &cookieOutput{Cookie: http.Cookie{
 		Name: cookieName, Value: token, MaxAge: maxAge, Path: "/api/",
@@ -258,7 +215,6 @@ func (a *Auth) registrationSettings(ctx context.Context) (RegistrationSettings, 
 		return settings, nil
 	}
 	if err := a.db.WithContext(ctx).Table("site_settings").Select("allow_registration, require_approval").
-			out.Body.Nickname = current.Nickname
 		Where("singleton").Take(&settings).Error; err != nil {
 		return settings, huma.Error503ServiceUnavailable("读取注册设置失败")
 	}
@@ -268,21 +224,26 @@ func (a *Auth) registrationSettings(ctx context.Context) (RegistrationSettings, 
 	return settings, nil
 }
 
-func (a *Auth) Register(api huma.API) {
+type CommentSettings struct {
+	ArtalkServer string `json:"artalkServer,omitempty"`
+	ArtalkSite   string `json:"artalkSite,omitempty"`
+	CommentAdmin bool   `json:"commentAdmin,omitempty"`
+}
+
+func (a *Auth) Register(api huma.API, comments CommentSettings) {
 	a.registerMembers(api)
 	type sessionOutput struct {
 		Body struct {
 			UserID int64 `json:"userId"`
 			RegistrationSettings
+			CommentSettings
 			Admin             bool   `json:"admin"`
 			Username          string `json:"username,omitempty"`
+			Nickname          string `json:"nickname,omitempty"`
 			Avatar            string `json:"avatar,omitempty"`
 			LoginEnabled      bool   `json:"loginEnabled"`
 			PasswordEnabled   bool   `json:"passwordEnabled"`
 			PasswordNeedsCode bool   `json:"passwordNeedsCode,omitempty"`
-			ArtalkServer      string `json:"artalkServer,omitempty"`
-			ArtalkSite        string `json:"artalkSite,omitempty"`
-			CommentAdmin      bool   `json:"commentAdmin,omitempty"`
 		}
 	}
 	huma.Get(api, "/api/session", func(ctx context.Context, _ *struct{}) (*sessionOutput, error) {
@@ -297,6 +258,7 @@ func (a *Auth) Register(api huma.API) {
 		out.Body.LoginEnabled = a.send != nil
 		if current, ok := ctx.Value(sessionKey{}).(*session); ok {
 			out.Body.Username = current.Username
+			out.Body.Nickname = current.Nickname
 			out.Body.Avatar = current.Avatar
 			out.Body.PasswordEnabled = current.PasswordEnabled
 			out.Body.PasswordNeedsCode = time.Now().Unix() >= current.verifiedUntil
@@ -306,9 +268,8 @@ func (a *Auth) Register(api huma.API) {
 				return nil, huma.Error503ServiceUnavailable("登录服务暂时不可用")
 			}
 		}
-		out.Body.ArtalkServer = a.artalkServer
-		out.Body.ArtalkSite = a.artalkSite
-		out.Body.CommentAdmin = out.Body.Admin && a.Comments.CanManage()
+		out.Body.CommentSettings = comments
+		out.Body.CommentAdmin = out.Body.Admin && comments.CommentAdmin
 		return out, nil
 	})
 	huma.Post(api, "/api/auth/code", a.requestCode)

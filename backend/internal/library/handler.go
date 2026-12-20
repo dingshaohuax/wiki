@@ -71,25 +71,6 @@ type ArticleMenuItem struct {
 	ParentID *int64 `json:"parentId"`
 }
 
-type RecentDocument struct {
-	Username  string     `json:"username"`
-	ID        int64      `json:"id"`
-	Title     string     `json:"title"`
-	Slug      *string    `json:"slug"`
-	BookTitle string     `json:"bookTitle"`
-	BookPath  string     `json:"bookPath"`
-	Excerpt   string     `json:"excerpt"`
-	Image     string     `json:"image,omitempty"`
-	CreatedAt *time.Time `json:"createdAt"`
-	UpdatedAt time.Time  `json:"updatedAt"`
-	Version   int64      `json:"version"`
-}
-
-type RecentDocuments struct {
-	Documents  []RecentDocument `json:"documents"`
-	NextCursor string           `json:"nextCursor"`
-}
-
 type NewDocument struct {
 	BookID    int64  `json:"bookId" minimum:"1"`
 	SectionID *int64 `json:"sectionId,omitempty" nullable:"true" minimum:"1"`
@@ -200,78 +181,6 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 		return &documentLink{location.String(), "no-store"}, nil
 	}, func(op *huma.Operation) { op.DefaultStatus = http.StatusFound })
 
-	type recentInput struct {
-		Username string `query:"username" maxLength:"32"`
-		Edited   bool   `query:"edited"`
-		Query    string `query:"q"`
-		Cursor   string `query:"cursor"`
-	}
-	huma.Get(api, "/api/documents/recent", func(ctx context.Context, in *recentInput) (*body[RecentDocuments], error) {
-		const pageSize = 10
-		// 旧文档没有创建时间，统一排在末尾，仍可按 ID 继续翻页。
-		sortTime := "COALESCE(documents.created_at, '-infinity'::timestamptz)"
-		var out body[RecentDocuments]
-		q := db.WithContext(ctx)
-		if in.Edited {
-			if auth.UserID(ctx) == 0 || in.Username != auth.Username(ctx) {
-				return nil, huma.Error403Forbidden("只能查看自己的最近编辑")
-			}
-			sortTime = "documents.updated_at"
-			q = q.Model(&Document{}).Joins("JOIN books b ON b.id = documents.book_id AND b.user_id = ?", auth.UserID(ctx)).
-				Joins("JOIN users u ON u.id = b.user_id")
-		} else {
-			q = PublicDocuments(q)
-		}
-		q = q.Select(`documents.id, documents.title, slug, documents.created_at, updated_at, version, u.username,
-			left(content, 16384) AS excerpt, b.title AS book_title, b.path AS book_path`)
-		if in.Username != "" {
-			q = q.Where("u.username = ?", in.Username)
-		}
-		if term := strings.TrimSpace(in.Query); term != "" {
-			if in.Username == "" {
-				q = q.Where("strpos(lower(concat_ws(chr(10), documents.title, b.title, '@' || u.username, u.nickname)), lower(?)) > 0", term)
-			} else {
-				q = q.Where("strpos(lower(documents.title), lower(?)) > 0", term)
-			}
-		}
-		if in.Cursor != "" {
-			date, rawID, _ := strings.Cut(in.Cursor, ",")
-			id, err := strconv.ParseInt(rawID, 10, 64)
-			if err != nil || id < 1 {
-				return nil, huma.Error422UnprocessableEntity("无效的分页游标")
-			}
-			var before *time.Time
-			if date != "" {
-				t, err := time.Parse(time.RFC3339Nano, date)
-				if err != nil {
-					return nil, huma.Error422UnprocessableEntity("无效的分页游标")
-				}
-				before = &t
-			}
-			q = q.Where("("+sortTime+", documents.id) < (COALESCE(?::timestamptz, '-infinity'), ?)", before, id)
-		}
-		err := q.Order(sortTime + " DESC, documents.id DESC").Limit(pageSize + 1).Find(&out.Body.Documents).Error
-		if err != nil {
-			return nil, httpError(err)
-		}
-		if len(out.Body.Documents) > pageSize {
-			out.Body.Documents = out.Body.Documents[:pageSize]
-			last := out.Body.Documents[pageSize-1]
-			date := ""
-			if in.Edited {
-				date = last.UpdatedAt.UTC().Format(time.RFC3339Nano)
-			} else if last.CreatedAt != nil {
-				date = last.CreatedAt.UTC().Format(time.RFC3339Nano)
-			}
-			out.Body.NextCursor = date + "," + strconv.FormatInt(last.ID, 10)
-		}
-		for i := range out.Body.Documents {
-			doc := &out.Body.Documents[i]
-			doc.Excerpt, doc.Image = documentPreview(doc.Excerpt)
-		}
-		return &out, nil
-	})
-
 	// 独立阅读始终排除隐藏内容，解锁前只返回下一步所需的目标。
 	type articleInput struct {
 		ID   int64 `path:"id" minimum:"1"`
@@ -320,6 +229,7 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 	storage := dogecloud.FromEnv()
 	registerAssets(api, member, db, storage)
 	registerProfile(member, db)
+	registerRecentDocuments(api, db)
 	registerRankings(api, db, comments)
 	registerSiteSettings(api, member, admin, db)
 	registerPermissions(api, member, db)
@@ -431,6 +341,9 @@ func saveCategory(db *gorm.DB, id int64, d CategoryDraft) (*body[Category], erro
 	if d.Name == "" {
 		return nil, huma.Error422UnprocessableEntity("请输入分类名称")
 	}
+	if containsNUL(d.Name, d.Description) {
+		return nil, huma.Error422UnprocessableEntity("分类名称或简介中含有无效的空字符")
+	}
 	userID := auth.UserID(db.Statement.Context)
 	if !validCover(d.Cover, categoryCover, userID) {
 		return nil, huma.Error422UnprocessableEntity("封面地址无效")
@@ -449,6 +362,9 @@ func saveBook(db *gorm.DB, id int64, d BookInput) (*body[Book], error) {
 	d.Title = strings.TrimSpace(d.Title)
 	if d.Title == "" {
 		return nil, huma.Error422UnprocessableEntity("请输入手册标题")
+	}
+	if containsNUL(d.Title, d.Description) {
+		return nil, huma.Error422UnprocessableEntity("手册标题或简介中含有无效的空字符")
 	}
 	userID := auth.UserID(db.Statement.Context)
 	if !validCover(d.Cover, bookCover, userID) {

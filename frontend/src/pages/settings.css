@@ -27,8 +27,17 @@
 .settings-toggle:has(:disabled) { opacity: .55; cursor: not-allowed }
 .settings small { display: block; font-size: 13px; font-weight: 400; color: var(--muted) }
 .settings-field + small { margin-top: 6px }
+.profile-fields { --label-width: 56px; --field-gap: 12px }
+.profile-fields .settings-field {
+  grid-template-columns: var(--label-width) minmax(0, 1fr);
+  column-gap: var(--field-gap); align-items: center;
+}
+.profile-fields .settings-field:has(> textarea) { align-items: start }
+.profile-fields #username-hint { margin-inline-start: calc(var(--label-width) + var(--field-gap)) }
+.settings .username-error { color: var(--playground-danger-text) }
+.settings .username-ok { color: var(--playground-save-success) }
 .settings fieldset > small { margin-top: 16px }
-.settings-field :is(input:not([type=file]), textarea) {
+:is(.settings-field, .password-form) :is(input:not([type=file]), textarea) {
   min-width: 0; width: 100%; font-weight: 400; border: 1px solid var(--playground-control-border);
   padding: 9px 12px; background: var(--playground-surface); border-radius: 8px;
 }
@@ -69,7 +78,7 @@
   .settings-preview .hero-text, .settings-preview .hero.custom .hero-text { width: 78% }
   .settings-preview .hero-text > strong { font-size: 20px }
   .settings .btn { padding-inline: 10px }
-  .settings-field :is(input, textarea) { font-size: 16px }
+  :is(.settings-field, .password-form) :is(input, textarea) { font-size: 16px }
 }
 @media (max-width: 480px) {
   .settings-pair { display: block }
@@ -78,3 +87,22 @@
   .settings header .btn svg { display: none }
   .settings-image input::placeholder { font-size: 13px }
 }
+
+.appearance-options { display: flex; gap: 6px; flex-wrap: wrap }
+.appearance-options .btn { padding-inline: 9px }
+.appearance-options .btn[aria-pressed=true] {
+  color: var(--accent); border-color: currentColor;
+  background: color-mix(in srgb, currentColor 9%, var(--playground-surface));
+}
+.profile-fields .settings-field:has(.appearance-options) + small {
+  margin-inline-start: calc(var(--label-width) + var(--field-gap));
+}
+
+.document-options { display: grid; gap: 14px; max-width: 640px; margin-top: 24px }
+
+.settings .password-form {
+  --label-width: 4em;
+  display: grid; gap: 16px; max-width: 520px; margin-top: 24px;
+}
+.password-form small > span { display: inline-block }
+.password-form label { font-weight: 550 }

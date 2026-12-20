@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useLocation } from 'react-router'
-import { LuArrowLeft, LuCheck, LuCircleCheck, LuEye, LuGlobe, LuImage, LuUpload, LuUserPlus, LuX } from 'react-icons/lu'
+import SettingsNav from '../components/SettingsNav'
+import { LuCheck, LuCircleCheck, LuEye, LuGlobe, LuUpload, LuUserPlus, LuX } from 'react-icons/lu'
 import { coverInput, previewCover, uploadFile } from '../api/upload'
 import type { SiteSettings } from '../api/wiki'
 import { SiteBrand, useSite } from '../components/Site'
-import SiteBanner from '../components/SiteBanner'
+import { LandingHero } from './Landing'
 import './settings.css'
 
 export type Picture = string | { file: File; src: string }
-type Draft = Omit<SiteSettings, 'icon' | 'banner'> & { icon: Picture; banner: Picture }
+type Draft = Omit<SiteSettings, 'icon'> & { icon: Picture }
 
 export function preview(value: Picture) {
   if (typeof value !== 'string') return value.src
@@ -53,7 +53,6 @@ export function ImageField({ label, value, change, onError }: {
 }
 
 export default function Settings() {
-  const { state } = useLocation()
   const { site, error: loadError, save } = useSite()
   const [draft, setDraft] = useState<Draft>()
   const [busy, setBusy] = useState(false)
@@ -62,9 +61,12 @@ export default function Settings() {
   const upload = useRef<AbortController | null>(null)
   useEffect(() => () => upload.current?.abort(), [])
 
-  if (!site) return <div className="notice" role="status">
-    {loadError ? <>站点设置加载失败 <button className="btn" onClick={() => location.reload()}>重新加载</button></> : '正在加载站点设置…'}
-  </div>
+  if (!site) return <main className="wrap settings">
+    <SettingsNav />
+    <div className="notice" role="status">
+      {loadError ? <>站点设置加载失败 <button className="btn" onClick={() => location.reload()}>重新加载</button></> : '正在加载站点设置…'}
+    </div>
+  </main>
 
   const form = draft ?? site
   const dirty = (Object.keys(site) as (keyof SiteSettings)[]).some(key => form[key] !== site[key])
@@ -78,19 +80,16 @@ export default function Settings() {
 
   async function submit() {
     if (busy || !dirty) return
-    const { name, brand, title, subtitle, icon, banner, allowRegistration, requireApproval } = form
-    if (!name.trim() || !brand.trim() || !title.trim()) return setError('请填写站点名称、顶栏名称和首页标题。')
+    const { name, brand, icon, allowRegistration, requireApproval } = form
+    if (!name.trim() || !brand.trim()) return setError('请填写站点名称和顶栏名称。')
     const controller = new AbortController()
     upload.current = controller
     setBusy(true)
     setError('')
     try {
-      const picture = async (value: Picture, target: 'site-icon' | 'site-banner') => typeof value === 'string'
-        ? value.trim() : (await uploadFile(target, value.file, controller.signal)).url
       await save({
-        name, brand, title, subtitle, allowRegistration, requireApproval,
-        icon: await picture(icon, 'site-icon'),
-        banner: await picture(banner, 'site-banner'),
+        name, brand, allowRegistration, requireApproval,
+        icon: typeof icon === 'string' ? icon.trim() : (await uploadFile('site-icon', icon.file, controller.signal)).url,
       }, controller.signal)
       setDraft(undefined)
       setSaved(true)
@@ -103,7 +102,7 @@ export default function Settings() {
   }
 
   return <main className="wrap settings">
-    <Link className="back-link" to={state?.from ?? '/'} state={state?.returnState}><LuArrowLeft />返回知识库</Link>
+    <SettingsNav />
     <form onSubmit={e => { e.preventDefault(); void submit() }}>
       <header>
         <h1>站点设置</h1>
@@ -130,6 +129,7 @@ export default function Settings() {
             </div>
             <ImageField label="站点图标" value={form.icon} change={icon => change({ icon })} onError={setError} />
             <small>顶栏和浏览器标签页共用，建议使用正方形图片。</small>
+            <small>{coverInput.hint}</small>
           </section>
           <section>
             <h2><LuUserPlus />用户注册</h2>
@@ -144,20 +144,6 @@ export default function Settings() {
             </label>
             <small>开启审核需配置 <code>WIKI_PUBLIC_URL</code>，管理员通过邮件审批。免审核注册仍需验证邮箱。</small>
           </section>
-          <section>
-            <h2><LuImage />首页横幅</h2>
-            <ImageField label="横幅图片" value={form.banner} change={banner => change({ banner })} onError={setError} />
-            <small>建议使用宽幅图片，主体靠右，左侧留给文字。</small>
-            <label className="settings-field">首页标题
-              <input required maxLength={80} value={form.title} onChange={e => change({ title: e.target.value })} />
-            </label>
-            <label className="settings-field">副标题
-              <textarea maxLength={200} rows={3} value={form.subtitle} placeholder="选填" aria-describedby="subtitle-hint"
-                onChange={e => change({ subtitle: e.target.value })} />
-            </label>
-            <small id="subtitle-hint">支持基础 Markdown 语法</small>
-          </section>
-          <small>{coverInput.hint}</small>
         </fieldset>
         <aside>
           <h2><LuEye />实时预览</h2>
@@ -165,7 +151,7 @@ export default function Settings() {
           <div className="settings-preview" inert>
             <div className="preview-tabs"><i /><div><SiteBrand icon={icon} name={'首页 · ' + form.name} /></div></div>
             <div className="preview-header"><div className="brand"><SiteBrand icon={icon} name={form.brand} /></div></div>
-            <SiteBanner title={form.title} subtitle={form.subtitle} image={preview(form.banner)} />
+            <LandingHero preview />
           </div>
         </aside>
       </div>

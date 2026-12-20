@@ -216,7 +216,7 @@ func validateDocument(title, content string) error {
 	if title == "" {
 		return huma.Error422UnprocessableEntity("请输入文档标题")
 	}
-	if strings.ContainsRune(title, 0) || strings.ContainsRune(content, 0) {
+	if containsNUL(title, content) {
 		return huma.Error422UnprocessableEntity("文档中含有无效的空字符")
 	}
 	return nil

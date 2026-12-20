@@ -22,12 +22,16 @@ func TestWebRoutes(t *testing.T) {
 	parsePage(index).registerIndex(mux, func(*http.Request) *library.SiteSettings { return settings })
 	for path, label := range map[string]string{
 		"/": "首页", "/recent?q=go": "最近发布", "/books": "全部手册", "/category/1": "全部手册",
-		"/review": "注册审核", "/admin/users": "用户管理",
-		"/account/profile": "个人资料", "/guestbook": "留言板", "/admin/cleanup": "资源清理", "/admin/settings": "站点设置",
+		"/review": "注册审核", "/admin/users": "用户管理", "/admin/documents": "文档设置",
+		"/account/profile": "基本资料", "/account/security": "账户安全",
+		"/guestbook": "留言板", "/admin/cleanup": "资源清理", "/admin/settings": "站点设置",
 	} {
 		response := httptest.NewRecorder()
 		mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
 		html := response.Body.String()
+		if strings.Contains(html, "新一代知识构建与分享工具") != (path == "/") {
+			t.Errorf("GET %s 静态首页内容错误", path)
+		}
 		if response.Code != http.StatusOK || response.Header().Get("Cache-Control") != "no-store" ||
 			!strings.Contains(html, "<title>"+label+" · 读书 &amp; 旅行</title>") ||
 			!strings.Contains(html, `<link rel="icon" href="https://example.org/icon.png">`) ||
@@ -46,7 +50,14 @@ func TestWebRoutes(t *testing.T) {
 			t.Errorf("GET %s 返回 %d，预期 404", path, response.Code)
 		}
 	}
-	for _, path := range []string{"/logo.svg", "/covers/sea.svg"} {
+	for _, name := range []string{"book", "study", "teach", "write", "together"} {
+		response := httptest.NewRecorder()
+		mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/covers/landing/"+name+".avif", nil))
+		if response.Code != http.StatusOK || response.Body.Len() == 0 {
+			t.Errorf("首页插画 %s 未加载", name)
+		}
+	}
+	for _, path := range []string{"/logo.svg", "/covers/sea.svg", "/covers/book-bay.svg"} {
 		response := httptest.NewRecorder()
 		mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
 		if response.Code != http.StatusOK || !strings.Contains(response.Header().Get("Content-Type"), "image/svg+xml") {

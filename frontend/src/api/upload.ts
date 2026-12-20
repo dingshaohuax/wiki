@@ -9,7 +9,7 @@ export const coverInput = {
   error: '请选择 JPG、PNG、WebP、GIF 或 SVG 图片',
   hint: '支持 JPG、PNG、WebP、GIF 和 SVG。SVG 原样保存，每张图片处理后不超过 5 MiB。',
 }
-type Target = number | 'import' | 'book-cover' | 'category-cover' | 'site-icon' | 'site-banner' | 'profile-avatar' | 'profile-banner'
+type Target = number | 'import' | 'book-cover' | 'category-cover' | 'site-icon' | 'profile-avatar' | 'profile-banner'
 type Asset = { url: string; size: number; contentType: string }
 
 function uploadType(file: File) {
@@ -138,7 +138,7 @@ function validAssetURL(target: Target, url: string) {
   const cover = isCover(target)
   const prefix = `/api/assets/${typeof target === 'number' ? 'doc-' + target : target}/`
   if (typeof url !== 'string' || !url.startsWith(prefix)) return false
-  const match = /^(?:([\w-]+)\.)?[\w-]{22}_\d{8}-\d{6}_([\w.~%-]+)$/.exec(url.slice(prefix.length))
+  const match = /^(?:([1-9]\d*-[A-Z2-7]+)\.)?[\w-]{22}_\d{8}-\d{6}_([\w.~%-]+)$/.exec(url.slice(prefix.length))
   if (!match || Boolean(match[1]) !== cover) return false
   try {
     const name = decodeURIComponent(match[2])

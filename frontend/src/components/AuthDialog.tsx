@@ -1,11 +1,11 @@
 import { useRef, useState } from 'react'
-import { loginDestination, request, type Session } from '../api/wiki'
+import { request, type Session } from '../api/wiki'
 import CodeField from './CodeField'
 import Dialog from './Dialog'
 
 type Mode = 'password' | 'email' | 'apply'
 
-export default function AuthDialog({ session, reading, close }: { session: Session; reading: boolean; close: () => void }) {
+export default function AuthDialog({ session, close }: { session: Session; close: () => void }) {
   const loginInput = useRef<HTMLInputElement>(null)
   const [mode, setMode] = useState<Mode>(session.passwordEnabled ? 'password' : 'email')
   const passwordMode = mode === 'password'
@@ -46,9 +46,7 @@ export default function AuthDialog({ session, reading, close }: { session: Sessi
       } else {
         await request('/api/auth/login', 'POST', { email: email.trim(), code })
       }
-      const destination = await loginDestination(reading)
-      if (destination) location.replace(destination)
-      else location.reload()
+      location.reload()
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -70,9 +68,9 @@ export default function AuthDialog({ session, reading, close }: { session: Sessi
     : !!email.trim() && code.length === 6 && (!applying || !!username.trim()) && (!needsReview || !!reason.trim())
   return <Dialog title={needsReview ? '申请注册' : applying ? '注册' : '登录'} className="modal auth-form" busy={busy} onDismiss={close} initialFocusRef={loginInput}
     confirmLabel={needsReview ? '提交申请' : applying ? '注册账号' : '登录'} confirmDisabled={!ready} onConfirm={submit}>
-    {(session.passwordEnabled || session.allowRegistration) && <div className="auth-method" role="group" aria-label="登录与注册">
-      {session.passwordEnabled && <button type="button" disabled={busy} aria-pressed={passwordMode} onClick={() => switchMode('password')}>账户登</button>}
-      <button type="button" disabled={busy} aria-pressed={mode === 'email'} onClick={() => switchMode('email')}>邮箱登</button>
+    {(session.passwordEnabled || session.allowRegistration) && <div className="auth-method" role="group" aria-label={session.allowRegistration ? '登录与注册' : '登录方式'}>
+      {session.passwordEnabled && <button type="button" disabled={busy} aria-pressed={passwordMode} onClick={() => switchMode('password')}>账密</button>}
+      <button type="button" disabled={busy} aria-pressed={mode === 'email'} onClick={() => switchMode('email')}>邮箱</button>
       {session.allowRegistration && <button type="button" disabled={busy} aria-pressed={applying} onClick={() => switchMode('apply')}>注册</button>}
     </div>}
     {(passwordMode || applying) && <label>用户名<input ref={loginInput} name="username" autoComplete="username" autoCapitalize="none"
@@ -80,7 +78,7 @@ export default function AuthDialog({ session, reading, close }: { session: Sessi
       aria-describedby={applying ? 'username-hint' : undefined}
       value={username} onChange={e => setUsername(e.target.value)} placeholder="输入用户名" /></label>}
     {applying && <small id="username-hint">
-      2–32 位小写字母、数字或连字符，以字母开头，不能以连字符结尾。用户名用于登录和公开主页地址，注册后无法修改。
+      2–32 位小写字母、数字或连字符，以字母开头，不能以连字符结尾。用户名用于登录和公开主页地址，可在个人资料中修改。
     </small>}
     {passwordMode ? <label>密码<input type="password" name="password" autoComplete="current-password" required
       value={password} onChange={e => setPassword(e.target.value)} placeholder="输入登录密码" /></label>
@@ -93,7 +91,7 @@ export default function AuthDialog({ session, reading, close }: { session: Sessi
         value={reason} onChange={e => setReason(e.target.value)} placeholder="请简要说明使用目的，供管理员审核（最多 500 字）" />
     </label>}
     {(error || passwordMode) && <small className="auth-message" role={error ? 'alert' : 'status'}>
-      {error || '忘记用户名或密码？可切换到“邮箱登”。'}
+      {error || '忘记用户名或密码？切换到「邮箱」用验证码登录。'}
     </small>}
   </Dialog>
 }

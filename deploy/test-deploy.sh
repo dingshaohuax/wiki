@@ -52,8 +52,8 @@ systemctl() {
   esac
 }
 curl() {
-  if [[ $scenario == unhealthy && $* == */api/library* ]] && grep -q 'unhealthy' "$app/running"; then
-    echo '503' >> "$app/events"
+  if [[ $scenario == unhealthy-* && $* == */api/"${scenario#unhealthy-}" ]] && grep -q "$scenario" "$app/running"; then
+    echo "$scenario 503" >> "$app/events"
     echo 503
   else
     echo 200
@@ -112,11 +112,13 @@ for scenario in manual missing empty template startup_error release; do
     publish bad_hash
     [[ $result != 0 ]]
     cmp wiki good
-    publish unhealthy
-    [[ $result != 0 ]]
-    grep -qx '503' events
-    cmp wiki good
-    cmp running good
+    for api in library session; do
+      publish "unhealthy-$api"
+      [[ $result != 0 ]]
+      grep -qx "unhealthy-$api 503" events
+      cmp wiki good
+      cmp running good
+    done
     mkdir -p "$app/nginx/nginx/sites-available"
     cp "$units/wiki.service" original.service
     publish nginx_error
@@ -129,6 +131,7 @@ for scenario in manual missing empty template startup_error release; do
     grep -Fq 'ExecStart=/usr/bin/env HTTP_HOST=172.18.0.1 ' "$units/wiki.service"
     grep -Eq '^After=.* docker\.service$' "$units/wiki.service"
     grep -Fq "http://172.18.0.1:\${HTTP_PORT}/api/library" "$units/wiki.service"
+    grep -Fq "http://172.18.0.1:\${HTTP_PORT}/api/session" "$units/wiki.service"
     cmp running "$pkg/dist/wiki"
     cmp .env "$tmp/config"
   elif [[ $scenario == startup_error ]]; then

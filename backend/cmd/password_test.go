@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dingshaohuax/wiki/backend/internal/auth"
 	"github.com/dingshaohuax/wiki/backend/internal/library"
 	"gorm.io/gorm"
 )
@@ -112,12 +111,14 @@ func checkPasswordLogin(t *testing.T, db *gorm.DB, request wikiRequest, restart 
 
 	// 密码接口不接受改名，改环境变量也不能覆盖已经注册的用户名。
 	request("PUT", "auth/password", `{"username":"other","password":"changed"}`, signedIn, 422)
-	t.Setenv("USER_USERNAME", "new-name")
-	if changed, err := auth.New(db); err == nil {
-		changed.Close()
-		t.Fatal("环境变量不能重命名已注册的站长")
-	}
-	t.Setenv("USER_USERNAME", "owner")
+	const profile = `{"username":"newname2","nickname":"站长","bio":"","avatar":"","banner":""}`
+	request("PUT", "profile", profile, signedIn, 200)
+	checkName(signedIn, "newname2")
+	restart()
+	login("owner", password, 401)
+	signedIn = sessionCookie(t, login("newname2", password, 204))
+	request("PUT", "profile", strings.Replace(profile, "newname2", "owner", 1), signedIn, 200)
+	checkName(signedIn, "owner")
 	if err := library.Init(db, testSchema); err != nil {
 		t.Fatal(err)
 	}

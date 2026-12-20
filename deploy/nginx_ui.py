@@ -29,7 +29,8 @@ def check_sites(preview: bool, wiki_only=False):
     if preview:
         pid = subprocess.check_output(["docker", "inspect", "-f", "{{.State.Pid}}", "nginx-ui"], text=True)
         prefix = ["nsenter", "--target", pid.strip(), "--net", "--"]
-    checks = [(WIKI, "/", "text/html"), (WIKI, "/api/library", "application/json")]
+    checks = [(WIKI, "/", "text/html"), (WIKI, "/api/library", "application/json"),
+              (WIKI, "/api/session", "application/json")]
     if not wiki_only:
         checks.extend([(COMMENTS, "/sidebar/", "text/html"), (COMMENTS, "/api/v2/version", "application/json")])
     for host, path, mime in checks:

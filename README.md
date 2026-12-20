@@ -32,9 +32,9 @@
 
 ## 开放注册
 
-站长由 `USER_EMAIL` 和 `USER_USERNAME` 初始化。用户名用于登录和公开主页地址，首次确定后固定，昵称可重复、可修改。例如 `/dingshaohua` 是作者主页，`/dingshaohua/python` 是该作者的手册。
+站长由 `USER_EMAIL` 和 `USER_USERNAME` 初始化。用户名用于登录和公开主页地址，可在个人资料中修改，改名后需更新分享链接，昵称可重复、可修改。例如 `/dingshaohua` 是作者主页，`/dingshaohua/python` 是该作者的手册。
 
-站点默认关闭注册。在头像菜单 →「站点设置」启用「允许注册」，即可选择是否需要管理员审核。两种模式都要验证邮箱。启用审核还要配置站点根地址 `WIKI_PUBLIC_URL`，站长会通过邮件收到一次性审批链接。
+站点默认关闭注册。在头像菜单 →「站长设置」→「站点设置」启用「允许注册」，即可选择是否需要管理员审核。两种模式都要验证邮箱。启用审核还要配置站点根地址 `WIKI_PUBLIC_URL`，站长会通过邮件收到一次性审批链接。
 
 **已有库升级前**，请先阅读[迁移步骤](deploy/README.md#从单管理员版本升级)。只有站长的多人版执行 [upgrade-usernames.sql](deploy/upgrade-usernames.sql)。单管理员版先执行 [upgrade-multi-user.sql](deploy/upgrade-multi-user.sql)，再执行用户名升级脚本。空库直接使用新版建表脚本。
 

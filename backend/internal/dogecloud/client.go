@@ -25,6 +25,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/dingshaohuax/wiki/backend/internal/platform/validate"
 	"golang.org/x/sync/singleflight"
 )
 
@@ -40,7 +41,7 @@ type Client struct {
 // 密钥或存储配置无效时，禁止上传和读取附件。
 func FromEnv() *Client {
 	c := &Client{
-		prefix:    directory,
+		prefix:    userDirectory(1),
 		uploads:   new(singleflight.Group),
 		accessKey: strings.TrimSpace(os.Getenv("DOGECLOUD_ACCESS_KEY")),
 		secretKey: strings.TrimSpace(os.Getenv("DOGECLOUD_SECRET_KEY")),
@@ -51,10 +52,8 @@ func FromEnv() *Client {
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 	}
-	u, err := url.Parse(strings.TrimSpace(os.Getenv("DOGECLOUD_PUBLIC_URL")))
-	if c.accessKey == "" || c.secretKey == "" || c.bucket == "" || c.authKey == "" || err != nil ||
-		u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.ForceQuery || u.RawQuery != "" ||
-		u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+	u := validate.Origin(strings.TrimSpace(os.Getenv("DOGECLOUD_PUBLIC_URL")))
+	if c.accessKey == "" || c.secretKey == "" || c.bucket == "" || c.authKey == "" || u == nil || u.Scheme != "https" {
 		return nil
 	}
 	// 多吉云的存储测试域名不能启用 URL 鉴权。
@@ -68,23 +67,22 @@ func FromEnv() *Client {
 
 func (c *Client) Bucket() string { return c.bucket }
 
-// 旧站点的附件、图标和横幅都在管理员目录，保留原路径和签名方式。
+func userDirectory(id int64) string {
+	return "users/" + strconv.FormatInt(id, 10) + "/assets/"
+}
+
 func (c *Client) ForUser(id int64) *Client {
 	if c == nil || id <= 0 {
 		return nil
 	}
 	scoped := *c
-	scoped.prefix = directory
-	if id != 1 {
-		scoped.prefix = "wiki/users/" + strconv.FormatInt(id, 10) + "/assets/"
-	}
+	scoped.prefix = userDirectory(id)
 	return &scoped
 }
 
 var beijing = time.FixedZone("UTC+8", 8*60*60)
 
 const (
-	directory          = "wiki/assets/"
 	MaxSize            = 10_000_000
 	MaxCoverSize       = 5 << 20
 	timeFormat         = "20060102-150405"

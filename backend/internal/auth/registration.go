@@ -11,8 +11,14 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/dingshaohuax/wiki/backend/internal/platform/validate"
 	"gorm.io/gorm"
 )
+
+// 注册与改名跨两张表检查占用，按目标用户名串行处理。
+func LockUsername(tx *gorm.DB, username string) error {
+	return tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", username).Error
+}
 
 type member struct {
 	ID        int64     `json:"id"`
@@ -33,7 +39,7 @@ func (a *Auth) registerMembers(api huma.API) {
 			return nil, huma.Error403Forbidden("站点未开放注册申请")
 		}
 		email := strings.ToLower(in.Body.Email)
-		if !validAddress(email) {
+		if !validate.Email(email) {
 			return nil, huma.Error422UnprocessableEntity("请输入有效邮箱")
 		}
 		go a.sendCode(email, applyCode)
@@ -126,6 +132,9 @@ func (a *Auth) apply(ctx context.Context, in *applicationInput) (*applicationOut
 	var userID int64
 	var version string
 	err = db.Transaction(func(tx *gorm.DB) error {
+		if err := LockUsername(tx, username); err != nil {
+			return err
+		}
 		// 两种模式都先占用邮箱和用户名，避免切换模式时抢占待审申请。
 		if err := tx.Exec(`INSERT INTO registration_requests (email, username, reason, token_hash, expires_at)
 			VALUES (?, ?, ?, ?, now() + interval '24 hours')`, email, username, reason, hash).Error; err != nil {

@@ -2,9 +2,8 @@ import { EditorDialog } from '@dingshaohuax/md-editor'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { LuBookOpen, LuDownload, LuFileArchive, LuFileText, LuX } from 'react-icons/lu'
-import { request, type Article, type Book, type DocumentSummary } from '../api/wiki'
-
-export type ExportOptions = { book?: Book; chapters?: DocumentSummary[]; restricted: boolean }
+import type { Article } from '../api/wiki'
+import type { ExportOptions } from './exportDocuments'
 
 function download(blob: Blob, name: string) {
   const link = document.createElement('a')
@@ -29,23 +28,8 @@ function ExportDialog({ article, book, chapters, restricted, close }: ExportOpti
     setError('')
     setProgress('正在打包文档…')
     try {
-      const { exportDocuments } = await import('./exportDocuments')
-      const list = all && chapters ? chapters : [article]
-      if (list.length > 1000) throw new Error('一次最多导出 1,000 篇文档。')
-      const articles: Article[] = []
-      const encoder = new TextEncoder()
-      let size = 0
-      for (const item of list) {
-        signal.throwIfAborted()
-        if (all) setProgress(`正在读取文档 ${articles.length + 1}/${list.length}…`)
-        const doc = item.id === article.id ? article :
-          await request<Article>(`/api/documents/${item.id}`, 'GET', undefined, signal)
-        size += encoder.encode(doc.content).length
-        if (size > 20 * 1024 * 1024) throw new Error('正文合计超过 20 MiB，请分批导出。')
-        // 单篇导出包含继承的限制。整本导出时，只需将手册的限制加到各顶层文档。
-        const inherited = all ? !doc.parentId && book && (!book.visible || book.passwordProtected) : restricted
-        articles.push(inherited || !item.visible || item.passwordProtected ? { ...doc, visible: false } : doc)
-      }
+      const { readExportArticles, exportDocuments } = await import('./exportDocuments')
+      const articles = await readExportArticles(article, { book, chapters: all ? chapters : undefined, restricted }, setProgress, signal)
       const blob = await exportDocuments(articles, location.origin, setProgress, signal, book)
       signal.throwIfAborted()
       download(blob, (all ? '全部章节' : title) + '.zip')

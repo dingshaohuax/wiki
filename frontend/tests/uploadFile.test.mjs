@@ -173,7 +173,7 @@ test('相同图片作为手册或分类封面时，每次单独取得受保护�
     assert.equal(options.cache, 'no-store')
     const target = url.split('/')[3].split('?')[0]
     assert.equal(url, `/api/assets/${target}?hash=${hash}`)
-    const token = ++sequence
+    const token = '1-' + 'ABC'[sequence++]
     if (target === 'book-cover') await pending.promise
     return Response.json({ ...asset, url: `/api/assets/${target}/${token}.${object}` })
   })
@@ -181,29 +181,29 @@ test('相同图片作为手册或分类封面时，每次单独取得受保护�
   const second = uploadFile('book-cover', photo('second.jpg'), signal())
   const category = await uploadFile('category-cover', photo('category.jpg'), signal())
   pending.resolve()
-  assert.equal((await first).url, '/api/assets/book-cover/1.' + object)
-  assert.equal((await second).url, '/api/assets/book-cover/2.' + object)
-  assert.equal(category.url, '/api/assets/category-cover/3.' + object)
+  assert.equal((await first).url, '/api/assets/book-cover/1-A.' + object)
+  assert.equal((await second).url, '/api/assets/book-cover/1-B.' + object)
+  assert.equal(category.url, '/api/assets/category-cover/1-C.' + object)
 })
 
-test('站点图标和横幅按各自用途查重，不能互换引用或上传普通附件', async t => {
+test('站点图标和个人横幅按各自用途查重，不能互换引用或上传普通附件', async t => {
   let scope = 'site-icon'
   const lookup = t.mock.method(globalThis, 'fetch', async url => {
     assert.equal(url, `/api/assets/${scope}?hash=${hash}`)
-    return Response.json({ ...asset, url: `/api/assets/${scope}/token.${object}` })
+    return Response.json({ ...asset, url: `/api/assets/${scope}/1-TOKEN.${object}` })
   })
-  for (scope of ['site-icon', 'site-banner']) {
+  for (scope of ['site-icon', 'profile-banner']) {
     await assert.rejects(uploadFile(scope, new File(['test'], 'x.txt'), signal()), /JPG/)
     const result = await uploadFile(scope, photo('site.jpg'), signal())
-    assert.equal(result.url, `/api/assets/${scope}/token.${object}`)
+    assert.equal(result.url, `/api/assets/${scope}/1-TOKEN.${object}`)
   }
   assert.equal(lookup.mock.callCount(), 2)
-  lookup.mock.mockImplementation(async () => Response.json({ ...asset, url: '/api/assets/site-banner/token.' + object }))
+  lookup.mock.mockImplementation(async () => Response.json({ ...asset, url: '/api/assets/profile-banner/1-TOKEN.' + object }))
   await assert.rejects(uploadFile('site-icon', photo('icon.jpg'), signal()), /站内地址/)
 })
 
 test('本地预览和已保存的 SVG 封面使用相同的显示方式，忽略网址参数和片段', () => {
-  assert.equal(isSvgCover('/api/assets/book-cover/token.' + prefix + 'python.svg'), true)
+  assert.equal(isSvgCover('/api/assets/book-cover/1-TOKEN.' + prefix + 'python.svg'), true)
   assert.equal(isSvgCover('https://example.org/icon.SVG?v=1#logo'), true)
   assert.equal(isSvgCover('https://example.org/cover.png?name=logo.svg'), false)
   assert.equal(isSvgCover(''), false)
@@ -232,11 +232,11 @@ test('封面选择器接受 SVG，预览仅有 viewBox 的文件时补全缺失�
 
 test('手册、分类、站点图标、横幅、正文和导入的 SVG 都原样上传，无需位图解码或转码', async t => {
   const fetch = t.mock.method(globalThis, 'fetch')
-  for (const target of ['book-cover', 'category-cover', 'site-icon', 'site-banner', 7, 'import']) {
+  for (const target of ['book-cover', 'category-cover', 'site-icon', 'profile-banner', 7, 'import']) {
     const cover = target !== 7 && target !== 'import'
     const path = cover ? '/api/assets/' + target : `/api/documents/${target}/assets`
     const scope = target === 7 ? 'doc-7' : target
-    const url = `/api/assets/${scope}/${cover ? 'token.' : ''}${prefix}logo.svg`
+    const url = `/api/assets/${scope}/${cover ? '1-TOKEN.' : ''}${prefix}logo.svg`
     for (const type of ['image/svg+xml', '', 'application/octet-stream']) {
       const file = new File([svg], 'logo.svg', { type })
       fetch.mock.mockImplementation(async (request, options) => {
@@ -263,7 +263,7 @@ test('封面未命中时按用途上传，校验原样保留的图片像素并�
   t.after(() => { delete globalThis.Image })
   const revoke = t.mock.method(URL, 'revokeObjectURL')
   const file = new File(['photo'], 'cover.gif', { type: 'image/gif' })
-  const cover = { url: '/api/assets/category-cover/current.' + prefix + 'cover.gif', size: file.size, contentType: file.type }
+  const cover = { url: '/api/assets/category-cover/2-CURRENT.' + prefix + 'cover.gif', size: file.size, contentType: file.type }
   const fetch = t.mock.method(globalThis, 'fetch', async (url, options) => {
     if (!options.body) {
       assert.equal(url, `/api/assets/category-cover?hash=${hash}`)
@@ -286,7 +286,7 @@ test('封面的格式和体积限制不影响文档附件', async t => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ ...asset, size: large.size }))
   await assert.rejects(uploadFile('book-cover', pdf, signal()), /JPG/)
   await assert.rejects(uploadFile('book-cover', large, signal()), /5 MiB/)
-  await assert.rejects(uploadFile('site-banner', new File([large], 'large.svg'), signal()), /5 MiB/)
+  await assert.rejects(uploadFile('profile-banner', new File([large], 'large.svg'), signal()), /5 MiB/)
   assert.equal(fetch.mock.callCount(), 0)
   await assert.rejects(uploadFile('book-cover', photo('x.jpg'), signal()), /5 MiB/)
   assert.equal((await uploadFile(7, large, signal())).file.size, large.size)
@@ -294,9 +294,9 @@ test('封面的格式和体积限制不影响文档附件', async t => {
 
 test('拒绝临时签名链接和其他文档、用途的引用', async t => {
   const urls = ['https://cdn.example.com/file?sign=once', '/api/assets/doc-8/' + object,
-    '/api/assets/category-cover/ref.' + object, '/api/assets/book-cover/' + object, '/api/assets/doc-7/ref.' + object]
+    '/api/assets/category-cover/1-REF.' + object, '/api/assets/book-cover/' + object, '/api/assets/doc-7/1-REF.' + object, '/api/assets/book-cover/ABC.' + object]
   t.mock.method(globalThis, 'fetch', async () => Response.json({ ...asset, url: urls.shift() }))
-  for (const target of [7, 7, 'book-cover', 'book-cover', 7]) {
+  for (const target of [7, 7, 'book-cover', 'book-cover', 7, 'book-cover']) {
     await assert.rejects(uploadFile(target, photo('x.jpg'), signal()), /站内地址/)
   }
 })

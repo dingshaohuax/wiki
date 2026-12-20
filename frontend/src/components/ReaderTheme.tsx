@@ -1,63 +1,68 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
-import { LuCheck, LuMoon, LuPalette, LuSun } from 'react-icons/lu'
-import type { EditorTheme } from '@dingshaohuax/md-editor'
+import { useEffect, useLayoutEffect, useState } from 'react'
+import { LuMoon, LuSun } from 'react-icons/lu'
+import type { Profile } from '../api/wiki'
 
-const colors = [
+export const colors = [
   { id: 'blue', label: '经典蓝' },
   { id: 'orange', label: '活力橙' },
   { id: 'pink', label: '可爱粉' },
   { id: 'green', label: '微信绿' },
 ] as const
-type Theme = { color: typeof colors[number]['id']; appearance: EditorTheme }
+
+export type Mode = 'system' | 'light' | 'dark'
 const storageKey = 'wiki:reader-theme'
 
-export function readTheme(): Theme {
+function readMode(): Mode {
   try {
-    const saved = JSON.parse(localStorage.getItem(storageKey) || 'null')
-    if (colors.some(({ id }) => id === saved?.color) && ['dark', 'light'].includes(saved.appearance)) return saved
-  } catch { /* 使用默认主题 */ }
-  return { color: 'blue', appearance: 'light' }
+    const mode = JSON.parse(localStorage.getItem(storageKey) || 'null')?.appearance
+    if (mode === 'light' || mode === 'dark') return mode
+  } catch { /* 跟随系统 */ }
+  return 'system'
 }
 
-export default function ReaderTheme({ theme, onChange }: { theme: Theme; onChange: (theme: Theme) => void }) {
-  const menu = useRef<HTMLDivElement>(null)
-  const dark = theme.appearance === 'dark'
+export function useTheme() {
+  const [mode, setMode] = useState(readMode)
+  const [media] = useState(() => matchMedia('(prefers-color-scheme: dark)'))
+  const [systemDark, setSystemDark] = useState(media.matches)
+  const appearance = mode === 'system' ? (systemDark ? 'dark' : 'light') : mode
+
   useLayoutEffect(() => {
-    const root = document.documentElement
-    root.dataset.playgroundTheme = theme.color
-    root.dataset.vizelTheme = theme.appearance
-    return () => {
-      delete root.dataset.playgroundTheme
-      delete root.dataset.vizelTheme
-    }
-  }, [theme])
+    document.documentElement.dataset.vizelTheme = appearance
+  }, [appearance])
 
   useEffect(() => {
     function sync(event: StorageEvent) {
-      if (event.key === storageKey) onChange(readTheme())
+      if (event.key === storageKey || event.key === null) setMode(readMode())
     }
+    function update() { setSystemDark(media.matches) }
+    update()
+    media.addEventListener('change', update)
     window.addEventListener('storage', sync)
-    return () => window.removeEventListener('storage', sync)
-  }, [onChange])
+    return () => {
+      media.removeEventListener('change', update)
+      window.removeEventListener('storage', sync)
+    }
+  }, [media])
 
-  function select(next: Theme) {
-    menu.current?.hidePopover()
-    onChange(next)
-    try { localStorage.setItem(storageKey, JSON.stringify(next)) } catch { /* 当前页仍能切换 */ }
+  function select(next: Mode) {
+    setMode(next)
+    try { localStorage.setItem(storageKey, JSON.stringify({ appearance: next })) } catch { /* 当前页仍能切换 */ }
   }
+  return { mode, appearance, select } as const
+}
 
-  return <>
-    <button title="主题" aria-label="主题" popoverTarget="reader-theme"><LuPalette /></button>
-    <div ref={menu} id="reader-theme" className="reader-menu" role="group" aria-label="主题" popover="auto">
-      {colors.map(({ id, label }) => <button key={id} aria-pressed={id === theme.color}
-        onClick={() => select({ ...theme, color: id })}>
-        <span className="reader-swatch" data-theme={id} />{label}
-        {id === theme.color && <LuCheck className="reader-check" />}
-      </button>)}
-      <hr />
-      <button onClick={() => select({ ...theme, appearance: dark ? 'light' : 'dark' })}>
-        {dark ? <><LuSun />日间模式</> : <><LuMoon />夜间模式</>}
-      </button>
-    </div>
-  </>
+export function useProfileColor(color: Profile['themeColor'] = 'blue') {
+  useLayoutEffect(() => {
+    const root = document.documentElement
+    root.dataset.playgroundTheme = color
+    return () => { root.dataset.playgroundTheme = 'blue' }
+  }, [color])
+}
+
+export default function ReaderTheme({ theme }: { theme: ReturnType<typeof useTheme> }) {
+  const dark = theme.appearance === 'dark'
+  const label = dark ? '切换到日间模式' : '切换到夜间模式'
+  return <button title={label} aria-label={label} onClick={() => theme.select(dark ? 'light' : 'dark')}>
+    {dark ? <LuSun /> : <LuMoon />}
+  </button>
 }

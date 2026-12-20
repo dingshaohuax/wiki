@@ -27,6 +27,7 @@ type pageData struct {
 	Canonical   string
 	Site        *library.SiteSettings
 	Article     *articleData
+	Landing     template.HTML
 }
 
 func parsePage(index []byte) pageTemplate {
@@ -36,6 +37,7 @@ func parsePage(index []byte) pageTemplate {
 	interactive := ok && strings.Contains(after, "</body>")
 	if interactive {
 		before = strings.Replace(before, `<link rel="icon" href="/logo.svg" />`, "", 1)
+		after = strings.Replace(after, `<div id="root">`, `<div id="root">{{.Landing}}`, 1)
 		// 只有可启动阅读器的公开文档页才在解析正文前暂时隐藏快照。
 		before = strings.Replace(before, "<html", `<html{{if .Article}} data-initial-article{{end}}`, 1)
 	} else {

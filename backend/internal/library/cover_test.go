@@ -8,6 +8,21 @@ import (
 	"github.com/dingshaohuax/wiki/backend/internal/dogecloud"
 )
 
+func TestCoverOwner(t *testing.T) {
+	for _, id := range []int64{1, 2, 123} {
+		link := coverLink(bookCover, "sample.png", id)
+		owner, name := splitCover(strings.TrimPrefix(link, assetPrefix+bookCover+"/"))
+		if owner != id || name != "sample.png" {
+			t.Fatalf("invalid cover link for user %d: %s", id, link)
+		}
+	}
+	for _, ref := range []string{"ABC.file", "0-ABC.file", "01-ABC.file", "1-.file"} {
+		if owner, _ := splitCover(ref); owner != 0 {
+			t.Errorf("accepted invalid cover %q", ref)
+		}
+	}
+}
+
 func TestCoverImageTypes(t *testing.T) {
 	const svg = "\xef\xbb\xbf" + `<?xml version="1.0" encoding="UTF-8"?>
 	<!-- 导出的图标没有固定尺寸 -->

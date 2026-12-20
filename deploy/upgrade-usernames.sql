@@ -6,6 +6,7 @@ ALTER TABLE wiki.users
     ALTER COLUMN username TYPE varchar(32),
     ADD CHECK (username ~ '^[a-z][a-z0-9-]{0,30}[a-z0-9]$'),
     ADD COLUMN IF NOT EXISTS nickname varchar(80) NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS legacy_guestbook varchar(32) DEFAULT '',
     ADD COLUMN IF NOT EXISTS bio varchar(500) NOT NULL DEFAULT '',
     ADD COLUMN IF NOT EXISTS avatar varchar(2048) NOT NULL DEFAULT '',
     ADD COLUMN IF NOT EXISTS banner varchar(2048) NOT NULL DEFAULT '',

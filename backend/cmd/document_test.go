@@ -36,7 +36,7 @@ func TestDocumentSEO(t *testing.T) {
 		INSERT INTO users (id, is_admin, email, username) VALUES (1, true, 'admin@example.com', 'owner');
 		INSERT INTO categories(name) VALUES ('开发');
 		INSERT INTO books(category_id, title, path, visible) VALUES
-			(1, '手册', 'vue', true), (1, '内部手册', 'private', false), (1, '其他', 'other', true);
+			(1, '前端开发手册', 'vue', true), (1, '内部手册', 'private', false), (1, '其他', 'other', true);
 		INSERT INTO documents(book_id, parent_id, slug, title, content, visible) VALUES
 			(1, NULL, '入门', 'Vue & Go', E'**公开正文**\n\n<script>alert(1)</script>\n\n[链接](javascript:alert(1))', true),
 			(1, NULL, 'hidden', '内部章节', '内部正文', false),
@@ -69,11 +69,11 @@ func TestDocumentSEO(t *testing.T) {
 		return res
 	}
 	slug := url.PathEscape("入门")
-	if res := get("/owner"); res.Code != http.StatusOK || !strings.Contains(res.Body.String(), "<title>owner · 丁的知识库</title>") {
+	if res := get("/owner"); res.Code != http.StatusOK || !strings.Contains(res.Body.String(), "<title>owner · Wiki</title>") {
 		t.Fatal("没有设置昵称时个人主页应显示用户名")
 	}
 	res := get("/guestbook/owner?atk_comment=3")
-	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), "<title>owner的留言板 · 丁的知识库</title>") ||
+	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), "<title>owner的留言板 · Wiki</title>") ||
 		!strings.Contains(res.Body.String(), `rel="canonical" href="https://wiki.example.com/guestbook/owner"`) {
 		t.Errorf("个人留言板应使用作者的标题和独立地址：%d %s", res.Code, res.Body)
 	}
@@ -87,7 +87,7 @@ func TestDocumentSEO(t *testing.T) {
 			t.Fatalf("GET %s 返回 %d，页面标题异常：%s", path, res.Code, body)
 		}
 		for _, want := range []string{
-			"<title>Vue &amp; Go · 手册 · 丁的知识库</title>", `name="description" content="公开正文"`,
+			"<title>Vue &amp; Go · 前端开发手册 · Wiki</title>", `name="description" content="公开正文"`,
 			`<link rel="icon" href="/logo.svg">`, `id="site-settings"`,
 			`rel="canonical" href="https://wiki.example.com/owner/vue/` + slug + `"`,
 			`<html data-initial-article`, `id="root"`, `type="module"`, "<article", `<h1 class="reader-title">Vue &amp; Go</h1>`,
@@ -113,12 +113,12 @@ func TestDocumentSEO(t *testing.T) {
 	html := article.Body.String()
 	if article.Code != http.StatusOK || article.Header().Get("Cache-Control") != "no-store" ||
 		article.Header().Get("X-Robots-Tag") != "noindex" ||
-		!strings.Contains(html, "<title>Vue &amp; Go · 丁的知识库</title>") ||
+		!strings.Contains(html, "<title>Vue &amp; Go · Wiki</title>") ||
 		!strings.Contains(html, `rel="canonical" href="https://wiki.example.com/article/1"`) ||
 		!strings.Contains(html, "<strong>公开正文</strong>") {
 		t.Errorf("独立阅读页缺少当前文档信息：%d %s", article.Code, html)
 	}
-	for _, unexpected := range []string{"手册", "/owner/vue", "新文档", "内部章节", "initial-document"} {
+	for _, unexpected := range []string{"前端开发手册", "/owner/vue", "新文档", "内部章节", "initial-document"} {
 		if strings.Contains(html, unexpected) {
 			t.Errorf("独立阅读首屏不应包含 %q", unexpected)
 		}
@@ -145,15 +145,15 @@ func TestDocumentSEO(t *testing.T) {
 	}
 	// 确认修改配置无需重启。标题、链接及脚本数据各自按所在的 HTML 上下文转义。
 	site := library.SiteSettings{
-		Name: "丁 & 丙", Brand: "Wiki", Title: "编程", Subtitle: "</script><script>alert(1)</script>",
-		Icon: "https://example.org/icon.png?a=1&b=2", Banner: "https://example.org/banner.jpg",
+		Name: "丁 & 丙", Brand: "</script><script>x",
+		Icon: "https://example.org/icon.png?a=1&b=2",
 	}
 	site.RequireApproval = true
 	if err := tx.Where("singleton").Updates(&site).Error; err != nil {
 		t.Fatal(err)
 	}
 	for path, title := range map[string]string{
-		"/owner/vue/1": "Vue &amp; Go · 手册", "/article/1": "Vue &amp; Go", "/owner/vue/hidden": "手册",
+		"/owner/vue/1": "Vue &amp; Go · 前端开发手册", "/article/1": "Vue &amp; Go", "/owner/vue/hidden": "手册",
 	} {
 		body := get(path).Body.String()
 		head, _, _ := strings.Cut(body, "</head>")
@@ -162,7 +162,7 @@ func TestDocumentSEO(t *testing.T) {
 		var got library.SiteSettings
 		if !strings.Contains(head, "<title>"+title+" · 丁 &amp; 丙</title>") ||
 			strings.Count(head, `rel="icon"`) != 1 || !strings.Contains(head, `href="https://example.org/icon.png?a=1&amp;b=2"`) ||
-			strings.Contains(body, site.Subtitle) || json.Unmarshal([]byte(data), &got) != nil || got != site {
+			strings.Contains(body, site.Brand) || json.Unmarshal([]byte(data), &got) != nil || got != site {
 			t.Errorf("GET %s 站点设置渲染错误：%s", path, head)
 		}
 	}
@@ -216,7 +216,7 @@ func TestDocumentSEO(t *testing.T) {
 	}
 	for path, want := range map[string][]string{
 		"/owner?category=1": {"<title>丁 &amp; 丁 · 丁 &amp; 丙</title>", `name="description" content="生活 &lt;笔记&gt;"`, `href="https://wiki.example.com/owner"`},
-		"/owner/vue":        {"<title>手册 · 丁 &amp; 丙</title>", `href="https://wiki.example.com/owner/vue"`},
+		"/owner/vue":        {"<title>前端开发手册 · 丁 &amp; 丙</title>", `href="https://wiki.example.com/owner/vue"`},
 		"/apix/vue":         {"<title>同名手册 · 丁 &amp; 丙</title>", `href="https://wiki.example.com/apix/vue"`},
 		"/owner/vue/1":      {"公开正文", `href="https://wiki.example.com/owner/vue/` + slug + `"`},
 		"/apix/vue/" + slug: {"独立正文", `href="https://wiki.example.com/apix/vue/` + slug + `"`},

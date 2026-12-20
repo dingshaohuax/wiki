@@ -81,17 +81,42 @@ func checkProfile(t *testing.T, db *gorm.DB, admin, member *http.Cookie, request
 	request("GET", "profile", "", nil, 401)
 	request("PUT", "profile", "{}", nil, 401)
 	if raw := request("GET", "profile", "", member, 200).Body.String(); !strings.Contains(raw, `"nickname":"writer"`) ||
-		!strings.Contains(raw, `"username":"writer"`) || strings.Contains(raw, "member@example.com") {
+		!strings.Contains(raw, `"username":"writer"`) || !strings.Contains(raw, `"themeColor":"blue"`) || strings.Contains(raw, "member@example.com") {
 		t.Fatalf("默认昵称应使用公开用户名且不显示邮箱：%s", raw)
 	}
 	const payload = `{"nickname":"成员","bio":"介绍","avatar":"","banner":""}`
-	request("PUT", "profile", strings.Replace(payload, "{", `{"username":"other",`, 1), member, 422)
+	rename := func(name string, status int) {
+		request("PUT", "profile", strings.Replace(payload, "{", `{"username":"`+name+`",`, 1), member, status)
+	}
+	request("GET", "profile/username?username=writer", "", member, 204)
+	request("GET", "profile/username?username=owner", "", member, 409)
+	request("GET", "profile/username?username=other", "", member, 204)
+	rename("owner", 409)
+	rename("admin", 422)
+	rename("new-name", 422)
+	rename("", 422)
+	if err := db.Exec("INSERT INTO registration_requests VALUES ('pending@example.com','other','','pending',now()+interval '1 hour')").Error; err != nil {
+		t.Fatal(err)
+	}
+	rename("other", 409)
+	if err := db.Exec("UPDATE registration_requests SET expires_at = now() WHERE username='other'").Error; err != nil {
+		t.Fatal(err)
+	}
+	rename("other", 200)
+	if p, err := library.LoadProfile(db, "other"); err != nil || p.ID != 2 || p.GuestbookKey != "2" {
+		t.Fatalf("改名后归属错误：%+v %v", p, err)
+	}
+	if !strings.Contains(request("GET", "session", "", member, 200).Body.String(), `"username":"other"`) {
+		t.Fatal("会话未更新")
+	}
+	request("GET", "library?username=writer", "", nil, 404)
+	rename("writer", 200)
 	request("PUT", "profile", strings.Replace(payload, "{", `{"id":1,`, 1), member, 422)
 	request("PUT", "profile", strings.Replace(payload, "成员", "  ", 1), member, 422)
 
 	const name = assetHash + "_20000101-000000_banner.png"
 	const banner = "/api/assets/profile-banner/2-TEST." + name
-	store := &cleanupStore{assetStore: assetStore{"wiki/users/2/assets/" + name: "banner"}}
+	store := &cleanupStore{assetStore: assetStore{"users/2/assets/" + name: "banner"}}
 	previous := http.DefaultTransport
 	defer func() { http.DefaultTransport = previous }()
 	http.DefaultTransport = store
@@ -106,10 +131,14 @@ func checkProfile(t *testing.T, db *gorm.DB, admin, member *http.Cookie, request
 	}
 	request("GET", upload.URL, "", member, 302)
 	request("GET", upload.URL, "", admin, 404)
-	draft := library.ProfileDraft{Nickname: "成员", Avatar: upload.URL, Banner: banner}
+	draft := library.ProfileDraft{Nickname: "成员", Avatar: upload.URL, Banner: banner, ThemeColor: "green"}
 	data, _ := json.Marshal(draft)
+	request("PUT", "profile", strings.Replace(string(data), `"green"`, `"invalid"`, 1), member, 422)
 	request("PUT", "profile", string(data), admin, 422)
 	request("PUT", "profile", string(data), member, 200)
+	if raw := request("GET", "library?username=writer", "", nil, 200).Body.String(); !strings.Contains(raw, `"themeColor":"green"`) {
+		t.Fatal("访客未收到主页配色")
+	}
 	if p, err := library.LoadProfile(db, "writer"); err != nil || p.ID != 2 || p.ProfileDraft != draft {
 		t.Fatalf("主页资料错误：%+v %v", p, err)
 	}
@@ -119,6 +148,9 @@ func checkProfile(t *testing.T, db *gorm.DB, admin, member *http.Cookie, request
 		t.Fatalf("清理必须保留主页引用的旧图片：%s", raw)
 	}
 	request("PUT", "profile", payload, member, 200)
+	if p, err := library.LoadProfile(db, "writer"); err != nil || p.ThemeColor != "green" {
+		t.Fatalf("旧表单未保留主题：%+v %v", p, err)
+	}
 	request("GET", upload.URL, "", admin, 404)
 	request("GET", banner, "", nil, 404)
 	request("PUT", "profile", payload, admin, 200)

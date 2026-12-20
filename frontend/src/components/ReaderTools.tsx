@@ -5,7 +5,8 @@ import {
 } from 'react-icons/lu'
 import type { Article } from '../api/wiki'
 import type { SaveState } from '../pages/useDocument'
-import DownloadButton, { type ExportOptions } from './DownloadButton'
+import DownloadButton from './DownloadButton'
+import type { ExportOptions } from './exportDocuments'
 import SaveStatus from './SaveStatus'
 import './article-link.css'
 

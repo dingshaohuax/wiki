@@ -34,7 +34,7 @@ USER_EMAIL=admin@example.com
 AUTH_LOG_CODE=true
 ```
 
-首次启动时，Wiki 会按这些配置创建站长账号，示例中的主页为 `/owner`。用户名也用于密码登录。请在首次启动前选好[符合要求的用户名](../guide/account/#申请注册)，初始化后保持 `USER_USERNAME` 不变。
+首次启动时，Wiki 会按这些配置创建站长账号，示例中的主页为 `/owner`。用户名也用于密码登录。请在首次启动前选好[符合要求的用户名](../guide/account/#申请注册)，初始化后可在个人资料中修改用户名。
 
 运行以下命令。Task 会安装前端依赖并启动 Vite 和 Go。
 
@@ -42,9 +42,9 @@ AUTH_LOG_CODE=true
 task dev
 ```
 
-1. 打开 [http://localhost:5174/](http://localhost:5174/)，点击右上角「登录」。
+1. 打开 [http://localhost:5174/](http://localhost:5174/)，点击「开始使用」或右上角「登录」。
 2. 填写 `USER_EMAIL` 中的邮箱，点击「获取验证码」，输入后端终端中的 6 位验证码登录。
-3. 点头像 →「我的主页」→「全部手册」[创建第一本手册](../guide/writing/)。你还可以到「个人资料」[设置昵称和头像](../guide/account/#设置个人主页)。
+3. 登录后点头像 →「我的主页」→「全部手册」[创建第一本手册](../guide/writing/)。你还可以到「个人设置」→「基本资料」[设置昵称和头像](../guide/account/#设置个人主页)。
 
 默认关闭用户注册。要在本机体验审核流程，请在 `.env` 加入 `WIKI_PUBLIC_URL=http://localhost:5174`，重启后到「站点设置」[开放注册](../guide/account/#管理注册)。打开无痕窗口，用另一个邮箱提交申请。开启本地验证码时，审核链接也会写入后端终端。
 
@@ -56,7 +56,7 @@ task dev
 psql -X -v ON_ERROR_STOP=1 -d wiki -f demo.sql
 ```
 
-[示例脚本](https://github.com/dingshaohuax/wiki/blob/main/demo.sql)包含 5 个分类、8 本手册和 17 篇文档，检测到已有内容时会取消导入。完成后刷新首页。
+[示例脚本](https://github.com/dingshaohuax/wiki/blob/main/demo.sql)包含 5 个分类、8 本手册和 17 篇文档，检测到已有内容时会取消导入。导入后打开站长主页查看示例，按上面的配置访问 [http://localhost:5174/owner](http://localhost:5174/owner) 即可。
 
 <details>
 <summary>目录分组在数据库中如何保存？</summary>

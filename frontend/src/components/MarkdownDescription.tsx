@@ -1,5 +1,5 @@
 import { memo } from 'react'
-import { renderDescription } from './renderDescription'
+import { renderDescription } from './renderDescription.ts'
 
 export default memo(function MarkdownDescription({ content, variant }: {
   content: string; variant: 'banner' | 'compact'

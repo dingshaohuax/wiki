@@ -23,7 +23,7 @@ func referencedAssets(db *gorm.DB, userID int64, assets []dogecloud.Asset) (map[
 		UNION ALL SELECT cover, '' FROM categories WHERE user_id = ?
 		UNION ALL SELECT cover, '' FROM books WHERE user_id = ?
 		UNION ALL SELECT avatar, banner FROM users WHERE id = ?
-		UNION ALL SELECT icon, banner FROM site_settings WHERE ? = 1`,
+		UNION ALL SELECT icon, '' FROM site_settings WHERE ? = 1`,
 		userID, userID, userID, userID, userID).Rows()
 	if err != nil {
 		return nil, err

@@ -29,6 +29,8 @@ func reply(body string) (*http.Response, error) {
 	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 }
 
+const directory = "users/1/assets/"
+
 func testClient(t *testing.T) *Client {
 	t.Helper()
 	t.Setenv("DOGECLOUD_ACCESS_KEY", "access")
@@ -71,7 +73,7 @@ func TestObjectKey(t *testing.T) {
 	client := testClient(t)
 	now := time.Date(2026, 12, 15, 16, 5, 6, 0, time.UTC)
 	for _, filename := range []string{"download.jpeg", "源码.tar.gz", "README"} {
-		if key := client.objectKey(hash, now, filename); key != "wiki/assets/"+hash+"_20261216-000506_"+filename {
+		if key := client.objectKey(hash, now, filename); key != "users/1/assets/"+hash+"_20261216-000506_"+filename {
 			t.Errorf("文件路径未保留指纹、北京时间与原名：%q", key)
 		}
 	}
@@ -80,7 +82,7 @@ func TestObjectKey(t *testing.T) {
 func TestUpload(t *testing.T) {
 	client := testClient(t)
 	const name = "示例 + #1 (100%).PNG"
-	const prefix = "wiki/assets/" + hash + "_"
+	const prefix = "users/1/assets/" + hash + "_"
 	var key string
 	client.http.Transport = transport(func(req *http.Request) (*http.Response, error) {
 		query := req.URL.Query()
@@ -149,7 +151,7 @@ func TestFindWithoutMimeType(t *testing.T) {
 		{"download.webp", "image/webp"},
 		{"README", "application/octet-stream"},
 	} {
-		key := "wiki/assets/" + hash + "_20261215-191805_" + test.name
+		key := "users/1/assets/" + hash + "_20261215-191805_" + test.name
 		client.http.Transport = transport(func(req *http.Request) (*http.Response, error) {
 			if req.Method != "GET" || req.URL.Path != "/oss/file/list.json" {
 				t.Fatalf("不应额外请求文件或上传：%s %s", req.Method, req.URL.Path)
@@ -170,7 +172,7 @@ func TestExists(t *testing.T) {
 	const key = directory + name
 	const hit = `{"key":"` + key + `","fsize":6,"status":0}`
 	const backup = `{"key":"` + key + `.bak","fsize":6}`
-	const other = `{"key":"wiki/assets/` + hash + `_20261216-000506_other.webp","fsize":6}`
+	const other = `{"key":"users/1/assets/` + hash + `_20261216-000506_other.webp","fsize":6}`
 	for _, test := range []struct {
 		body      string
 		found     bool
@@ -234,7 +236,7 @@ func TestStorageErrors(t *testing.T) {
 	for _, body := range []string{
 		`{"code":403,"msg":"secret"}`, "invalid", `{"code":200,"data":{}}`,
 		`{"code":200,"data":{"files":[{"key":"other","fsize":6,"mimeType":"image/png","status":0}]}}`,
-		`{"code":200,"data":{"files":[{"key":"wiki/assets/` + hash + `_20261216-000506_x","fsize":6,"mimeType":"image/png","status":1}]}}`,
+		`{"code":200,"data":{"files":[{"key":"users/1/assets/` + hash + `_20261216-000506_x","fsize":6,"mimeType":"image/png","status":1}]}}`,
 	} {
 		client.http.Transport = transport(func(req *http.Request) (*http.Response, error) {
 			if req.Method != "GET" {
@@ -276,7 +278,7 @@ func TestConcurrentWebP(t *testing.T) {
 			puts++
 			time.Sleep(time.Second)
 			key := req.URL.Query().Get("key")
-			if !strings.HasPrefix(key, "wiki/assets/"+hash+"_") {
+			if !strings.HasPrefix(key, "users/1/assets/"+hash+"_") {
 				t.Errorf("未使用原图指纹：%s", key)
 			}
 			return reply(fmt.Sprintf(`{"code":200,"data":{"bucket":"wiki","key":%q}}`, key))
@@ -322,7 +324,7 @@ func TestConcurrentUsers(t *testing.T) {
 			return reply(fmt.Sprintf(`{"code":200,"data":{"bucket":"wiki","key":%q}}`, key))
 		})
 		var wg sync.WaitGroup
-		for id, prefix := range map[int64]string{1: directory, 2: "wiki/users/2/assets/"} {
+		for id, prefix := range map[int64]string{1: directory, 2: "users/2/assets/"} {
 			wg.Go(func() {
 				files := client.ForUser(id)
 				ctx := context.WithValue(t.Context(), prefixKey{}, prefix)
@@ -414,7 +416,7 @@ func TestValidObjectName(t *testing.T) {
 		t.Fatal("指纹或文件名可包含下划线及 URL 特殊字符")
 	}
 	for _, bad := range []string{
-		"", "bad+", good + "\n", "wiki/assets/" + prefix + "x",
+		"", "bad+", good + "\n", "users/1/assets/" + prefix + "x",
 		prefix, prefix + ".", prefix + "..", prefix + "../x", prefix + "\\x",
 		prefix + "a\rb", prefix + "\x00", prefix + "\xff", prefix + strings.Repeat("a", 256),
 		hash + "_20269999-000506_a", strings.Repeat("A", 21) + "B_20261216-000506_x",
@@ -508,7 +510,7 @@ func TestFindExported(t *testing.T) {
 		if req.Method != "GET" {
 			t.Fatalf("预查不能写入云端")
 		}
-		if req.URL.Host == "cdn.example.com" && req.URL.Path == "/wiki/assets/"+name {
+		if req.URL.Host == "cdn.example.com" && req.URL.Path == "/users/1/assets/"+name {
 			return reply(string(webp))
 		}
 		if req.URL.Query().Get("prefix") == directory+hash+"_" {

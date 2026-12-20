@@ -98,9 +98,5 @@ html[data-playground-theme]:not([data-playground-theme="blue"]) :is(.md-editor-t
   --vizel-ring: var(--vizel-primary);
 }
 
-#reader-theme { position-anchor: auto; max-inline-size: min(10rem, calc(100% - 2rem)); }
-#reader-theme button { min-block-size: 2.75rem; padding: .25rem .75rem; gap: .5rem; }
-#reader-theme hr { margin: .25rem .375rem; border: 0; border-block-start: 1px solid var(--playground-border, #dfe7f1); }
 .reader-swatch { flex: none; width: .875rem; height: .875rem; border-radius: 50%; background: var(--playground-theme-light); }
 html[data-vizel-theme="dark"] .reader-swatch { background: var(--playground-theme-dark); }
-.reader-check { margin-inline-start: auto; }

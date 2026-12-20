@@ -134,7 +134,7 @@ unset WIKI_DB_PASSWORD ATK_DB_PASSWORD ATK_APP_KEY
 | 配置 | 填写方式 |
 | --- | --- |
 | `USER_EMAIL` | 站长登录和接收审核邮件的邮箱 |
-| `USER_USERNAME` | 唯一站长的用户名，同时用于登录和主页地址。首次设置后固定 |
+| `USER_USERNAME` | 站长的初始用户名，之后在个人资料中修改 |
 | `WIKI_PUBLIC_URL` | 开启注册审核时填写站点根地址，如 `https://wiki.example.com`。默认关闭注册，由站长在「站点设置」中控制 |
 | `EMAIL_SMTP_HOST`、`EMAIL_SMTP_PORT` | 邮件服务商的 SMTP 服务器，587 使用 STARTTLS，465 使用 TLS |
 | `EMAIL_USER`、`EMAIL_PASS`、`EMAIL_FROM` | 发件账号、授权码和发件人。只读站点可将这六个邮件变量全部留空 |

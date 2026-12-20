@@ -12,9 +12,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dingshaohuax/wiki/backend/internal/artalk"
 	"github.com/dingshaohuax/wiki/backend/internal/auth"
 	"github.com/dingshaohuax/wiki/backend/internal/library"
 	"github.com/dingshaohuax/wiki/backend/internal/platform/database"
+	"gorm.io/gorm"
 )
 
 type loginCodes chan string
@@ -27,6 +29,25 @@ func (codes loginCodes) Write(p []byte) (int, error) {
 }
 
 var testSchema = "wiki_test_" + rand.Text()
+
+func testAuth(t *testing.T, db *gorm.DB) *auth.Auth {
+	t.Helper()
+	admin, err := auth.New(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { admin.Close() })
+	return admin
+}
+
+func testComments(t *testing.T) *artalk.Client {
+	t.Helper()
+	comments, err := artalk.FromEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return comments
+}
 
 func testRequests(t *testing.T, handler *http.Handler) wikiRequest {
 	return func(method, path, body string, cookie *http.Cookie, status int) *httptest.ResponseRecorder {
@@ -93,16 +114,9 @@ func TestWiki(t *testing.T) {
 	for _, key := range []string{"REDIS_ADDR", "REDIS_PASSWORD", "REDIS_DB"} {
 		t.Setenv(key, os.Getenv("TEST_"+key))
 	}
-	newAdmin := func() *auth.Auth {
-		admin, err := auth.New(tx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { admin.Close() })
-		return admin
-	}
-	admin := newAdmin()
-	first, _ := newHandler(tx, admin)
+	admin := testAuth(t, tx)
+	client := testComments(t)
+	first, _ := newHandler(tx, admin, client)
 	handler := first
 	request := testRequests(t, &handler)
 	checkChapters := func(path string, session *http.Cookie, want ...int64) string {
@@ -149,13 +163,15 @@ func TestWiki(t *testing.T) {
 	}
 
 	if os.Getenv("REDIS_ADDR") != "" {
-		handler, _ = newHandler(tx, newAdmin())
+		handler, _ = newHandler(tx, testAuth(t, tx), client)
 	}
 	checkSiteSettings(t, tx, cookie, request)
 	checkUnconfiguredCleanup(t, cookie, request)
+	request("POST", "categories", `{"name":"分类\u0000","description":"","cover":""}`, cookie, 422)
 	request("POST", "categories", category, cookie, 201)
 	request("PUT", "categories/1", `{"name":"知识库","description":"","cover":"/covers/vue.svg"}`, cookie, 422)
 	const cover = "https://example.com/vue.svg"
+	request("POST", "books", `{"categoryId":1,"path":"book","title":"手册","description":"简介\u0000","cover":"","position":0}`, cookie, 422)
 	request("POST", "books", `{"categoryId":1,"path":"private","title":"手册","cover":"`+cover+`","description":"","position":0,"visible":false}`, cookie, 201)
 	for _, route := range []string{"assets/book-cover", "assets/category-cover"} {
 		request("GET", route+"?hash="+assetHash, "", cookie, 503)
@@ -196,6 +212,15 @@ func TestWiki(t *testing.T) {
 	request("GET", edited, "", nil, 403)
 	request("GET", "documents/recent?edited=true", "", cookie, 403)
 	checkChapters(edited, cookie, 1)
+	checkRecentCover := func(path string, user *http.Cookie) {
+		t.Helper()
+		var recent library.RecentDocuments
+		res := request("GET", path, "", user, 200)
+		if json.Unmarshal(res.Body.Bytes(), &recent) != nil || len(recent.Documents) != 1 || recent.Documents[0].BookCover != cover {
+			t.Fatalf("最近文档缺少所属手册封面：%s", res.Body)
+		}
+	}
+	checkRecentCover(edited, cookie)
 	edit := `{"title":"文档","content":"**修订**\n\n` + strings.Repeat("文", 600) + `\n![](https://example.org/first.png)","position":0,"version":1}`
 	request("PUT", "documents/1", edit, cookie, 200)
 	request("PUT", "documents/1", edit, cookie, 409)
@@ -210,6 +235,7 @@ func TestWiki(t *testing.T) {
 		}
 	}
 	publish(cover)
+	checkRecentCover("documents/recent", nil)
 	publish("")
 	checkLink := func(path, want string) {
 		t.Helper()
@@ -335,7 +361,7 @@ func TestWiki(t *testing.T) {
 		oldHandler, oldTransport := handler, http.DefaultTransport
 		defer func() { handler, http.DefaultTransport = oldHandler, oldTransport }()
 		http.DefaultTransport = store
-		handler, _ = newHandler(tx, admin)
+		handler, _ = newHandler(tx, admin, client)
 		checkAssetScopes(t, store, cookie, request)
 		checkImportAssets(t, cookie, request, checkHTML)
 		checkCleanup(t, tx, cookie, request)
@@ -355,5 +381,5 @@ func TestWiki(t *testing.T) {
 	request("POST", "auth/logout", "", cookie, 204)
 	handler = first
 	request("POST", "categories", category, cookie, 401)
-	checkPasswordLogin(t, tx, request, func() { handler, _ = newHandler(tx, newAdmin()) })
+	checkPasswordLogin(t, tx, request, func() { handler, _ = newHandler(tx, testAuth(t, tx), client) })
 }

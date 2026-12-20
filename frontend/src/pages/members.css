@@ -1,5 +1,5 @@
 .members {
-  max-width: 860px; padding-block: 30px 68px; font-size: 14px; line-height: 1.65;
+  max-width: 1100px; padding-block: 30px 68px; font-size: 14px; line-height: 1.65;
   overflow-wrap: anywhere;
 }
 .members h1 { font-size: clamp(24px, 4vw, 28px); font-weight: 650; margin: 16px 0 5px }

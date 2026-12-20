@@ -32,7 +32,7 @@ git diff --stat single-user..HEAD
 ### 账号和注册
 
 - 每个站点只有一位站长，固定为用户 ID 1。服务启动时根据 `USER_USERNAME` 和 `USER_EMAIL` 初始化。普通注册始终创建成员。修改站长邮箱会清除旧密码和会话，已有站长不能通过改环境变量重命名。
-- `username` 同时用于密码登录和公开主页，全站唯一，创建后不可修改。允许 2–32 位小写字母、数字和连字符，首位必须是字母，末位不能为连字符。`admin`、`api` 等系统路径保留。昵称可修改、可重复，未设置时显示用户名。邮箱不在公开主页展示。
+- `username` 同时用于密码登录和公开主页，全站唯一，可在个人资料中修改。允许 2–32 位小写字母、数字和连字符，首位必须是字母，末位不能为连字符。`admin`、`api` 等系统路径保留。昵称可修改、可重复，未设置时显示用户名。邮箱不在公开主页展示。
 - 个人资料包括昵称、简介、头像和横幅。登录可以用邮箱验证码，也可以在「账户安全」设置密码后使用用户名登录。
 - 站长在「站点设置」保存两个开关，立即生效。数据库字段为 `site_settings.allow_registration` 和 `require_approval`，默认分别为关、开。已移除 `ALLOW_REGISTRATION` 环境变量和邀请注册方案。
 
@@ -48,20 +48,19 @@ git diff --stat single-user..HEAD
 
 | 地址示例 | 用途 |
 | --- | --- |
-| `/` | 全站首页，展示热门文档、热门手册和最新发布 |
+| `/` | 访客和已登录用户均可查看产品介绍 |
 | `/recent`、`/books`、`/guestbook` | 全站最近发布、全部手册、留言板。留言板依赖评论配置 |
 | `/guestbook/dingshaohua` | 作者的公开留言板，访客可从作者主页进入并留言。与全站和其他作者的留言板分开保存留言、回复和草稿 |
 | `/dingshaohua` | 作者主页，默认展示该作者最近公开发布的文档，可复制主页链接 |
-| `/dingshaohua?view=edited` | 仅本人可见的最近编辑，包含隐藏和加密文档，点击继续写作 |
 | `/dingshaohua?view=books` | 作者全部手册。本人可管理分类和手册，其他人只看到允许访问的部分 |
 | `/dingshaohua/python`、`/dingshaohua/python/start` | 手册和章节。章节末段可用 Slug 或文档 ID |
 | `/article/{id}`、`/doc/{id}` | 独立阅读，以及公开文档跳转到当前正文地址 |
 
-首页和全站「最近发布」支持按文档标题、手册名、作者用户名或昵称搜索。个人主页只搜索当前作者的文档标题。登录或免审核注册成功后进入自己的 `/用户名` 主页。在阅读页登录时保留当前页面。退出后返回全站首页 `/`。
+个人主页沿用 `single-user` 的横幅、统计、文档和手册布局。登录或免审核注册成功后刷新当前页面。点头像 →「我的主页」进入自己的 `/用户名` 主页。退出后返回产品介绍页 `/`。首页文案固定，横幅仍可在站点设置中调整。
 
-热门文档按 **累计公开评论数 × 2 + 文档点赞数** 排序。公开回复计入评论，待审评论、评论收到的赞和阅读量均不计分。热门手册汇总册内所有公开文档的得分。两榜各取前 5 名，同分、暂无互动或 Artalk 不可用时按最近发布排序。互动数字缓存 1 分钟，每次请求都重新核对公开范围。
+产品介绍页不加载全站目录、最近发布或榜单。全站列表仍可通过原地址直达，旧搜索书签 `/?q=…` 转到 `/recent?q=…`。全站「最近发布」支持按文档标题、手册名、作者用户名或昵称搜索。个人主页只搜索当前作者的文档标题。
 
-个人留言板沿用 `guestbook` 命名。分享时使用 `/guestbook/用户名`，对应相同的 Artalk 页面键。`/用户名/guestbook` 优先打开同名手册，浏览器查不到手册时才转到个人留言板。访客无需登录即可公开留言。
+个人留言板沿用 `guestbook` 命名。分享时使用 `/guestbook/用户名`，新用户的 Artalk 页面键使用用户 ID，升级前的用户保留原始页面键。`/用户名/guestbook` 优先打开同名手册，浏览器查不到手册时才转到个人留言板。访客无需登录即可公开留言。
 
 头像菜单 →「我的主页」→「全部手册」是作者管理入口。全站不再单列「我的手册」。已取消独立的 `handle`、`legacy_path`、`/mine` 和 `/book/…` 回退。之前分享的旧手册链接要换成用户名路径。
 
@@ -71,7 +70,7 @@ git diff --stat single-user..HEAD
 - **站长访问其他人的内容时遵守访客规则。** 公开内容可读，密码内容要逐级解锁，隐藏内容不可见。站长无权代写、整本导出或读取他人私密附件。此约束作用于应用和接口，服务器、数据库、云存储凭据仍能访问底层数据。
 - 分类和手册使用 `user_id`，手册路径按 `(user_id, path)` 唯一。不同作者可以各有一本 `python`。文档和分组沿所属手册判定归属。写操作根据登录会话判断作者，不能信任客户端提交的归属信息。
 - 正文、目录、最近发布、搜索、首屏 HTML、独立阅读、评论和附件均要遵守对应权限。整本导出和导入只用于本人的手册，读者可下载有权阅读的单篇。
-- 成员对象目录为 `wiki/users/{用户ID}/assets/`。站长和站点资源沿用 `wiki/assets/`，无需搬迁。上传查重、跨文档复制和导入复用限本人目录。
+- 所有用户的对象目录为 `users/{用户ID}/assets/`。站点资源归用户 1。升级见 [附件迁移说明](deploy/README.md#附件目录迁移)。上传查重、跨文档复制和导入复用限本人目录。
 - 站长负责资源清理。按用户核对正文、首屏 HTML、封面、头像和横幅等引用，保护上传不足 24 小时的对象，删除前再次核对。其他成员的候选项匿名显示。**定时清理默认开启，开发环境不要连接生产对象存储。**
 
 ## 代码入口
@@ -82,7 +81,8 @@ git diff --stat single-user..HEAD
 | 数据模型、目录和权限 | [schema.sql](backend/internal/library/schema.sql)、[handler.go](backend/internal/library/handler.go)、[permission.go](backend/internal/library/permission.go)、[profile.go](backend/internal/library/profile.go) |
 | 注册开关和管理界面 | [site_settings.go](backend/internal/library/site_settings.go)、[Settings.tsx](frontend/src/pages/Settings.tsx)、[AuthDialog.tsx](frontend/src/components/AuthDialog.tsx)、[Review.tsx](frontend/src/pages/Review.tsx)、[Users.tsx](frontend/src/pages/Users.tsx) |
 | 地址、分享和首屏 | [main.tsx](frontend/src/main.tsx)、[paths.ts](frontend/src/api/paths.ts)、[Library.tsx](frontend/src/pages/Library.tsx)、[Reader.tsx](frontend/src/pages/Reader.tsx)、[document.go](backend/cmd/document.go)、[vite.config.ts](frontend/vite.config.ts) |
-| 首页双榜 `GET /api/rankings` | [rankings.go](backend/internal/library/rankings.go)、[stats.go](backend/internal/artalk/stats.go)、[ranking_test.go](backend/cmd/ranking_test.go)、[stats_test.go](backend/internal/artalk/stats_test.go) |
+| 产品介绍页和横幅预览 | [Landing.tsx](frontend/src/pages/Landing.tsx)、[landing.css](frontend/src/pages/landing.css)、[Settings.tsx](frontend/src/pages/Settings.tsx) |
+| 保留的榜单接口 `GET /api/rankings` | [rankings.go](backend/internal/library/rankings.go)、[stats.go](backend/internal/artalk/stats.go)、[ranking_test.go](backend/cmd/ranking_test.go)、[stats_test.go](backend/internal/artalk/stats_test.go) |
 | 全站和个人留言板 | [Comments.tsx](frontend/src/components/Comments.tsx)、[comments.go](backend/internal/library/comments.go)、[visibility.sql](deploy/artalk/visibility.sql)、[comments_test.go](backend/cmd/comments_test.go) |
 | 附件、清理和导出 | [assets.go](backend/internal/library/assets.go)、[cleanup.go](backend/internal/library/cleanup.go)、[cleanup_refs.go](backend/internal/library/cleanup_refs.go)、[client.go](backend/internal/dogecloud/client.go)、[exportDocuments.ts](frontend/src/components/exportDocuments.ts) |
 
@@ -125,7 +125,7 @@ WIKI_PUBLIC_URL=https://wiki.dingshaohua.com
 
 ### 个人留言板的 Artalk 权限
 
-已启用 PostgreSQL 行级安全策略的站点，在确认 `wiki.users.username` 存在后，检查 `wiki.comment_pages` 是否已有 `/guestbook/实际用户名`。若只有全站留言板和文档路径，用实际 `ARTALK_SITE` 按[评论权限说明](deploy/artalk/README.md#4-设置评论权限)重新执行最新版 [visibility.sql](deploy/artalk/visibility.sql)。脚本可重复执行，无需新增表、字段或搬迁旧留言。新注册用户会自动出现在视图中。
+已启用 PostgreSQL 行级安全策略的站点，在确认 `wiki.users.username` 存在后，执行 [upgrade-guestbook.sql](deploy/upgrade-guestbook.sql)，再用实际 `ARTALK_SITE` 按[评论权限说明](deploy/artalk/README.md#4-设置评论权限)重新执行最新版 [visibility.sql](deploy/artalk/visibility.sql)。脚本可重复执行，无需搬迁旧留言。新注册用户会自动出现在视图中。
 
 ## 验证记录与下一步
 
@@ -146,7 +146,7 @@ pnpm --dir doc build
 
 换机后可按以下顺序在独立环境复验。
 
-1. 先看全站双榜，再登录进入个人主页。把上榜文档的父文档设密，刷新后检查两榜都已扣除相关内容。
+1. 以访客身份打开产品介绍页，登录后应停留在产品介绍页。点头像 →「我的主页」检查本人主页。再次访问 `/` 应显示产品介绍页，退出后应回到产品介绍页。本人和访客的主页导航都不显示「最近编辑」，仅本人能看到管理按钮。
 2. 在全站和两位作者的留言板分别留言、回复、保存草稿，刷新后检查各自归属。普通成员不能代改留言。
 3. 切换三种注册状态，检查待审占名、拒绝后重试及链接不能重复使用。让两位作者使用相同昵称和手册路径，检查内容和附件的访问范围。
 4. 在独立测试存储中导入、导出并扫描资源，确认跨账号不会误用或误删。

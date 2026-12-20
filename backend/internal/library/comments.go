@@ -13,11 +13,11 @@ import (
 func registerComments(admin huma.API, db *gorm.DB, client *artalk.Client) {
 	type CommentTarget struct {
 		ID      int64  `path:"id" minimum:"1"`
-		PageKey string `query:"pageKey" required:"true" pattern:"^/(guestbook(/[a-z][a-z0-9-]{0,30}[a-z0-9])?|doc/[1-9][0-9]*)$"`
+		PageKey string `query:"pageKey" required:"true" pattern:"^/(guestbook(/([a-z][a-z0-9-]{0,30}[a-z0-9]|[1-9][0-9]*))?|doc/[1-9][0-9]*)$"`
 	}
 	get := func(ctx context.Context, in CommentTarget) (artalk.Comment, error) {
-		if username, ok := strings.CutPrefix(in.PageKey, "/guestbook/"); ok {
-			if _, err := LoadProfile(db.WithContext(ctx), username); err != nil {
+		if key, ok := strings.CutPrefix(in.PageKey, "/guestbook/"); ok {
+			if _, err := loadProfile(db.WithContext(ctx).Where(guestbookKeySQL+" = ?", key)); err != nil {
 				return artalk.Comment{}, httpError(err)
 			}
 		} else if key, ok := strings.CutPrefix(in.PageKey, "/doc/"); ok {

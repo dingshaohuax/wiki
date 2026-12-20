@@ -61,7 +61,7 @@ func TestCodeEmail(t *testing.T) {
 				return nil
 			}}
 			_, api := humatest.New(t)
-			a.Register(api)
+			a.Register(api, CommentSettings{})
 			if tc.current == nil {
 				api.Post(tc.path, map[string]string{"email": email})
 			} else {

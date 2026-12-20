@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dingshaohuax/wiki/backend/internal/auth"
 	"github.com/dingshaohuax/wiki/backend/internal/library"
 	"github.com/dingshaohuax/wiki/backend/internal/platform/database"
 )
@@ -30,12 +29,7 @@ func TestPublicArtalkConfig(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("ARTALK_SERVER", tc.server)
 			t.Setenv("ARTALK_SITE", tc.site)
-			admin, err := auth.New(nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer admin.Close()
-			handler, _ := newHandler(nil, admin)
+			handler, _ := newHandler(nil, testAuth(t, nil), testComments(t))
 			res := httptest.NewRecorder()
 			handler.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/api/session", nil))
 			var session struct {
@@ -126,12 +120,7 @@ func TestCommentAdmin(t *testing.T) {
 	t.Setenv("USER_USERNAME", "owner")
 	t.Setenv("AUTH_LOG_CODE", "true")
 	t.Setenv("REDIS_ADDR", "")
-	admin, err := auth.New(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer admin.Close()
-	handler, _ := newHandler(nil, admin)
+	handler, _ := newHandler(nil, testAuth(t, nil), testComments(t))
 	var cookie *http.Cookie
 	request := func(method, path, body string, status int) *httptest.ResponseRecorder {
 		t.Helper()
@@ -212,20 +201,33 @@ func checkPersonalGuestbook(t *testing.T) {
 	if err := library.Init(tx, testSchema); err != nil {
 		t.Fatal(err)
 	}
-	a, err := auth.New(tx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer a.Close()
+	a := testAuth(t, tx)
 	if err := tx.Exec("INSERT INTO users (email, username) VALUES ('writer@example.com', 'writer')").Error; err != nil {
 		t.Fatal(err)
 	}
-	handler, _ := newHandler(tx, a)
+	handler, _ := newHandler(tx, a, testComments(t))
 	request := testRequests(t, &handler)
 	admin := loginWithCode(t, request)
 	t.Setenv("USER_EMAIL", "writer@example.com")
 	writer := loginWithCode(t, request)
 
+	// 模拟从旧版升级，站长改名后成员复用原用户名，两人的留言板仍独立。
+	if err := tx.Exec("ALTER TABLE users DROP COLUMN legacy_guestbook").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := library.Init(tx, testSchema); err != nil {
+		t.Fatal(err)
+	}
+	request("PUT", "profile", `{"username":"renamed","nickname":"站长","bio":"","avatar":"","banner":""}`, admin, 200)
+	request("PUT", "profile", `{"username":"owner","nickname":"成员","bio":"","avatar":"","banner":""}`, writer, 200)
+	if err := library.Init(tx, testSchema); err != nil {
+		t.Fatal(err)
+	}
+	for name, key := range map[string]string{"renamed": "owner", "owner": "writer"} {
+		if p, err := library.LoadProfile(tx, name); err != nil || p.GuestbookKey != key {
+			t.Fatalf("留言板归属错误: %+v %v", p, err)
+		}
+	}
 	const owner = "comments/10?pageKey=%2Fguestbook%2Fowner"
 	const other = "comments/10?pageKey=%2Fguestbook%2Fwriter"
 	request("DELETE", owner, "", nil, 401)
