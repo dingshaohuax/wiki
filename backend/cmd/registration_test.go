@@ -8,10 +8,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/dingshaohuax/wiki/backend/internal/auth"
-	"github.com/dingshaohuax/wiki/backend/internal/library"
-	"github.com/dingshaohuax/wiki/backend/internal/platform/database"
 )
 
 type registrationMail chan string
@@ -24,24 +20,7 @@ func (m registrationMail) Write(p []byte) (int, error) {
 }
 
 func TestRegistration(t *testing.T) {
-	dsn := os.Getenv("TEST_PGSQL_PARAMS")
-	if dsn == "" {
-		t.Skip("未配置 TEST_PGSQL_PARAMS")
-	}
-	t.Setenv("PGSQL_PARAMS", dsn)
-	db, closeDB, err := database.OpenPostgres()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer closeDB()
-	tx := db.Begin()
-	defer tx.Rollback()
-	if err := library.Init(tx, testSchema); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("USER_EMAIL", "admin@example.com")
-	t.Setenv("USER_USERNAME", "owner")
-	t.Setenv("AUTH_LOG_CODE", "true")
+	tx := testSite(t)
 	for _, key := range []string{"REDIS_ADDR", "REDIS_PASSWORD", "REDIS_DB"} {
 		t.Setenv(key, os.Getenv("TEST_"+key))
 	}
@@ -184,8 +163,9 @@ func TestRegistration(t *testing.T) {
 	request("POST", "auth/review", `{"token":"`+token+`","approve":true}`, nil, 200)
 	receive(other, "已通过")
 	request("POST", "auth/login/password", creds, nil, 204)
-	t.Setenv("USER_EMAIL", email)
-	if _, err := auth.New(tx); err == nil {
-		t.Fatal("不能把已有成员邮箱设为站长")
-	}
+	// 重启不能将成员邮箱提升为站长。
+	handler, _ = newHandler(tx, testAuth(t, tx), nil)
+	member = sessionCookie(t, request("POST", "auth/login/password", creds, nil, 204))
+	request("GET", "admin/users", "", member, 403)
+	request("GET", "admin/users", "", loginWithCode(t, request), 200)
 }

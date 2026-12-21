@@ -15,7 +15,7 @@ import (
 
 var usernamePattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}[a-z0-9]$`)
 
-// 注册、站长初始化和网页路由共用同一组保留地址。
+// 注册、改名和网页路由共用同一组保留地址。
 func ValidUsername(name string) bool {
 	switch name {
 	case "account", "admin", "api", "artalk", "article", "assets", "book", "books", "category",
@@ -45,12 +45,6 @@ func (c account) passwordPurpose() mailPurpose {
 
 func (a *Auth) loadAccount(ctx context.Context, field string, value any) (account, error) {
 	var current account
-	if a.db == nil {
-		if value == a.email || value == int64(1) {
-			current = account{ID: 1, Username: a.username, Email: a.email, IsAdmin: true}
-		}
-		return current, nil
-	}
 	err := a.db.WithContext(ctx).Table("users").Select("id, email, username, nickname, avatar, is_admin, salt <> '' AS password_enabled, session_version").
 		Where("NOT disabled").Where(map[string]any{field: value}).Scan(&current).Error
 	return current, err
@@ -69,7 +63,7 @@ type passwordLoginInput struct {
 }
 
 func (a *Auth) loginPassword(ctx context.Context, in *passwordLoginInput) (*cookieOutput, error) {
-	if a.send == nil {
+	if !a.loginEnabled() {
 		return nil, huma.Error403Forbidden("站点未开启登录")
 	}
 	invalid := huma.Error401Unauthorized("用户名或密码有误")

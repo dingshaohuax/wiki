@@ -67,7 +67,7 @@ func checkDuplicateDocument(t *testing.T, cookie *http.Cookie,
 	duplicate := fmt.Sprintf("documents/%d", doc.ID)
 	request("GET", duplicate, "", nil, 404)
 	request("DELETE", fmt.Sprintf("%s?expectedBookId=%d&cascade=true", path, book.ID), "", cookie, 204)
-	request("PUT", duplicate+"/visibility", `{"visible":true}`, cookie, 200)
+	request("PUT", duplicate+"/permission", `{"permission":"public"}`, cookie, 200)
 	if !strings.Contains(request("GET", duplicate, "", nil, 200).Body.String(), "**修订**") {
 		t.Fatal("删除原文后副本应保留原正文")
 	}

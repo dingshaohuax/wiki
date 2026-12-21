@@ -6,18 +6,17 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/dingshaohuax/wiki/backend/internal/library"
-	"github.com/dingshaohuax/wiki/backend/internal/platform/database"
+	"gorm.io/gorm"
 )
 
 func TestPublicArtalkConfig(t *testing.T) {
-	for _, key := range []string{"USER_EMAIL", "ARTALK_ADMIN_NAME", "ARTALK_ADMIN_EMAIL", "ARTALK_ADMIN_PASSWORD"} {
+	for _, key := range []string{"AUTH_LOG_CODE", "EMAIL_SMTP_HOST", "ARTALK_ADMIN_NAME", "ARTALK_ADMIN_EMAIL", "ARTALK_ADMIN_PASSWORD"} {
 		t.Setenv(key, "")
 	}
 	for _, tc := range []struct{ name, server, site, want string }{
@@ -82,13 +81,13 @@ func TestCommentAdmin(t *testing.T) {
 		case "GET /api/v2/comments/9":
 			io.WriteString(w, `{"comment":{"id":9,"site_name":"Team Notes","page_key":"/doc/1"}}`)
 		case "GET /api/v2/comments/10", "GET /api/v2/comments/11":
-			io.WriteString(w, `{"comment":{"id":10,"site_name":"Team Notes","page_key":"/guestbook/owner","content":"**原文**"}}`)
+			io.WriteString(w, `{"comment":{"id":10,"site_name":"Team Notes","page_key":"/guestbook/1","content":"**原文**"}}`)
 		case "GET /api/v2/comments/12":
-			io.WriteString(w, `{"comment":{"id":12,"site_name":"Wiki","page_key":"/guestbook/owner"}}`)
+			io.WriteString(w, `{"comment":{"id":12,"site_name":"Wiki","page_key":"/guestbook/1"}}`)
 		case "PUT /api/v2/comments/10":
 			edits.Add(1)
 			var body map[string]any
-			if json.NewDecoder(r.Body).Decode(&body) != nil || body["page_key"] != "/guestbook/owner" || body["content"] != "**修订**" {
+			if json.NewDecoder(r.Body).Decode(&body) != nil || body["page_key"] != "/guestbook/1" || body["content"] != "**修订**" {
 				t.Errorf("个人留言更新内容或归属有误：%v", body)
 			}
 			io.WriteString(w, `{"id":10,"content":"**修订**"}`)
@@ -116,11 +115,8 @@ func TestCommentAdmin(t *testing.T) {
 	t.Setenv("ARTALK_ADMIN_NAME", "moderator")
 	t.Setenv("ARTALK_ADMIN_EMAIL", "moderator@example.com")
 	t.Setenv("ARTALK_ADMIN_PASSWORD", "test-password")
-	t.Setenv("USER_EMAIL", "admin@example.com")
-	t.Setenv("USER_USERNAME", "owner")
-	t.Setenv("AUTH_LOG_CODE", "true")
-	t.Setenv("REDIS_ADDR", "")
-	handler, _ := newHandler(nil, testAuth(t, nil), testComments(t))
+	tx := testSite(t)
+	handler, _ := newHandler(tx, testAuth(t, tx), testComments(t))
 	var cookie *http.Cookie
 	request := func(method, path, body string, status int) *httptest.ResponseRecorder {
 		t.Helper()
@@ -178,29 +174,14 @@ func TestCommentAdmin(t *testing.T) {
 	t.Run("PersonalGuestbook", func(t *testing.T) {
 		edits.Store(0)
 		deletes.Store(0)
-		checkPersonalGuestbook(t)
+		checkPersonalGuestbook(t, tx)
 		if edits.Load() != 1 || deletes.Load() != 1 {
 			t.Fatalf("个人留言应只编辑和删除各一次，实际为 %d、%d", edits.Load(), deletes.Load())
 		}
 	})
 }
 
-func checkPersonalGuestbook(t *testing.T) {
-	dsn := os.Getenv("TEST_PGSQL_PARAMS")
-	if dsn == "" {
-		t.Skip("未配置 TEST_PGSQL_PARAMS")
-	}
-	t.Setenv("PGSQL_PARAMS", dsn)
-	db, closeDB, err := database.OpenPostgres()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer closeDB()
-	tx := db.Begin()
-	defer tx.Rollback()
-	if err := library.Init(tx, testSchema); err != nil {
-		t.Fatal(err)
-	}
+func checkPersonalGuestbook(t *testing.T, tx *gorm.DB) {
 	a := testAuth(t, tx)
 	if err := tx.Exec("INSERT INTO users (email, username) VALUES ('writer@example.com', 'writer')").Error; err != nil {
 		t.Fatal(err)
@@ -208,35 +189,26 @@ func checkPersonalGuestbook(t *testing.T) {
 	handler, _ := newHandler(tx, a, testComments(t))
 	request := testRequests(t, &handler)
 	admin := loginWithCode(t, request)
-	t.Setenv("USER_EMAIL", "writer@example.com")
-	writer := loginWithCode(t, request)
+	writer := loginAs(t, request, "writer@example.com")
 
-	// 模拟从旧版升级，站长改名后成员复用原用户名，两人的留言板仍独立。
-	if err := tx.Exec("ALTER TABLE users DROP COLUMN legacy_guestbook").Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := library.Init(tx, testSchema); err != nil {
-		t.Fatal(err)
-	}
-	request("PUT", "profile", `{"username":"renamed","nickname":"站长","bio":"","avatar":"","banner":""}`, admin, 200)
-	request("PUT", "profile", `{"username":"owner","nickname":"成员","bio":"","avatar":"","banner":""}`, writer, 200)
-	if err := library.Init(tx, testSchema); err != nil {
-		t.Fatal(err)
-	}
-	for name, key := range map[string]string{"renamed": "owner", "owner": "writer"} {
-		if p, err := library.LoadProfile(tx, name); err != nil || p.GuestbookKey != key {
+	// 站长改名后成员复用原用户名，两人的留言板仍按 ID 独立。
+	request("PUT", "profile", `{"username":"renamed","nickname":"站长","bio":"","avatar":"","banner":"","themeColor":"blue"}`, admin, 200)
+	request("PUT", "profile", `{"username":"owner","nickname":"成员","bio":"","avatar":"","banner":"","themeColor":"blue"}`, writer, 200)
+	for name, id := range map[string]int64{"renamed": 1, "owner": 2} {
+		if p, err := library.LoadProfile(tx, name); err != nil || p.ID != id {
 			t.Fatalf("留言板归属错误: %+v %v", p, err)
 		}
 	}
-	const owner = "comments/10?pageKey=%2Fguestbook%2Fowner"
-	const other = "comments/10?pageKey=%2Fguestbook%2Fwriter"
+	const owner = "comments/10?pageKey=%2Fguestbook%2F1"
+	const other = "comments/10?pageKey=%2Fguestbook%2F2"
 	request("DELETE", owner, "", nil, 401)
 	request("DELETE", other, "", writer, 403)
-	request("DELETE", "comments/13?pageKey=%2Fguestbook%2Fowner%2Fextra", "", admin, 422)
-	request("DELETE", "comments/13?pageKey=%2Fguestbook%2Funknown", "", admin, 404)
-	request("DELETE", "comments/11?pageKey=%2Fguestbook%2Fowner", "", admin, 404)
-	request("DELETE", "comments/12?pageKey=%2Fguestbook%2Fowner", "", admin, 404)
-	request("DELETE", "comments/7?pageKey=%2Fguestbook%2Fowner", "", admin, 404)
+	request("DELETE", "comments/10?pageKey=%2Fguestbook%2Fowner", "", admin, 422)
+	request("DELETE", "comments/13?pageKey=%2Fguestbook%2F1%2Fextra", "", admin, 422)
+	request("DELETE", "comments/13?pageKey=%2Fguestbook%2F999", "", admin, 404)
+	request("DELETE", "comments/11?pageKey=%2Fguestbook%2F1", "", admin, 404)
+	request("DELETE", "comments/12?pageKey=%2Fguestbook%2F1", "", admin, 404)
+	request("DELETE", "comments/7?pageKey=%2Fguestbook%2F1", "", admin, 404)
 	request("DELETE", "comments/10?pageKey=%2Fguestbook", "", admin, 404)
 	request("DELETE", other, "", admin, 404)
 	request("PUT", owner, `{"content":"**修订**","original":"**原文**"}`, admin, 204)

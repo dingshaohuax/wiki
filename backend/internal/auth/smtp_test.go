@@ -49,22 +49,26 @@ func TestCodeEmail(t *testing.T) {
 		intro   string
 	}{
 		{nil, "/api/auth/code", "Wiki 登录验证码", "登录验证码为"},
+		{nil, "/api/auth/setup/code", "Wiki 初始化站长验证码", "您正在初始化站长，验证码为"},
 		{&session{account: account{Email: email}}, "/api/auth/password/code", "Wiki 设置密码验证码", "您正在设置密码，验证码为"},
 		{&session{account: account{Email: email, PasswordEnabled: true}}, "/api/auth/password/code", "Wiki 修改密码验证码", "您正在修改密码，验证码为"},
 	} {
 		t.Run(tc.subject, func(t *testing.T) {
 			sent := make(chan string, 1)
 			var sentCode string
-			a := &Auth{email: email, codes: make(map[codeKey]*verification), send: func(to string, purpose mailPurpose, code string) error {
+			a := &Auth{setupToken: "setup", setupUntil: time.Now().Add(time.Minute), codes: make(map[codeKey]*verification), send: func(to string, purpose mailPurpose, code string) error {
 				sentCode = code
 				sent <- emailMessage("wiki@example.com", to, purpose, code)
 				return nil
 			}}
 			_, api := humatest.New(t)
 			a.Register(api, CommentSettings{})
-			if tc.current == nil {
-				api.Post(tc.path, map[string]string{"email": email})
-			} else {
+			switch tc.path {
+			case "/api/auth/code":
+				a.sendCode(email, loginCode)
+			case "/api/auth/setup/code":
+				api.Post(tc.path, map[string]string{"token": "setup", "email": email})
+			default:
 				ctx := context.WithValue(t.Context(), sessionKey{}, tc.current)
 				api.PostCtx(ctx, tc.path)
 			}

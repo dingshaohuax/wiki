@@ -63,10 +63,6 @@ type DocumentSlug struct {
 	ExpectedBookID int64  `json:"expectedBookId" minimum:"1"`
 }
 
-type DocumentVisibility struct {
-	Visible bool `json:"visible"`
-}
-
 func listDirectory(db *gorm.DB, bookID int64, owner, readOnly bool, list *DocumentList) error {
 	var rows []struct {
 		DocumentSummary
@@ -110,8 +106,7 @@ var documentMarkdown = goldmark.New(goldmark.WithExtensions(extension.GFM))
 func documentHTML(content string) string {
 	var out strings.Builder
 	if err := documentMarkdown.Convert([]byte(content), &out); err != nil {
-		// 保存 Markdown 时也要清除旧 HTML，阅读页会回退到转义后的原文。
-		return ""
+		return "<pre>" + html.EscapeString(content) + "</pre>"
 	}
 	return out.String()
 }

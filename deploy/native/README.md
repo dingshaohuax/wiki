@@ -1,25 +1,25 @@
 # 全新建站（原生安装）
 
-本篇只适用于新服务器，Wiki、Artalk、PostgreSQL 和 Nginx 都在宿主机上运行。**已有 Nginx UI 和 Docker 的服务器请看[日常发布](../README.md)或 [Artalk 容器维护](../artalk/README.md)**，不要再装一套服务。
+本篇将 Wiki、Artalk、PostgreSQL 和 Nginx 都装在宿主机上。如使用 Nginx UI 和 Docker，请看 [Wiki 安装](../README.md#安装-wiki)和 [Artalk 首次接入](../artalk/README.md#首次接入)。
 
 以一台全新的 **Ubuntu Server 24.04 LTS** 为例。Wiki 内嵌网页，Artalk 提供评论、留言和点赞。两者分别由 systemd 管理。Nginx 在本机终止 HTTPS，PostgreSQL 使用独立的数据库角色和 schema。应用端口不对公网开放。
 
 | 对外入口 | Nginx 转发到 | systemd 服务 | PostgreSQL 数据库 `wiki` |
 | --- | --- | --- | --- |
-| `https://wiki.example.com` | `127.0.0.1:18081` | `wiki.service` | `wiki_web` 读写 `wiki` 下的 6 张表 |
+| `https://wiki.example.com` | `127.0.0.1:18081` | `wiki.service` | `wiki_web` 读写 `wiki` 下的业务表 |
 | `https://comments.example.com` | `127.0.0.1:23366` | `artalk.service` | `wiki_artalk` 管理 `artalk.atk_*`，从 `wiki.comment_pages` 读取公开路径 |
 
 **首次部署顺序**
 
-[准备发布包](#准备发布包) → [准备服务器](#准备服务器) → [安装 Artalk](#安装-artalk) → [初始化数据库](#初始化数据库) → [创建管理员和设置评论权限](#创建管理员和设置评论权限) → [启动服务](#启动服务) → [配置域名和 HTTPS](#配置域名和-https) → [上线验收](../README.md#上线验收)
+[准备发布包](#准备发布包) → [准备服务器](#准备服务器) → [安装 Artalk](#安装-artalk) → [初始化数据库](#初始化数据库) → [创建 Artalk 管理员和设置评论权限](#创建管理员和设置评论权限) → [启动服务](#启动服务) → [配置域名和 HTTPS](#配置域名和-https) → [初始化 Wiki 站长](../README.md#初始化站长) → [上线验收](../README.md#上线验收)
 
-[多吉云上传](../README.md#配置多吉云上传和-url-鉴权) · [升级与备份](#升级与备份) · [常见问题](#常见问题)
+[多吉云上传](../README.md#配置多吉云上传和-url-鉴权) · [备份与恢复](#备份与恢复) · [常见问题](#常见问题)
 
-> **新站使用空库。** 以下步骤不搬运 `public` 旧表。新文档从 ID 1 开始，沿用旧评论库可能把同编号文档的评论串到新站。也请隔离旧 Redis 会话和多吉云存储。定时清理默认开启，空站可能误删旧站附件。已有站点请先看[升级与备份](#升级与备份)。
+> **请用独立的空库建站。** 每个站点单独配置评论库、Redis 会话和多吉云存储，避免不同站点的同编号文档共用评论，或定时清理误删其他站点的附件。
 
 ## 准备发布包
 
-构建机需要 Go 1.26+、Node.js 22.12+、pnpm 12、[Task](https://taskfile.dev/)。在项目根目录执行以下命令。安装包已包含建表脚本、授权脚本、服务模板和 Nginx 示例，Artalk 可执行文件在服务器上另行下载。
+构建机需要 Go 1.26+、Node.js 24、pnpm 12、[Task](https://taskfile.dev/)。在项目根目录执行以下命令。安装包已包含建表脚本、授权脚本、服务模板和 Nginx 示例，Artalk 可执行文件在服务器上另行下载。
 
 ```bash
 task package
@@ -85,7 +85,7 @@ Artalk 版本与 Wiki 前端依赖保持一致。以下命令从 [Artalk v2.10.1
 
 ### 建库与配置
 
-下列命令只适用于新库和新角色。先检查同名对象。**有结果时先停下，核对用途和原密码。** 已有角色的授权脚本会沿用旧密码，不能用本节生成的随机值替换原配置。已有 `artalk` schema 时跳过 `init.sql`。
+下列命令只适用于新库和新角色。先检查同名对象。**有结果时先停下，核对用途和权限，避免混用数据库或角色。**
 
 ```bash
 runuser -u postgres -- psql -X -d postgres -c "SELECT datname FROM pg_database WHERE datname='wiki';"
@@ -98,7 +98,7 @@ runuser -u postgres -- psql -X -d postgres -c "SELECT rolname FROM pg_roles WHER
 runuser -u postgres -- createdb -E UTF8 wiki
 ```
 
-生成两组独立的数据库密码和一枚 Artalk 应用密钥。密钥只生成一次，重新部署时保留原配置。命令将模板里的变量替换为当前值，systemd 不会替你展开模板。
+生成两组独立的数据库密码和一枚 Artalk 应用密钥。密钥只生成一次，请妥善保存。命令将模板里的变量替换为当前值，systemd 不会替你展开模板。
 
 ```bash
 WIKI_DB_PASSWORD="$(openssl rand -hex 24)"
@@ -124,7 +124,7 @@ runuser -u postgres -- psql -X -d wiki -f - < deploy/artalk/init.sql
 unset WIKI_DB_PASSWORD ATK_DB_PASSWORD ATK_APP_KEY
 ```
 
-- [Wiki 授权脚本](../wiki-role.sql) 设置 `wiki_web` 默认的 `search_path=wiki`。首次建表会写入默认站点设置和单管理员记录，`categories`、`books`、`book_sections`、`documents` 为空。无需执行 `demo.sql`。
+- [Wiki 授权脚本](../wiki-role.sql) 设置 `wiki_web` 默认的 `search_path=wiki`。首次建表会写入默认站点设置，站长账号稍后在网页创建。无需执行 `demo.sql`。
 - [Artalk 初始化脚本](../artalk/init.sql) 创建 `artalk` 并为 `wiki_artalk` 设置 `search_path=artalk`，评论表由 Artalk 自己建。上述 `psql` 命令使用宿主机的 PostgreSQL 16 客户端，角色脚本用 `\getenv` 读取密码。
 
 ### 邮件、会话与站点配置
@@ -133,11 +133,9 @@ unset WIKI_DB_PASSWORD ATK_DB_PASSWORD ATK_APP_KEY
 
 | 配置 | 填写方式 |
 | --- | --- |
-| `USER_EMAIL` | 站长登录和接收审核邮件的邮箱 |
-| `USER_USERNAME` | 站长的初始用户名，之后在个人资料中修改 |
-| `WIKI_PUBLIC_URL` | 开启注册审核时填写站点根地址，如 `https://wiki.example.com`。默认关闭注册，由站长在「站点设置」中控制 |
+| `WIKI_PUBLIC_URL` | 站点根地址，如 `https://wiki.example.com`。填写后日志中会显示完整的初始化链接，开启注册审核时必填 |
 | `EMAIL_SMTP_HOST`、`EMAIL_SMTP_PORT` | 邮件服务商的 SMTP 服务器，587 使用 STARTTLS，465 使用 TLS |
-| `EMAIL_USER`、`EMAIL_PASS`、`EMAIL_FROM` | 发件账号、授权码和发件人。只读站点可将这六个邮件变量全部留空 |
+| `EMAIL_USER`、`EMAIL_PASS`、`EMAIL_FROM` | 发件账号、授权码和发件人。只读站点请将 `EMAIL_SMTP_HOST` 留空 |
 | `ARTALK_SERVER` | 读者浏览器可访问的 `https://comments.example.com`，无路径。`/artalk/` 仅用于本地 Vite 代理 |
 | `ARTALK_SITE` | 评论站点名，默认 `Wiki`。与评论服务的 `ATK_SITE_DEFAULT` 和数据库策略一致，区分大小写 |
 | `REDIS_ADDR` | 默认留空，重启后需重新登录。要持久化会话可执行 `apt-get install -y redis-server`、`systemctl enable --now redis-server`，再填 `127.0.0.1:6379`、`REDIS_PASSWORD` 和独立的 `REDIS_DB` |
@@ -147,13 +145,11 @@ unset WIKI_DB_PASSWORD ATK_DB_PASSWORD ATK_APP_KEY
 
 核对 `/etc/zhiyu/artalk.env`。`ATK_SITE_DEFAULT` 使用与 Wiki 的 `ARTALK_SITE` 相同的值。`ATK_SITE_URL` 填 Wiki 域名，`ATK_TRUSTED_DOMAINS` 同时包含两个带协议的站点地址，用空格分隔。保留 `ATK_DB_TYPE=pgsql`、`ATK_DB_TABLE_PREFIX=atk_` 和 `ATK_CACHE_ENABLED=false`，让评论可见性随文档权限及时更新。
 
-已支持 `ARTALK_SITE` 的版本切换站点时，同步更新两个服务的配置，按下节重新应用可见性策略，再重启服务。无需重新编译或执行 `init.sql`。旧站点的评论保留在原表中，不会迁入新站点。
-
 Artalk 回复通知使用自己的 `ATK_EMAIL_*`，默认关闭。如需邮件通知，填写发件地址、SMTP 主机、端口、用户名和密码后启用 `ATK_EMAIL_ENABLED=true`。若要先审核再展示新评论，设置 `ATK_MODERATOR_PENDING_DEFAULT=true`。
 
 ## 创建管理员和设置评论权限
 
-**先完成本节，再把评论域名对外开放。** 在真实的交互式终端运行下面的命令，按提示输入昵称、邮箱和两次密码。此处用 [systemd-run](https://manpages.ubuntu.com/manpages/noble/en/man1/systemd-run.1.html) 临时运行 Artalk 的 [admin 命令](https://github.com/ArtalkJS/Artalk/blob/v2.10.1/cmd/admin.go)，保证它与常驻服务使用相同的运行用户、数据目录和数据库配置。
+此处创建的是 Artalk 管理员，Wiki 站长稍后通过网页初始化。**先完成本节，再把评论域名对外开放。** 在真实的交互式终端运行下面的命令，按提示输入昵称、邮箱和两次密码。此处用 [systemd-run](https://manpages.ubuntu.com/manpages/noble/en/man1/systemd-run.1.html) 临时运行 Artalk 的 [admin 命令](https://github.com/ArtalkJS/Artalk/blob/v2.10.1/cmd/admin.go)，保证它与常驻服务使用相同的运行用户、数据目录和数据库配置。
 
 ```bash
 systemd-run --wait --collect --pty \
@@ -171,7 +167,7 @@ Artalk 2.10.1 在执行管理命令时也会建表。先确认已在 PostgreSQL 
 runuser -u postgres -- psql -X -d wiki -c 'SELECT count(*) AS admins FROM artalk.atk_users WHERE is_admin;'
 ```
 
-确认至少有一名管理员后，再执行以下命令。已启用行级安全策略的旧站升级个人留言板时，也要用实际站点名重新执行最新版 `deploy/artalk/visibility.sql`，扩展 `wiki.comment_pages` 视图，无需新增表或字段。
+确认至少有一名 Artalk 管理员后，执行以下命令设置评论权限并验证结果。
 
 ```bash
 export ARTALK_SITE='Wiki'
@@ -190,7 +186,7 @@ SQL
 检查结果应满足三点。
 
 - `atk_pages` 和 `atk_comments` 各有一行，两列行级安全开关均为 `t`。
-- `wiki.comment_pages` 包含全站 `/guestbook` 和每位作者的 `/guestbook/用户名`。公开文档对应 `/doc/{文档 ID}`。手册、文档和全部父文档必须公开且无密码。
+- 空站的 `wiki.comment_pages` 只包含全站 `/guestbook`。创建账号后，视图会增加每位作者的 `/guestbook/用户ID`。公开文档对应 `/doc/{文档 ID}`。文档、全部父文档及所属手册都应公开且无密码。
 - 最后一行依次为 `t、f、f`。评论服务能查允许评论的路径，不能直接读取正文或管理员凭据。
 
 如需在 Wiki 内编辑和删除评论，将刚才的昵称、邮箱和密码分别写入 `/opt/wiki/.env` 中的 `ARTALK_ADMIN_NAME`、`ARTALK_ADMIN_EMAIL` 和 `ARTALK_ADMIN_PASSWORD`。只使用 Artalk 后台管理时三项均留空。Wiki 服务器必须能访问评论域名并验证其 HTTPS 证书。
@@ -209,7 +205,7 @@ curl -fsS http://127.0.0.1:18081/api/library
 curl -fsS http://127.0.0.1:18081/api/session
 ```
 
-两项服务均应为 `active`，Artalk 返回 `2.10.1`，新站手册和分类为空。会话接口的 `artalkServer` 应为评论 HTTPS 域名，`artalkSite` 应为配置的站点名，配置了验证码登录时 `loginEnabled` 应为 `true`。进程刚启动时若连接被拒绝，稍等几秒再试，仍未成功则查[服务日志](#常见问题)。
+两项服务均应为 `active`，Artalk 返回 `2.10.1`，新站手册和分类为空。会话接口的 `artalkServer` 应为评论 HTTPS 域名，`artalkSite` 应为配置的站点名。已配置 SMTP 的新站应显示 `"setupRequired":true`，初始化完成后才会显示 `"loginEnabled":true`。进程刚启动时若连接被拒绝，稍等几秒再试，仍未成功则查[服务日志](#常见问题)。
 
 ## 配置域名和 HTTPS
 
@@ -251,11 +247,9 @@ systemctl enable --now certbot.timer
 certbot renew --cert-name zhiyu --dry-run
 ```
 
-现在按[上线验收](../README.md#上线验收)检查两个域名。继续使用本篇已设置的 `WIKI_HOST`、`COMMENTS_HOST` 和 `ARTALK_SITE`。
+已配置 SMTP 时，先用服务器日志中的一次性链接[初始化 Wiki 站长](../README.md#初始化站长)，只需填写邮箱和验证码。再按[上线验收](../README.md#上线验收)检查两个域名。继续使用本篇已设置的 `WIKI_HOST`、`COMMENTS_HOST` 和 `ARTALK_SITE`。
 
-## 升级与备份
-
-以下命令适用于上文的全新站点。使用已有数据库和评论服务时，请沿用各自的备份方式，并单独备份 `/opt/wiki/.env`。
+## 备份与恢复
 
 ### 备份
 
@@ -275,7 +269,11 @@ certbot renew --cert-name zhiyu --dry-run
 )
 ```
 
-备份内含凭据和 `ATK_APP_KEY`，应加密后存放在异机。多吉云文件、DNS 和证书另行备份或重新配置。`pg_dump` 不创建集群角色。异机恢复时，先在隔离服务器准备同名角色及原有密码、空的 `wiki` 库。以下仅用于恢复演练，将路径改为实际的备份目录。
+备份内含凭据和 `ATK_APP_KEY`，应加密后存放在异机。多吉云文件、DNS 和证书另行备份或重新配置。
+
+### 恢复演练
+
+`pg_dump` 不创建集群角色。异机恢复时，先在隔离服务器准备同名角色及原有密码、空的 `wiki` 库。以下仅用于恢复演练，将路径改为实际的备份目录。
 
 ```bash
 backup=/var/backups/zhiyu/20261216-120000
@@ -286,23 +284,10 @@ ALTER ROLE wiki_artalk IN DATABASE wiki SET search_path = artalk;
 SQL
 ```
 
-恢复相同版本的程序，从 `files.tar.gz` 中取回配置和 Artalk 数据，按新机账号核对文件权限。保持测试站与正式环境的存储和邮件隔离，核对授权与评论策略，完成上线验收后再切流。不要在已有评论库上重跑 `artalk/init.sql`。
+从 `files.tar.gz` 中取回配置和 Artalk 数据，按运行账号核对文件权限。保持演练环境与正式环境的存储、邮件隔离，核对授权与评论策略，再按[上线验收](../README.md#上线验收)检查。恢复评论库后无需再执行 `artalk/init.sql`。
 
-### 更新服务
+## 日常配置
 
-在构建机重新生成对应架构的 Wiki，上传为服务器上的 `/home/deploy/wiki.new`。先核对版本是否需要数据库变更。下方命令仅替换 Wiki 可执行文件，不覆盖配置和 Artalk 数据。
-
-```bash
-cp -p /opt/wiki/wiki /opt/wiki/wiki.previous
-install -m 0755 /home/deploy/wiki.new /opt/wiki/wiki.next
-mv -f /opt/wiki/wiki.next /opt/wiki/wiki
-systemctl restart wiki
-curl --retry 5 --retry-connrefused -fsS http://127.0.0.1:18081/api/library
-```
-
-仅当表结构与旧版兼容且需要回滚时，执行 `cp -p /opt/wiki/wiki.previous /opt/wiki/wiki.next && mv -f /opt/wiki/wiki.next /opt/wiki/wiki && systemctl restart wiki`。程序回滚不撤销数据库变更。
-
-- **Artalk 升级**时先备份，核对前端依赖和服务端版本。保留原配置、密钥和工作目录。暂停对外评论入口，替换二进制并重启，检查表结构、重新应用 `visibility.sql` 并复测隐藏文档后再开放。
 - **修改配置**后执行 `systemctl restart wiki` 或 `systemctl restart artalk`。修改 `.service` 文件才需要先执行 `systemctl daemon-reload`。
 - **重置 Artalk 管理员密码**时，使用[首次创建管理员的命令](#创建管理员和设置评论权限)，输入原昵称和邮箱。启用 Wiki 内管理时同步更新 `ARTALK_ADMIN_PASSWORD` 并重启 Wiki。
 
@@ -318,8 +303,8 @@ ss -ltn | grep -E ':(80|443|18081|23366|5432|6379)\b'
 | 现象 | 先检查 |
 | --- | --- |
 | `502 Bad Gateway` | 分别请求两个本机端口。检查二进制架构、服务用户的目录权限和 Nginx 上游地址 |
-| Wiki 提示找不到表或权限不足 | 核对两边数据库名。检查 `wiki.users` 等表、`wiki_web` 授权和 `search_path`，确认没有连到旧库 |
-| 管理员创建成功但登录失败 | 确认管理命令与服务使用同一份 `artalk.env`、`artalk.yml`，在 `artalk.atk_users` 中检查管理员数量 |
+| Wiki 提示找不到表或权限不足 | 核对两边数据库名。检查 `wiki.users` 等表、`wiki_web` 授权和 `search_path`，确认连接的是本次建表的数据库 |
+| Artalk 管理员创建成功但登录失败 | 确认管理命令与服务使用同一份 `artalk.env`、`artalk.yml`，在 `artalk.atk_users` 中检查管理员数量 |
 | 评论区不出现或跨域失败 | 看 `/api/session` 的 `artalkServer`，检查 HTTPS 证书和 `ATK_TRUSTED_DOMAINS` 中的协议、域名、端口 |
 | 私密文档评论仍能直读 | 先暂停对外评论入口，确认两张表均启用强制行级安全、评论角色无超级用户或绕过行级安全权限，关闭 Artalk 和代理缓存 |
-| 收不到 Wiki 验证码 | 检查 `loginEnabled`、收件邮箱、发件授权码、TLS 端口、出站网络和垃圾邮件目录。Artalk 的 SMTP 设置不负责 Wiki 登录 |
+| 收不到 Wiki 验证码 | 初始化前检查 `setupRequired`，初始化后检查 `loginEnabled`，再核对收件邮箱、发件授权码、TLS 端口、出站网络和垃圾邮件目录。Artalk 的 SMTP 设置不负责 Wiki 登录 |

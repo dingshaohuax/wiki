@@ -5,7 +5,6 @@ import { RouterProvider } from 'react-router/dom'
 import { LuArrowLeft, LuCircleCheck, LuSearch, LuX } from 'react-icons/lu'
 import { FaGithub } from 'react-icons/fa6'
 import { request, type Session } from './api/wiki'
-import { legacyLibraryURL } from './api/paths'
 import { finishReaderBoot, syncDocumentPage } from './pages/documentPage'
 import AccountMenu from './components/AccountMenu'
 import AuthDialog from './components/AuthDialog'
@@ -14,6 +13,7 @@ import ReaderTheme, { useTheme } from './components/ReaderTheme'
 import { SiteBrand, SiteProvider, useSite } from './components/Site'
 
 import Landing from './pages/Landing'
+import Setup from './pages/Setup'
 const Library = lazy(() => import('./pages/Library'))
 const Reader = lazy(() => import('./pages/Reader'))
 const ArticleReader = lazy(() => import('./pages/ArticleReader'))
@@ -33,13 +33,7 @@ function LoadError({ message = '阅读器加载失败' }: { message?: string }) 
   return <div className="notice" role="alert">{message} <button className="btn" onClick={() => location.reload()}>重新加载</button></div>
 }
 
-function Home() {
-  const { search, hash } = useLocation()
-  const legacy = legacyLibraryURL(search)
-  return legacy ? <Navigate replace to={{ ...legacy, hash }} /> : <App page="home" />
-}
-
-function App({ page: route }: { page: 'home' | 'recent' | 'books' | 'book' | 'article' | 'guestbook' | 'cleanup' | 'documents' | 'settings' | 'users' | 'profile' | 'security' }) {
+function App({ page: route }: { page: 'home' | 'recent' | 'books' | 'book' | 'article' | 'guestbook' | 'cleanup' | 'documents' | 'settings' | 'users' | 'profile' | 'security' | 'setup' }) {
   const { username = '', path, id = '' } = useParams()
   const [params, setParams] = useSearchParams()
   const page = username && route === 'recent' && (params.has('category') || params.get('view') === 'books') ? 'books' : route
@@ -72,7 +66,7 @@ function App({ page: route }: { page: 'home' | 'recent' | 'books' | 'book' | 'ar
       syncDocumentPage()
     }
     if (username && !reading) return
-    const title = { home: '首页', recent: '最近发布', books: '知识库', book: '手册', article: '独立阅读',
+    const title = { home: '首页', setup: '站点初始化', recent: '最近发布', books: '知识库', book: '手册', article: '独立阅读',
       guestbook: '留言板', documents: '文档设置', cleanup: '资源清理', settings: '站点设置', users: '用户管理', profile: '基本资料', security: '账户安全' }
     document.title = title[page] + titleSuffix
   }, [page, username, titleSuffix])
@@ -94,6 +88,8 @@ function App({ page: route }: { page: 'home' | 'recent' | 'books' | 'book' | 'ar
     const timer = window.setTimeout(() => setAccount(undefined), 2400)
     return () => window.clearTimeout(timer)
   }, [account])
+
+  if (page === 'setup' || (home && session?.setupRequired)) return <Setup session={session} error={error} />
 
   const brand = <SiteBrand icon={site?.icon} name={site?.brand ?? 'Wiki'} />
   return <>
@@ -153,13 +149,14 @@ function App({ page: route }: { page: 'home' | 'recent' | 'books' | 'book' | 'ar
 }
 
 const router = createBrowserRouter([
-  { path: '/', Component: Home },
+  { path: '/', element: <App page="home" /> },
   { path: '/recent', element: <App page="recent" /> },
   { path: '/books', element: <App page="books" /> },
   { path: '/category/:categoryId', element: <App page="books" /> },
   { path: '/article/:id', element: <App page="article" />, errorElement: <LoadError /> },
   { path: '/guestbook', element: <App page="guestbook" /> },
   { path: '/guestbook/:username', element: <App page="guestbook" /> },
+  { path: '/admin/setup', element: <App page="setup" /> },
   { path: '/admin/documents', element: <App page="documents" /> },
   { path: '/admin/cleanup', element: <App page="cleanup" /> },
   { path: '/admin/settings', element: <App page="settings" /> },

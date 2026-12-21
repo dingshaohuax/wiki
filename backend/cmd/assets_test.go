@@ -65,10 +65,7 @@ func (s assetStore) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 func TestSVGCoverUploadAndReuse(t *testing.T) {
-	t.Setenv("USER_EMAIL", "admin@example.com")
-	t.Setenv("USER_USERNAME", "owner")
-	t.Setenv("AUTH_LOG_CODE", "true")
-	t.Setenv("REDIS_ADDR", "")
+	tx := testSite(t)
 	t.Setenv("DOGECLOUD_ACCESS_KEY", "test")
 	t.Setenv("DOGECLOUD_SECRET_KEY", "test")
 	t.Setenv("DOGECLOUD_BUCKET", "wiki")
@@ -78,7 +75,7 @@ func TestSVGCoverUploadAndReuse(t *testing.T) {
 	previous := http.DefaultTransport
 	defer func() { http.DefaultTransport = previous }()
 	http.DefaultTransport = store
-	handler, _ := newHandler(nil, testAuth(t, nil), nil)
+	handler, _ := newHandler(tx, testAuth(t, tx), nil)
 	request := testRequests(t, &handler)
 	admin := loginWithCode(t, request)
 	const svg = `<?xml version="1.0" standalone="no"?><!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M0 0h10v10Z"/></svg>`
@@ -307,14 +304,19 @@ func checkAssetScopes(t *testing.T, store assetStore, cookie *http.Cookie,
 	redirect(first, nil, "{}")
 	request("GET", strings.TrimSuffix(first, ".json"), "", nil, 404)
 
-	// 旧版链接对整个对象名编码，仍需按原文中的链接鉴权并指向同一个 CDN 对象。
+	// 即使正文包含该地址，也不能读取或复制整个对象名经 Base64URL 编码的资源。
 	name, err := url.PathUnescape(strings.TrimPrefix(first, docPrefix))
 	if err != nil {
 		t.Fatal(err)
 	}
-	legacy := docPrefix + base64.RawURLEncoding.EncodeToString([]byte(name))
-	request("PUT", "documents/1", `{"title":"文档","content":"[配置](`+legacy+`)","version":3}`, cookie, 200)
-	redirect(legacy, nil, "{}")
+	encodedURL := docPrefix + base64.RawURLEncoding.EncodeToString([]byte(name))
+	request("PUT", "documents/1", `{"title":"文档","content":"[配置](`+encodedURL+`)","version":3}`, cookie, 200)
+	request("GET", encodedURL, "", nil, 404)
+	request("GET", encodedURL+"/download", "", cookie, 404)
+	checkCopies(2, []string{encodedURL})
+	invalidCover := "/api/assets/category-cover/1-ABC." + strings.TrimPrefix(encodedURL, docPrefix)
+	request("GET", invalidCover, "", cookie, 404)
+	request("PUT", "categories/1", `{"name":"知识库","description":"","cover":"`+invalidCover+`"}`, cookie, 422)
 	request("GET", "assets/book-cover?hash="+assetHash, "", cookie, 422)
 	// 提交转码后的图片时，即使请求体有效，命中的原文件也可能是普通附件。
 	webp, err := base64.StdEncoding.DecodeString("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA")
@@ -402,7 +404,7 @@ func checkAssetScopes(t *testing.T, store assetStore, cookie *http.Cookie,
 	}
 	copied := strings.ReplaceAll(mixed, "/doc-4/", "/doc-1/")
 	request("PUT", "documents/1", fmt.Sprintf(`{"title":"文档","content":%q,"version":4}`, copied), cookie, 200)
-	request("PUT", "documents/4/visibility", `{"visible":false}`, cookie, 200)
+	request("PUT", "documents/4/permission", `{"permission":"hidden"}`, cookie, 200)
 	checkVisibility(doc, "hidden", "")
 	third := strings.Replace(doc, "doc-4", "doc-3", 1)
 	checkCopies(3, []string{other, book, doc, other}, copiedAsset{other, third, false, ""}, copiedAsset{doc, third, true, ""})
@@ -410,20 +412,18 @@ func checkAssetScopes(t *testing.T, store assetStore, cookie *http.Cookie,
 		request("GET", asset.Source, "", nil, 404)
 		redirect(asset.URL, nil, contents[i])
 	}
-	request("PUT", "documents/4/visibility", `{"visible":true}`, cookie, 200)
+	request("PUT", "documents/4/permission", `{"permission":"public"}`, cookie, 200)
 	redirect(doc, nil, image)
-	request("PUT", "documents/2/visibility", `{"visible":false}`, cookie, 200)
+	request("PUT", "documents/2/permission", `{"permission":"hidden"}`, cookie, 200)
 	checkVisibility(doc, "ancestorHidden", "")
 	checkCopies(3, []string{doc, deleted}, copiedAsset{doc, third, false, ""}, copiedAsset{deleted, third, true, "deleted"})
 	request("GET", doc, "", nil, 404)
 	request("GET", doc+"/download", "", nil, 404)
 	redirect(doc, cookie, image)
 	redirect(other, nil, image)
-	request("PUT", "documents/2/visibility", `{"visible":true}`, cookie, 200)
+	request("PUT", "documents/2/permission", `{"permission":"public"}`, cookie, 200)
 
-	setBook := func(visible bool) {
-		request("PUT", "books/1", fmt.Sprintf(`{"categoryId":1,"path":"public","title":"手册","cover":%q,"description":"","position":0,"visible":%t}`, book, visible), cookie, 200)
-	}
+	request("PUT", "books/1", fmt.Sprintf(`{"categoryId":1,"path":"public","title":"手册","cover":%q,"description":"","position":0}`, book), cookie, 200)
 	request("POST", "books", `{"categoryId":1,"path":"other","title":"另一手册","cover":"","description":"","position":0,"visible":true}`, cookie, 201)
 	created := request("POST", "documents", `{"bookId":2,"title":"副本","content":""}`, cookie, 201)
 	var target struct{ ID int }
@@ -434,13 +434,13 @@ func checkAssetScopes(t *testing.T, store assetStore, cookie *http.Cookie,
 	independent := strings.Replace(doc, "/doc-4/", fmt.Sprintf("/doc-%d/", target.ID), 1)
 	checkCopies(target.ID, []string{doc}, copiedAsset{doc, independent, false, ""})
 	request("PUT", path, `{"title":"副本","content":"![](`+independent+`)","version":1}`, cookie, 200)
-	setBook(false)
+	request("PUT", "books/1/permission", `{"permission":"hidden"}`, cookie, 200)
 	checkCopies(target.ID, []string{doc}, copiedAsset{doc, independent, true, ""})
 	redirect(independent, nil, image)
 	request("GET", book, "", nil, 404)
 	request("GET", doc, "", nil, 404)
 	redirect(book, cookie, image)
-	setBook(true)
+	request("PUT", "books/1/permission", `{"permission":"public"}`, cookie, 200)
 	redirect(book, nil, image)
 	request("GET", copyBook, "", nil, 404)
 	redirect(doc, nil, image)
@@ -449,10 +449,10 @@ func checkAssetScopes(t *testing.T, store assetStore, cookie *http.Cookie,
 	request("GET", doc+"/download", "", nil, 404)
 	// 上级仍引用子文档的旧地址。隐藏上级与子文档正文找不到原地址可以同时成立。
 	request("PUT", "documents/2", `{"title":"父文档","content":"![](`+doc+`)","version":2}`, cookie, 200)
-	request("PUT", "documents/2/visibility", `{"visible":false}`, cookie, 200)
+	request("PUT", "documents/2/permission", `{"permission":"hidden"}`, cookie, 200)
 	checkVisibility(doc, "ancestorHidden", "removed")
 	request("GET", doc, "", nil, 404)
-	request("PUT", "documents/2/visibility", `{"visible":true}`, cookie, 200)
+	request("PUT", "documents/2/permission", `{"permission":"public"}`, cookie, 200)
 	checkVisibility(doc, "public", "removed")
 	// 只出现更长的文件引用时，不能为前缀相同的短地址签名或自动转换。
 	for i, extra := range []string{"more", ".bak", "%20copy.png"} {
@@ -515,7 +515,7 @@ func checkAssetScopes(t *testing.T, store assetStore, cookie *http.Cookie,
 	}
 	request("DELETE", path+"?expectedBookId=2", "", cookie, 204)
 	request("GET", strings.Replace(doc, "/doc-4/", newScope, 1), "", nil, 404)
-	request("PUT", fmt.Sprintf("documents/%d/visibility", result.Document.ID), `{"visible":true}`, cookie, 200)
+	request("PUT", fmt.Sprintf("documents/%d/permission", result.Document.ID), `{"permission":"public"}`, cookie, 200)
 	for i, src := range sources {
 		redirect(strings.Replace(src, "/doc-4/", newScope, 1), nil, contents[i])
 	}

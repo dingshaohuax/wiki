@@ -28,7 +28,7 @@ func TestProfileUsernames(t *testing.T) {
 func checkProfileBooks(t *testing.T, request wikiRequest, admin, member *http.Cookie) {
 	t.Helper()
 	request("GET", "library?username=unknown", "", nil, 404)
-	const profile = `{"nickname":"同名","bio":"","avatar":"","banner":""}`
+	const profile = `{"nickname":"同名","bio":"","avatar":"","banner":"","themeColor":"blue"}`
 	request("PUT", "profile", profile, admin, 200)
 	request("PUT", "profile", profile, member, 200)
 	session := request("GET", "session", "", member, 200).Body.String()
@@ -69,7 +69,7 @@ func checkProfileBooks(t *testing.T, request wikiRequest, admin, member *http.Co
 		}
 	}
 	if location := request("GET", "/doc/2", "", nil, 302).Header().Get("Location"); location != "/writer/guide/2" {
-		t.Fatalf("旧链接未跳转到作者当前章节地址：%s", location)
+		t.Fatalf("文档永久链接未跳转到作者当前章节地址：%s", location)
 	}
 }
 
@@ -84,7 +84,7 @@ func checkProfile(t *testing.T, db *gorm.DB, admin, member *http.Cookie, request
 		!strings.Contains(raw, `"username":"writer"`) || !strings.Contains(raw, `"themeColor":"blue"`) || strings.Contains(raw, "member@example.com") {
 		t.Fatalf("默认昵称应使用公开用户名且不显示邮箱：%s", raw)
 	}
-	const payload = `{"nickname":"成员","bio":"介绍","avatar":"","banner":""}`
+	const payload = `{"nickname":"成员","bio":"介绍","avatar":"","banner":"","themeColor":"blue"}`
 	rename := func(name string, status int) {
 		request("PUT", "profile", strings.Replace(payload, "{", `{"username":"`+name+`",`, 1), member, status)
 	}
@@ -103,7 +103,7 @@ func checkProfile(t *testing.T, db *gorm.DB, admin, member *http.Cookie, request
 		t.Fatal(err)
 	}
 	rename("other", 200)
-	if p, err := library.LoadProfile(db, "other"); err != nil || p.ID != 2 || p.GuestbookKey != "2" {
+	if p, err := library.LoadProfile(db, "other"); err != nil || p.ID != 2 {
 		t.Fatalf("改名后归属错误：%+v %v", p, err)
 	}
 	if !strings.Contains(request("GET", "session", "", member, 200).Body.String(), `"username":"other"`) {
@@ -148,8 +148,8 @@ func checkProfile(t *testing.T, db *gorm.DB, admin, member *http.Cookie, request
 		t.Fatalf("清理必须保留主页引用的旧图片：%s", raw)
 	}
 	request("PUT", "profile", payload, member, 200)
-	if p, err := library.LoadProfile(db, "writer"); err != nil || p.ThemeColor != "green" {
-		t.Fatalf("旧表单未保留主题：%+v %v", p, err)
+	if p, err := library.LoadProfile(db, "writer"); err != nil || p.ThemeColor != "blue" {
+		t.Fatalf("主页配色未恢复为蓝色：%+v %v", p, err)
 	}
 	request("GET", upload.URL, "", admin, 404)
 	request("GET", banner, "", nil, 404)

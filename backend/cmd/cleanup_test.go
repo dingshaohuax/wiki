@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -90,7 +89,7 @@ func checkCleanup(t *testing.T, db *gorm.DB, cookie *http.Cookie,
 	t.Helper()
 	const path = "admin/cleanup"
 	const old = assetHash + "_20000101-000000_"
-	const doc, book, category, cached = old + "私密图.png", old + "封面.png", old + "旧封面.png", old + "缓存.png"
+	const doc, book, category, cached = old + "私密图.png", old + "手册封面.png", old + "分类封面.png", old + "缓存.png"
 	const abandoned, reused, other = old + "失效附件.pdf", "QxztaRaiohoVbjhwGv5Vuw_20000101-000000_复用.png", old + "未选择.png"
 	store := &cleanupStore{assetStore: assetStore{"users/1/assets/README": "ignore", "other/" + abandoned: "ignore"}}
 	for _, name := range []string{doc, book, category, cached, abandoned, reused, other} {
@@ -119,7 +118,7 @@ func checkCleanup(t *testing.T, db *gorm.DB, cookie *http.Cookie,
 	exec(`UPDATE documents SET visible = false, view_pwd = 'protected', content = ?, html = ? WHERE id = 1`,
 		"![](/api/assets/doc-42/"+dogecloud.EscapeName(doc)+")", "<img src='/users/1/assets/"+dogecloud.EscapeName(cached)+"'>")
 	exec(`UPDATE books SET cover = ? WHERE id = 1`, "/api/assets/book-cover/1-ABC."+dogecloud.EscapeName(book))
-	exec(`UPDATE categories SET cover = ? WHERE id = 1`, "/api/assets/category-cover/1-ABC."+base64.RawURLEncoding.EncodeToString([]byte(category)))
+	exec(`UPDATE categories SET cover = ? WHERE id = 1`, "/api/assets/category-cover/1-ABC."+dogecloud.EscapeName(category))
 	get := func() string { return request("GET", path, "", cookie, 200).Body.String() }
 	checkEnabled := func(want bool) {
 		t.Helper()

@@ -1,15 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { profileBooksURL } from '../src/api/wiki.ts'
-import { bookURL, documentURL, legacyLibraryURL } from '../src/api/paths.ts'
-
-test('普通首页不进入全站列表，旧搜索和分类书签仍能打开', () => {
-  assert.equal(legacyLibraryURL(''), undefined)
-  assert.equal(legacyLibraryURL('?ref=abc&q=%20'), undefined)
-  assert.deepEqual(legacyLibraryURL('?q=C%2B%2B'), { pathname: '/recent', search: 'q=C%2B%2B' })
-  assert.deepEqual(legacyLibraryURL('?view=books&q=Vue'), { pathname: '/books', search: 'q=Vue' })
-  assert.deepEqual(legacyLibraryURL('?category=7&view=books'), { pathname: '/category/7', search: '' })
-})
+import { bookURL, documentURL } from '../src/api/paths.ts'
 
 test('手册和文档路径使用用户名区分同名手册', () => {
   assert.equal(bookURL('user-1', 'python'), '/user-1/python')

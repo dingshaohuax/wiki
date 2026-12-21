@@ -27,10 +27,10 @@ chmod() { :; }
 sleep() { :; }
 docker() {
   [[ $1 == inspect && $4 == nginx-ui ]] || exit 92
-  echo '172.18.0.1'
+  if [[ $scenario == invalid_gateway ]]; then echo '0.0.0.0'; else echo '172.18.0.1'; fi
 }
 python3() {
-  [[ $* == 'deploy/nginx_ui.py 172.18.0.1' ]] || exit 93
+  [[ $* == 'deploy/nginx_ui.py' ]] || exit 93
   echo 'verify nginx' >> "$app/events"
   [[ $scenario != nginx_error ]]
 }
@@ -104,7 +104,7 @@ for scenario in manual missing empty template startup_error release; do
     [[ $result == 0 && -s $units/wiki.service ]]
     cmp running "$pkg/dist/wiki"
     cp wiki first
-    publish upgrade
+    publish republish
     [[ $result == 0 ]]
     cmp wiki.previous first
     cmp running "$pkg/dist/wiki"
@@ -121,6 +121,10 @@ for scenario in manual missing empty template startup_error release; do
     done
     mkdir -p "$app/nginx/nginx/sites-available"
     cp "$units/wiki.service" original.service
+    publish invalid_gateway
+    [[ $result != 0 ]]
+    cmp "$units/wiki.service" original.service
+    cmp running good
     publish nginx_error
     [[ $result != 0 ]]
     grep -qx 'verify nginx' events

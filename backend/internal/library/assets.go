@@ -3,7 +3,6 @@ package library
 import (
 	"context"
 	"crypto/rand"
-	"encoding/base64"
 	"fmt"
 	"html"
 	"net/http"
@@ -58,25 +57,9 @@ func splitCover(ref string) (int64, string) {
 	return userID, name
 }
 
-// ref 是 Go 路由已解码的一个路径段。仅在读取之前保存的引用时兼容旧格式。
-func objectName(ref string) (string, bool) {
-	if dogecloud.ValidObjectName(ref) {
-		return ref, true
-	}
-	if len(ref) > base64.RawURLEncoding.EncodedLen(dogecloud.MaxObjectNameBytes) || strings.ContainsAny(ref, "\r\n") {
-		return "", false
-	}
-	raw, err := base64.RawURLEncoding.Strict().DecodeString(ref)
-	name := string(raw)
-	return name, err == nil && dogecloud.ValidObjectName(name)
-}
-
 func linkedObject(encoded string) (string, bool) {
 	ref, err := url.PathUnescape(encoded)
-	if err != nil || dogecloud.EscapeName(ref) != encoded {
-		return "", false
-	}
-	return objectName(ref)
+	return ref, err == nil && dogecloud.ValidObjectName(ref) && dogecloud.EscapeName(ref) == encoded
 }
 
 func validCover(cover, scope string, userID int64) bool {
@@ -259,13 +242,12 @@ func registerAssets(api, member huma.API, db *gorm.DB, storage *dogecloud.Client
 		Ref   string `path:"ref"`
 	}
 	authorizedFile := func(ctx context.Context, in *readAsset) (*dogecloud.Client, string, error) {
-		ref := in.Ref
+		name := in.Ref
 		var owner int64
 		if isCover(in.Scope) {
-			owner, ref = splitCover(ref)
+			owner, name = splitCover(name)
 		}
-		name, valid := objectName(ref)
-		if !valid {
+		if !dogecloud.ValidObjectName(name) {
 			return nil, "", huma.Error404NotFound("资源不存在")
 		}
 		owner, err := authorizeAsset(db.WithContext(ctx), in.Scope, in.Ref, owner)

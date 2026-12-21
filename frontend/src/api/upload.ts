@@ -1,4 +1,5 @@
 import { convertibleImageType, prepareImage, webpName } from './uploadImage.ts'
+import { parseAssetName } from './assetName.ts'
 import { request } from './wiki.ts'
 import type { EditorAsset } from '@dingshaohuax/md-editor'
 
@@ -135,17 +136,11 @@ function sharedAsset(target: number, file: File, hash: string, signal: AbortSign
 
 // 只接受当前用途的单段资源名。仅为校验解码文件名，保存时保留服务端的原始转义。
 function validAssetURL(target: Target, url: string) {
-  const cover = isCover(target)
   const prefix = `/api/assets/${typeof target === 'number' ? 'doc-' + target : target}/`
   if (typeof url !== 'string' || !url.startsWith(prefix)) return false
-  const match = /^(?:([1-9]\d*-[A-Z2-7]+)\.)?[\w-]{22}_\d{8}-\d{6}_([\w.~%-]+)$/.exec(url.slice(prefix.length))
-  if (!match || Boolean(match[1]) !== cover) return false
-  try {
-    const name = decodeURIComponent(match[2])
-    return !!name.trim() && name !== '.' && name !== '..' && !/[/\\\p{Cc}]/u.test(name)
-  } catch {
-    return false
-  }
+  const ref = url.slice(prefix.length)
+  const object = isCover(target) ? /^[1-9]\d*-[A-Z2-7]+\.(.+)$/.exec(ref)?.[1] : ref
+  return !!object && !!parseAssetName(object)
 }
 
 // 站内绝对地址也可能来自别的文档，仍走原有的跨文档引用流程。

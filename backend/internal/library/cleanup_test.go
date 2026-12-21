@@ -63,7 +63,7 @@ func TestScheduledCleanup(t *testing.T) {
 	// 同一秒上传的文件，已用于封面、站点图标和个人横幅的对象都应保留。
 	prefix := "RBNvo1WzZ4oRRq0W9-hkng_20000101-000000_"
 	cover, icon, banner := prefix+"0.png", prefix+"1.png", prefix+"2.png"
-	if err := tx.Exec("INSERT INTO categories (name, cover) VALUES (?, ?)", "分类", "/api/assets/category-cover/1-ABC."+cover).Error; err != nil {
+	if err := tx.Exec("INSERT INTO categories (user_id, name, cover) VALUES (1, ?, ?)", "分类", "/api/assets/category-cover/1-ABC."+cover).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Exec("UPDATE site_settings SET icon = ?", coverLink(siteIcon, icon, 1)).Error; err != nil {

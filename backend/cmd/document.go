@@ -17,7 +17,7 @@ import (
 const documentBody = `<main id="initial-article" class="reader-shell{{if .Standalone}} reader-standalone{{end}}">
       <article class="reader-paper" data-md-editor-layout="readonly">
         <h1 class="reader-title">{{.Title}}</h1>
-        <div class="initial-body">{{if .Body}}{{.Body}}{{else}}<pre>{{.Content}}</pre>{{end}}</div>
+        <div class="initial-body">{{.Body}}</div>
       </article>
       {{if .EmbedDocument}}<script id="initial-document" type="application/json">{{.Document}}</script>{{end}}
     </main>`
@@ -140,17 +140,13 @@ func (p pageTemplate) documentHandler(db *gorm.DB) http.HandlerFunc {
 			data.Canonical = canonicalURL(r, "/"+username+"/"+path+"/"+key)
 		}
 
-		// html 仅在后端保存 Markdown 时生成，空值由模板转义并展示原文。
-		var body template.HTML
-		if strings.TrimSpace(page.HTML) != "" {
-			body = template.HTML(page.HTML)
-		}
 		data.Title = page.Title
 		if page.BookTitle != "" {
 			data.Title += " · " + page.BookTitle
 		}
 		data.Description = page.Description()
-		data.Article = &articleData{page, body, standalone, p.interactive && !standalone}
+		// 首屏只使用服务端保存的 HTML，客户端提交的 Markdown 不直接写入页面。
+		data.Article = &articleData{page, template.HTML(page.HTML), standalone, p.interactive && !standalone}
 		p.render(w, http.StatusOK, data)
 	}
 }

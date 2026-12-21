@@ -10,7 +10,9 @@ test('访客在全站和不同作者留言板的地址、草稿各自独立', ()
   const pages = [guestbookURL(''), guestbookURL('owner'), guestbookURL('member-2')]
   assert.deepEqual(pages, ['/guestbook', '/guestbook/owner', '/guestbook/member-2'])
   assert.notEqual(guestbookURL('owner'), bookURL('owner', 'guestbook'))
-  assert.equal(new Set(pages.map(page => commentDraftKey(server, site, page, 0))).size, 3)
+  const keys = [guestbookURL(), guestbookURL(1), guestbookURL(2)]
+  assert.deepEqual(keys, ['/guestbook', '/guestbook/1', '/guestbook/2'])
+  assert.equal(new Set(keys.map(key => commentDraftKey(server, site, key, 0))).size, 3)
 })
 
 test('未取得完整的评论配置时不启用评论', () => {

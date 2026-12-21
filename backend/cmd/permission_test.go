@@ -125,9 +125,9 @@ func checkPermissions(t *testing.T, tx *gorm.DB, handler http.Handler, admin *ht
 	// 编辑手册基本信息不能清除密码。手册与章节的凭据不能互相替代。
 	request("PUT", book, `{"permission":"password","password":"book-secret"}`, admin, 200)
 	request("PUT", "books/1", `{"categoryId":1,"path":"public","title":"手册","cover":"","description":"","position":0}`, admin, 200)
-	request("PUT", "books/1", `{"categoryId":1,"path":"public","title":"手册","cover":"","description":"","position":0,"visible":true}`, admin, 200)
+	request("PUT", "books/1", `{"categoryId":1,"path":"public","title":"手册","cover":"","description":"","position":0,"visible":true}`, admin, 422)
 	if err := tx.Raw("SELECT visible FROM books WHERE id = 1").Scan(&visible).Error; err != nil || visible {
-		t.Fatalf("编辑手册不应让旧服务公开密码手册：%v", err)
+		t.Fatalf("编辑手册不应公开密码手册：%v", err)
 	}
 	res := request("GET", "books/public?username=owner", "", chapter, 200)
 	var manual struct {

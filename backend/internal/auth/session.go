@@ -48,10 +48,7 @@ func (a *Auth) Close() error {
 }
 
 func (a *Auth) sessionKey(token, version string) string {
-	if version != "" {
-		token = version + "\x00" + token
-	}
-	return fmt.Sprintf("wiki:session:%x", sha256.Sum256([]byte(strings.ToLower(a.email)+"\x00"+token)))
+	return fmt.Sprintf("wiki:session:%x", sha256.Sum256([]byte(a.ownerEmail()+"\x00"+version+"\x00"+token)))
 }
 
 func (a *Auth) lookupSession(ctx context.Context, token string) (*session, error) {

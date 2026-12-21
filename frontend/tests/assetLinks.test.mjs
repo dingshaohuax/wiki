@@ -3,8 +3,9 @@ import test from 'node:test'
 import { findDocumentAssets, replaceDocumentAssets } from '../src/components/pastedAssets.ts'
 
 const origin = 'https://wiki.example.test'
-const source = '/api/assets/doc-123/'
-const target = '/api/assets/doc-7/'
+const object = 'VcZND81vnV98goCThX4_3w_20261215-234501_'
+const source = '/api/assets/doc-123/' + object
+const target = '/api/assets/doc-7/' + object
 const file = source + 'notes_1.pdf'
 const find = text => findDocumentAssets(text, 7, origin)
 

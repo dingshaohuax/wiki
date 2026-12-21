@@ -28,7 +28,7 @@ Wiki 用 React 提供阅读和编辑界面，Go 负责权限校验、业务规�
 
 如果两个窗口都打开了第 3 版，窗口 A 先修改并保存，文档就更新到第 4 版。此时窗口 B 仍带着第 3 版提交，更新匹配不到记录，后端返回 `409`。窗口 B 会保留草稿并暂停自动保存。文档已被删除时也会得到同样的响应。
 
-[`TestWiki`](https://github.com/dingshaohuax/wiki/blob/main/backend/cmd/main_test.go) 验证了旧版本提交会被拒绝，也检查了仅补齐 HTML 时版本和修改时间保持不变。运行该测试需要设置 [`TEST_PGSQL_PARAMS`](../build/#运行测试)。
+[`TestWiki`](https://github.com/dingshaohuax/wiki/blob/main/backend/cmd/main_test.go) 验证了并发编辑时，后提交的草稿无法覆盖先保存的修改，也检查了手动保存未修改的草稿时，首屏 HTML、版本号和修改时间保持不变。运行该测试需要设置 [`TEST_PGSQL_PARAMS`](../build/#运行测试)。
 
 ## 后端开发约定
 

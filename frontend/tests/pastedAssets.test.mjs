@@ -5,16 +5,17 @@ import { saveDocumentSettings } from '../src/api/documentSettings.ts'
 import { documentAssetSource, findDocumentAssets, replaceDocumentAssets } from '../src/components/pastedAssets.ts'
 
 const origin = 'https://wiki.example.test'
-const name = 'VcZND81vnV98goCThX4_3w_20261215-234501_%E7%A4%BA%E4%BE%8B%20%23%2B%25_%28100%25%29~.webp'
+const object = 'VcZND81vnV98goCThX4_3w_20261215-234501_'
+const name = object + '%E7%A4%BA%E4%BE%8B%20%23%2B%25_%28100%25%29~.webp'
 const source = '/api/assets/doc-123/' + name
 const target = '/api/assets/doc-7/' + name
-const other = '/api/assets/doc-4/other.png'
+const other = '/api/assets/doc-4/' + object + 'other.png'
 const images = (...sources) => sources.map(source => ({ source, kind: 'image' }))
 const find = text => findDocumentAssets(text, 7, origin)
 const copy = text => replaceDocumentAssets(text, find(text), new Map([[source, target]]))
 
 test('混合粘贴按地址去重，一次预检汇总可复制的各类资源，保留普通链接和无法核实的附件', async t => {
-  const [audio, video, file, missing] = ['song.mp3', 'intro.mp4', 'doc.pdf', 'lost.zip'].map(name => '/api/assets/doc-4/' + name)
+  const [audio, video, file, missing] = ['song.mp3', 'intro.mp4', 'doc.pdf', 'lost.zip'].map(name => '/api/assets/doc-4/' + object + name)
   const raw = [
     `![图](${source}) ![再次出现](${source}#small)`,
     `<audio src="${audio}#t=8"></audio><video controls src="${video}"></video>`,
@@ -234,6 +235,7 @@ test('同源绝对地址与站内路径指向相同资源，忽略本篇、其�
     target, origin + target, 'https://other.test' + source, 'http://wiki.example.test' + source,
     'https://wiki.example.test:444' + source, '//wiki.example.test.evil.test' + source,
     'https://user@wiki.example.test' + source, '/api/assets/book-cover/' + name,
+    '/api/assets/doc-123/' + Buffer.from(object + 'a.png').toString('base64url'),
     source + '/extra', source + '%2Fextra', source + '%', source + '%00', source + '%5C',
     source.replace('doc-123', 'doc-0123'), 'data:image/png;base64,abc',
   ]) {

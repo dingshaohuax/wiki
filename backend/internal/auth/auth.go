@@ -29,6 +29,7 @@ const (
 type mailPurpose string
 
 const (
+	setupCode          mailPurpose = "初始化站长验证码"
 	loginCode          mailPurpose = "登录验证码"
 	setPasswordCode    mailPurpose = "设置密码验证码"
 	changePasswordCode mailPurpose = "修改密码验证码"
@@ -49,29 +50,28 @@ type verification struct {
 }
 
 type Auth struct {
-	db        *gorm.DB
-	email     string
-	username  string
-	publicURL string
-	secure    bool
-	send      func(string, mailPurpose, string) error
+	db         *gorm.DB
+	setupToken string
+	setupUntil time.Time
+	publicURL  string
+	secure     bool
+	send       func(string, mailPurpose, string) error
 
 	// shortcut: 验证码只在发码进程有效，多实例部署时需粘性路由或共享验证码。
-	mu         sync.Mutex
-	codes      map[codeKey]*verification
-	applySince time.Time
-	applyCount int
-	redis      *redis.Client
-	sessions   map[string]sessionExpiry
+	mu        sync.Mutex
+	email     string // 从数据库加载，首次绑定后不再变更。
+	codes     map[codeKey]*verification
+	sendSince time.Time
+	sendCount int
+	redis     *redis.Client
+	sessions  map[string]sessionExpiry
 }
 
 func New(db *gorm.DB) (*Auth, error) {
 	a := &Auth{
-		db:       db,
-		email:    strings.ToLower(strings.TrimSpace(os.Getenv("USER_EMAIL"))),
-		username: strings.TrimSpace(os.Getenv("USER_USERNAME")),
-		secure:   os.Getenv("COOKIE_SECURE") == "true",
-		codes:    make(map[codeKey]*verification),
+		db:     db,
+		secure: os.Getenv("COOKIE_SECURE") == "true",
+		codes:  make(map[codeKey]*verification),
 	}
 	if raw := strings.TrimSpace(os.Getenv("WIKI_PUBLIC_URL")); raw != "" {
 		u := validate.Origin(raw)
@@ -79,15 +79,6 @@ func New(db *gorm.DB) (*Auth, error) {
 			return nil, errors.New("WIKI_PUBLIC_URL 应填写站点的 http(s) 域名和可选端口")
 		}
 		a.publicURL = u.Scheme + "://" + u.Host
-	}
-	if a.email == "" {
-		return a, nil
-	}
-	if !ValidUsername(a.username) {
-		return nil, errors.New("请配置 USER_USERNAME，使用 2–32 位小写字母、数字或连字符，首位为字母、末位不能是连字符，且不能使用系统保留名")
-	}
-	if !validate.Email(a.email) {
-		return nil, errors.New("USER_EMAIL 应为完整邮箱地址")
 	}
 	if os.Getenv("AUTH_LOG_CODE") == "true" {
 		a.send = func(to string, purpose mailPurpose, content string) error {
@@ -101,31 +92,19 @@ func New(db *gorm.DB) (*Auth, error) {
 		}
 		a.send = send
 	}
-	if db != nil {
-		// 站长固定占用 1 号账号。更换联系邮箱要清除旧凭据，不能接管已有成员或改动已发布的用户名。
-		result := db.Exec(`INSERT INTO users (id, is_admin, email, username, session_version)
-			VALUES (1, true, ?, ?, ?)
-			ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, username = CASE WHEN users.email = '' THEN EXCLUDED.username ELSE users.username END,
-				salt = '', password_hash = '', session_version = EXCLUDED.session_version,
-				attempts = 0, retry_at = '-infinity'
-			WHERE users.is_admin AND users.email <> EXCLUDED.email`, a.email, a.username, rand.Text())
-		if result.Error != nil {
-			return nil, fmt.Errorf("初始化站长失败，请检查 USER_EMAIL 和 USER_USERNAME 是否已被占用: %w", result.Error)
-		}
-		if result.RowsAffected == 0 {
-			var ok bool
-			if err := db.Raw("SELECT EXISTS(SELECT FROM users WHERE is_admin AND email = ?)", a.email).Scan(&ok).Error; err != nil {
-				return nil, err
-			}
-			if !ok {
-				return nil, errors.New("站长账号初始化失败")
-			}
-		}
+	if a.send == nil || db == nil {
+		return a, nil
 	}
-	if a.send != nil {
-		if err := a.openSessions(); err != nil {
-			return nil, err
-		}
+	if err := a.loadOwner(context.Background()); err != nil {
+		return nil, fmt.Errorf("读取站长账号失败: %w", err)
+	}
+	if err := a.openSessions(); err != nil {
+		return nil, err
+	}
+	if !a.loginEnabled() {
+		a.setupToken = rand.Text()
+		a.setupUntil = time.Now().Add(30 * time.Minute)
+		log.Printf("站长初始化链接（30 分钟内有效，重启后失效，请勿转发）：%s/admin/setup#%s", a.publicURL, a.setupToken)
 	}
 	return a, nil
 }
@@ -172,21 +151,34 @@ func Protected(api huma.API, adminOnly bool) huma.API {
 	return group
 }
 
+func (a *Auth) requestSession(r *http.Request) (*session, error) {
+	cookie, _ := r.Cookie(cookieName)
+	// 其他实例也可能已完成初始化。只在等待绑定时为会话和认证请求重新读取。
+	authRequest := r.URL.Path == "/api/session" || strings.HasPrefix(r.URL.Path, "/api/auth/")
+	if a.setupToken != "" && !a.loginEnabled() && (cookie != nil || authRequest) {
+		if err := a.loadOwner(r.Context()); err != nil {
+			return nil, err
+		}
+	}
+	if cookie == nil || cookie.Value == "" || !a.loginEnabled() {
+		return nil, nil
+	}
+	return a.lookupSession(r.Context(), cookie.Value)
+}
+
 func (a *Auth) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			w.Header().Set("Cache-Control", "no-store")
-			if cookie, err := r.Cookie(cookieName); err == nil && cookie.Value != "" && a.send != nil {
-				current, err := a.lookupSession(r.Context(), cookie.Value)
-				if err != nil {
-					w.Header().Set("Content-Type", "application/problem+json")
-					w.WriteHeader(http.StatusServiceUnavailable)
-					json.NewEncoder(w).Encode(huma.Error503ServiceUnavailable("登录服务暂时不可用"))
-					return
-				}
-				if current != nil {
-					r = r.WithContext(context.WithValue(r.Context(), sessionKey{}, current))
-				}
+			current, err := a.requestSession(r)
+			if err != nil {
+				w.Header().Set("Content-Type", "application/problem+json")
+				w.WriteHeader(http.StatusServiceUnavailable)
+				json.NewEncoder(w).Encode(huma.Error503ServiceUnavailable("登录服务暂时不可用"))
+				return
+			}
+			if current != nil {
+				r = r.WithContext(context.WithValue(r.Context(), sessionKey{}, current))
 			}
 		}
 		next.ServeHTTP(w, r)
@@ -211,7 +203,7 @@ type RegistrationSettings struct {
 
 func (a *Auth) registrationSettings(ctx context.Context) (RegistrationSettings, error) {
 	var settings RegistrationSettings
-	if a.db == nil || a.send == nil {
+	if !a.loginEnabled() {
 		return settings, nil
 	}
 	if err := a.db.WithContext(ctx).Table("site_settings").Select("allow_registration, require_approval").
@@ -232,6 +224,8 @@ type CommentSettings struct {
 
 func (a *Auth) Register(api huma.API, comments CommentSettings) {
 	a.registerMembers(api)
+	huma.Post(api, "/api/auth/setup/code", a.requestSetupCode)
+	huma.Post(api, "/api/auth/setup", a.setup)
 	type sessionOutput struct {
 		Body struct {
 			UserID int64 `json:"userId"`
@@ -241,6 +235,7 @@ func (a *Auth) Register(api huma.API, comments CommentSettings) {
 			Username          string `json:"username,omitempty"`
 			Nickname          string `json:"nickname,omitempty"`
 			Avatar            string `json:"avatar,omitempty"`
+			SetupRequired     bool   `json:"setupRequired,omitempty"`
 			LoginEnabled      bool   `json:"loginEnabled"`
 			PasswordEnabled   bool   `json:"passwordEnabled"`
 			PasswordNeedsCode bool   `json:"passwordNeedsCode,omitempty"`
@@ -255,7 +250,8 @@ func (a *Auth) Register(api huma.API, comments CommentSettings) {
 		}
 		out.Body.RegistrationSettings = settings
 		out.Body.Admin = IsAdmin(ctx)
-		out.Body.LoginEnabled = a.send != nil
+		out.Body.LoginEnabled = a.loginEnabled()
+		out.Body.SetupRequired = !out.Body.LoginEnabled && a.setupToken != ""
 		if current, ok := ctx.Value(sessionKey{}).(*session); ok {
 			out.Body.Username = current.Username
 			out.Body.Nickname = current.Nickname
@@ -299,7 +295,7 @@ type codeInput struct {
 }
 
 func (a *Auth) requestCode(ctx context.Context, in *codeInput) (*struct{}, error) {
-	if a.send == nil {
+	if !a.loginEnabled() {
 		return nil, huma.Error403Forbidden("站点未开启登录")
 	}
 	email := strings.ToLower(in.Body.Email)
@@ -314,7 +310,7 @@ func (a *Auth) requestCode(ctx context.Context, in *codeInput) (*struct{}, error
 	return nil, nil
 }
 
-func (a *Auth) sendCode(email string, purpose mailPurpose) {
+func (a *Auth) sendCode(email string, purpose mailPurpose) error {
 	key := codeKey{email, purpose}
 	a.mu.Lock()
 	now := time.Now()
@@ -325,24 +321,24 @@ func (a *Auth) sendCode(email string, purpose mailPurpose) {
 	}
 	if current := a.codes[key]; current != nil && now.Sub(current.sentAt) < time.Minute {
 		a.mu.Unlock()
-		return
+		return huma.Error429TooManyRequests("验证码已发送，请稍后重试")
 	}
-	// 申请可向任意邮箱发码，限制每个进程每分钟的总发送量。
-	if purpose == applyCode {
-		if now.Sub(a.applySince) >= time.Minute {
-			a.applySince, a.applyCount = now, 0
+	// 注册和初始化可向任意邮箱发码，限制每个进程每分钟的总发送量。
+	if purpose == applyCode || purpose == setupCode {
+		if now.Sub(a.sendSince) >= time.Minute {
+			a.sendSince, a.sendCount = now, 0
 		}
-		if a.applyCount >= 20 {
+		if a.sendCount >= 20 {
 			a.mu.Unlock()
-			return
+			return huma.Error429TooManyRequests("发送过于频繁，请稍后重试")
 		}
-		a.applyCount++
+		a.sendCount++
 	}
 	n, err := rand.Int(rand.Reader, big.NewInt(1000000))
 	if err != nil {
 		a.mu.Unlock()
 		log.Print("生成验证码失败")
-		return
+		return huma.Error503ServiceUnavailable("生成验证码失败")
 	}
 	v := &verification{fmt.Sprintf("%06d", n), now, 5}
 	a.codes[key] = v
@@ -354,7 +350,9 @@ func (a *Auth) sendCode(email string, purpose mailPurpose) {
 			delete(a.codes, key)
 		}
 		a.mu.Unlock()
+		return huma.Error503ServiceUnavailable("验证码发送失败，请检查发信配置后重试")
 	}
+	return nil
 }
 
 type loginInput struct {

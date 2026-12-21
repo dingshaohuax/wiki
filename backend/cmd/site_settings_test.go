@@ -63,18 +63,11 @@ func checkSiteSettings(t *testing.T, db *gorm.DB, cookie *http.Cookie,
 		t.Fatalf("开放注册开关未实时生效 %s", raw)
 	}
 	check(request("PUT", "site-settings", draft, cookie, 200), saved)
-	// 从可配置首页文案的版本升级，保留其余设置。
-	if err := db.Exec("ALTER TABLE site_settings ADD COLUMN title text, ADD COLUMN subtitle text").Error; err != nil {
-		t.Fatal(err)
-	}
+	// 重复初始化应保留站点和文档设置。
 	if err := library.Init(db, testSchema); err != nil {
 		t.Fatal(err)
 	}
 	checkDocuments(request("GET", documents, "", cookie, 200), true)
-	var obsolete int
-	if err := db.Raw("SELECT count(*) FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'site_settings' AND column_name IN ('title', 'subtitle')").Scan(&obsolete).Error; err != nil || obsolete != 0 {
-		t.Fatalf("旧首页字段未移除: %d %v", obsolete, err)
-	}
 	public := request("GET", "site-settings", "", nil, 200)
 	check(public, saved)
 	if strings.Contains(public.Body.String(), "banner") || strings.Contains(public.Body.String(), "referenceAssets") {

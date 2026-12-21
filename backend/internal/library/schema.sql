@@ -7,26 +7,19 @@ CREATE TABLE IF NOT EXISTS users (
     is_admin boolean NOT NULL DEFAULT false CHECK (is_admin = (id = 1)),
     disabled boolean NOT NULL DEFAULT false,
     created_at timestamptz NOT NULL DEFAULT now(),
-    email text NOT NULL UNIQUE DEFAULT '',
+    email text NOT NULL UNIQUE CHECK (email <> '' OR is_admin),
     username varchar(32) NOT NULL UNIQUE CHECK (username ~ '^[a-z][a-z0-9-]{0,30}[a-z0-9]$'),
     nickname varchar(80) NOT NULL DEFAULT '',
     bio varchar(500) NOT NULL DEFAULT '',
     avatar varchar(2048) NOT NULL DEFAULT '',
     banner varchar(2048) NOT NULL DEFAULT '',
+    theme_color varchar(10) NOT NULL DEFAULT 'blue' CHECK (theme_color IN ('blue', 'orange', 'pink', 'green')),
     salt text NOT NULL DEFAULT '',
     password_hash text NOT NULL DEFAULT '',
     session_version text NOT NULL DEFAULT '',
     attempts integer NOT NULL DEFAULT 0,
     retry_at timestamptz NOT NULL DEFAULT '-infinity'
 );
-
-ALTER TABLE users ADD COLUMN IF NOT EXISTS theme_color varchar(10) NOT NULL DEFAULT 'blue'
-    CHECK (theme_color IN ('blue', 'orange', 'pink', 'green'));
-
--- 旧版 Artalk 以用户名标识留言板。只在升级时记录旧键，新用户使用 ID。
-ALTER TABLE users ADD COLUMN IF NOT EXISTS legacy_guestbook varchar(32);
-ALTER TABLE users ALTER COLUMN legacy_guestbook SET DEFAULT '';
-UPDATE users SET legacy_guestbook = username WHERE legacy_guestbook IS NULL;
 
 CREATE TABLE IF NOT EXISTS registration_requests (
     email text PRIMARY KEY,
@@ -38,7 +31,7 @@ CREATE TABLE IF NOT EXISTS registration_requests (
 
 CREATE TABLE IF NOT EXISTS categories (
     id bigserial PRIMARY KEY,
-    user_id bigint NOT NULL DEFAULT 1 REFERENCES users(id),
+    user_id bigint NOT NULL REFERENCES users(id),
     UNIQUE (user_id, id),
     name varchar(80) NOT NULL CHECK (btrim(name) <> ''),
     description varchar(500) NOT NULL DEFAULT '',
@@ -47,7 +40,7 @@ CREATE TABLE IF NOT EXISTS categories (
 
 CREATE TABLE IF NOT EXISTS books (
     id bigserial PRIMARY KEY,
-    user_id bigint NOT NULL DEFAULT 1 REFERENCES users(id),
+    user_id bigint NOT NULL REFERENCES users(id),
     category_id bigint,
     FOREIGN KEY (user_id, category_id) REFERENCES categories(user_id, id) ON DELETE RESTRICT,
     title varchar(120) NOT NULL CHECK (btrim(title) <> ''),
@@ -81,12 +74,12 @@ CREATE TABLE IF NOT EXISTS documents (
     slug varchar(80),
     title varchar(180) NOT NULL CHECK (btrim(title) <> ''),
     content text NOT NULL DEFAULT '',
-    html text,
+    html text NOT NULL DEFAULT '',
     visible boolean NOT NULL DEFAULT true,
     view_pwd text NOT NULL DEFAULT '',
     position integer NOT NULL DEFAULT 0,
     version bigint NOT NULL DEFAULT 1 CHECK (version > 0),
-    created_at timestamptz DEFAULT now(),
+    created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
     UNIQUE (book_id, slug),
     UNIQUE (book_id, id),
@@ -101,32 +94,12 @@ CREATE TABLE IF NOT EXISTS documents (
     CONSTRAINT documents_parent_fk FOREIGN KEY (book_id, parent_id) REFERENCES documents(book_id, id) ON DELETE CASCADE
 );
 
--- 兼容开启自动迁移的旧站。关闭自动迁移时使用 deploy/upgrade-independent-documents.sql。
-DO $$
-BEGIN
-    IF NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid = 'documents'::regclass AND attname = 'user_id' AND NOT attisdropped) THEN
-        ALTER TABLE books ALTER COLUMN category_id DROP NOT NULL;
-        DROP INDEX IF EXISTS books_owner_idx;
-        ALTER TABLE documents ADD COLUMN user_id bigint, ADD COLUMN category_id bigint;
-        UPDATE documents d SET user_id = b.user_id FROM books b WHERE b.id = d.book_id;
-        ALTER TABLE documents
-            ALTER COLUMN user_id SET NOT NULL,
-            ADD FOREIGN KEY (user_id) REFERENCES users(id),
-            ALTER COLUMN book_id DROP NOT NULL,
-            DROP CONSTRAINT IF EXISTS documents_book_id_fkey,
-            ADD CONSTRAINT documents_owner_book_fk FOREIGN KEY (user_id, book_id) REFERENCES books(user_id, id) ON DELETE CASCADE,
-            ADD CONSTRAINT documents_owner_category_fk FOREIGN KEY (user_id, category_id) REFERENCES categories(user_id, id) ON DELETE RESTRICT,
-            ADD CONSTRAINT documents_placement_check CHECK (book_id IS NULL OR category_id IS NULL),
-            ADD CONSTRAINT documents_tree_check CHECK (book_id IS NOT NULL OR (parent_id IS NULL AND section_id IS NULL));
-    END IF;
-END $$;
-
 -- 清理附件按作者查全部文档，独立文档目录还会限定 book_id IS NULL 和分类。
 CREATE INDEX IF NOT EXISTS documents_owner_category_idx ON documents(user_id, book_id, category_id);
 CREATE INDEX IF NOT EXISTS documents_order_idx ON documents(book_id, position, id);
 CREATE INDEX IF NOT EXISTS documents_parent_idx ON documents(book_id, parent_id, position, id);
 CREATE INDEX IF NOT EXISTS documents_recent_idx
-    ON documents (COALESCE(created_at, '-infinity'::timestamptz) DESC, id DESC) WHERE visible;
+    ON documents (created_at DESC, id DESC) WHERE visible;
 
 -- 仅首次建站写入默认值，重新初始化时保留站点配置和管理员凭据。
 CREATE TABLE IF NOT EXISTS site_settings (
@@ -139,5 +112,4 @@ CREATE TABLE IF NOT EXISTS site_settings (
     asset_cleanup_enabled boolean NOT NULL DEFAULT true,
     reference_assets boolean NOT NULL DEFAULT false
 );
-ALTER TABLE site_settings DROP COLUMN IF EXISTS title, DROP COLUMN IF EXISTS subtitle;
 INSERT INTO site_settings DEFAULT VALUES ON CONFLICT DO NOTHING;

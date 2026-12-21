@@ -300,11 +300,11 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 		return nil, affected(result)
 	})
 
-	huma.Post(member, "/api/books", func(ctx context.Context, in *body[BookInput]) (*body[Book], error) {
-		return saveBook(db.WithContext(ctx), 0, in.Body)
+	huma.Post(member, "/api/books", func(ctx context.Context, in *body[CreateBookInput]) (*body[Book], error) {
+		return saveBook(db.WithContext(ctx), 0, in.Body.BookDraft, in.Body.Visible)
 	}, created)
-	huma.Put(member, "/api/books/{id}", func(ctx context.Context, in *update[BookInput]) (*body[Book], error) {
-		return saveBook(db.WithContext(ctx), in.ID, in.Body)
+	huma.Put(member, "/api/books/{id}", func(ctx context.Context, in *update[BookDraft]) (*body[Book], error) {
+		return saveBook(db.WithContext(ctx), in.ID, in.Body, nil)
 	})
 	type deleteBookInput struct {
 		ID                    int64 `path:"id" minimum:"1"`
@@ -364,9 +364,10 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 			return nil, err
 		}
 		doc := Document{Content: d.Content}
-		// 手动保存可单独刷新 HTML，只有标题或 Markdown 变化才算修订。
+		// 手动保存也要校验版本。仅在正文变化时替换首屏 HTML。
 		result := db.WithContext(ctx).Raw(`UPDATE documents
-			SET title = new_title, content = new_content, html = ?,
+			SET title = new_title, content = new_content,
+				html = CASE WHEN content = new_content THEN html ELSE ? END,
 				version = CASE WHEN (title, content) = (new_title, new_content) THEN version ELSE version + 1 END,
 				updated_at = CASE WHEN (title, content) = (new_title, new_content) THEN updated_at ELSE ? END
 			FROM (VALUES (?, ?)) AS draft(new_title, new_content)
@@ -394,13 +395,6 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 	huma.Put(member, "/api/documents/{id}/slug", func(ctx context.Context, in *update[DocumentSlug]) (*body[DocumentSummary], error) {
 		doc, err := setSlug(db.WithContext(ctx), in.ID, in.Body)
 		return &body[DocumentSummary]{doc}, httpError(err)
-	})
-	huma.Put(member, "/api/documents/{id}/visibility", func(ctx context.Context, in *update[DocumentVisibility]) (*body[DocumentSummary], error) {
-		var out body[DocumentSummary]
-		result := db.WithContext(ctx).Raw(`UPDATE documents SET visible = ? AND view_pwd = '',
-			view_pwd = CASE WHEN ? THEN view_pwd ELSE '' END WHERE id = ? AND user_id = ?`+returningSummary,
-			in.Body.Visible, in.Body.Visible, in.ID, auth.UserID(ctx)).Scan(&out.Body)
-		return &out, affected(result)
 	})
 	type deleteDocumentInput struct {
 		ID             int64 `path:"id" minimum:"1"`
@@ -437,7 +431,7 @@ func saveCategory(db *gorm.DB, id int64, d CategoryDraft) (*body[Category], erro
 	return &body[Category]{item}, affected(result)
 }
 
-func saveBook(db *gorm.DB, id int64, d BookInput) (*body[Book], error) {
+func saveBook(db *gorm.DB, id int64, d BookDraft, visible *bool) (*body[Book], error) {
 	d.Title = strings.TrimSpace(d.Title)
 	if d.Title == "" {
 		return nil, huma.Error422UnprocessableEntity("请输入手册标题")
@@ -449,17 +443,16 @@ func saveBook(db *gorm.DB, id int64, d BookInput) (*body[Book], error) {
 	if !validCover(d.Cover, bookCover, userID) {
 		return nil, huma.Error422UnprocessableEntity("封面地址无效")
 	}
-	item := Book{UserID: userID, Username: auth.Username(db.Statement.Context), ID: id, BookDraft: d.BookDraft}
+	item := Book{UserID: userID, Username: auth.Username(db.Statement.Context), ID: id, BookDraft: d}
 	if id == 0 {
-		item.Visible = d.Visible == nil || *d.Visible
+		item.Visible = visible == nil || *visible
 		result := db.Create(&item)
 		return &body[Book]{item}, affected(result)
 	}
 	// 单独编辑手册信息时保留访问权限。
 	result := db.Raw(`UPDATE books SET category_id = nullif(?::bigint, 0), title = ?, description = ?, cover = ?,
-		path = ?, position = ?, visible = coalesce(?, visible) AND view_pwd = '',
-		view_pwd = CASE WHEN ? IS FALSE THEN '' ELSE view_pwd END WHERE id = ? AND user_id = ? RETURNING `+bookFields,
-		d.CategoryID, d.Title, d.Description, d.Cover, d.Path, d.Position, d.Visible, d.Visible, id, userID).Scan(&item)
+		path = ?, position = ? WHERE id = ? AND user_id = ? RETURNING `+bookFields,
+		d.CategoryID, d.Title, d.Description, d.Cover, d.Path, d.Position, id, userID).Scan(&item)
 	return &body[Book]{item}, affected(result)
 }
 

@@ -34,16 +34,16 @@ func TestDocumentSEO(t *testing.T) {
 	}
 	if err := tx.Exec(`
 		INSERT INTO users (id, is_admin, email, username) VALUES (1, true, 'admin@example.com', 'owner');
-		INSERT INTO categories(name) VALUES ('开发');
-		INSERT INTO books(category_id, title, path, visible) VALUES
-			(1, '前端开发手册', 'vue', true), (1, '内部手册', 'private', false), (1, '其他', 'other', true);
-		INSERT INTO documents(user_id, book_id, parent_id, slug, title, content, visible) VALUES
-			(1, 1, NULL, '入门', 'Vue & Go', E'**公开正文**\n\n<script>alert(1)</script>\n\n[链接](javascript:alert(1))', true),
-			(1, 1, NULL, 'hidden', '内部章节', '内部正文', false),
-			(1, 1, 2, NULL, '内部子章节', '内部正文', true),
-			(1, 2, NULL, NULL, '内部草稿', '内部正文', true),
-			(1, 1, NULL, NULL, '新文档', E'![](/logo.svg)\n\n图片后的第一段', true);
-		UPDATE documents SET html = '<p id="cached"><strong>公开正文</strong></p>' WHERE id = 1`).Error; err != nil {
+		INSERT INTO categories(user_id, name) VALUES (1, '开发');
+		INSERT INTO books(user_id, category_id, title, path, visible) VALUES
+			(1, 1, '前端开发手册', 'vue', true), (1, 1, '内部手册', 'private', false), (1, 1, '其他', 'other', true);
+		INSERT INTO documents(user_id, book_id, parent_id, slug, title, content, html, visible) VALUES
+			(1, 1, NULL, '入门', 'Vue & Go', E'**公开正文**\n\n<script>alert(1)</script>\n\n[链接](javascript:alert(1))',
+				'<p id="cached"><strong>公开正文</strong></p>', true),
+			(1, 1, NULL, 'hidden', '内部章节', '内部正文', '<p>内部正文</p>', false),
+			(1, 1, 2, NULL, '内部子章节', '内部正文', '<p>内部正文</p>', true),
+			(1, 2, NULL, NULL, '内部草稿', '内部正文', '<p>内部正文</p>', true),
+			(1, 1, NULL, NULL, '新文档', E'![](/logo.svg)\n\n图片后的第一段', '<p><img src="/logo.svg" alt=""></p><p>图片后的第一段</p>', true)`).Error; err != nil {
 		t.Fatal(err)
 	}
 
@@ -135,8 +135,8 @@ func TestDocumentSEO(t *testing.T) {
 		!strings.Contains(numbered, `name="description" content="图片后的第一段"`) {
 		t.Errorf("未设置 Slug 时应使用数字链接并跳过开头的图片：%s", numbered)
 	}
-	if !strings.Contains(numbered, "<pre>![](/logo.svg)\n\n图片后的第一段</pre>") {
-		t.Errorf("旧文档缺少 HTML 时应输出原始 Markdown：%s", numbered)
+	if !strings.Contains(numbered, `<p><img src="/logo.svg" alt=""></p><p>图片后的第一段</p>`) {
+		t.Errorf("未输出保存的首屏图片和正文：%s", numbered)
 	}
 	if err := tx.Exec("UPDATE documents SET parent_id = 1 WHERE id = 5").Error; err != nil {
 		t.Fatal(err)
@@ -185,15 +185,8 @@ func TestDocumentSEO(t *testing.T) {
 		t.Errorf("独立阅读页异常：%s", body)
 	}
 	var untouched bool
-	if err := tx.Raw("SELECT html IS NULL AND version = 1 FROM documents WHERE id = 5").Scan(&untouched).Error; err != nil || !untouched {
+	if err := tx.Raw(`SELECT html LIKE '<p id="cached">%' AND version = 1 FROM documents WHERE id = 1`).Scan(&untouched).Error; err != nil || !untouched {
 		t.Fatalf("访问文档不应回写数据库：%v", err)
-	}
-	if err := tx.Exec("UPDATE documents SET html = '' WHERE id = 1").Error; err != nil {
-		t.Fatal(err)
-	}
-	fallback := get("/owner/vue/1").Body.String()
-	if !strings.Contains(fallback, "<pre>**公开正文**\n\n&lt;script&gt;alert(1)&lt;/script&gt;") || strings.Contains(fallback, "<script>alert") {
-		t.Errorf("HTML 为空字符串时应安全转义 Markdown：%s", fallback)
 	}
 	if err := tx.Exec("UPDATE documents SET visible = false, view_pwd = 'locked' WHERE id = 5").Error; err != nil {
 		t.Fatal(err)
@@ -217,7 +210,7 @@ func TestDocumentSEO(t *testing.T) {
 		INSERT INTO users (email, username, nickname) VALUES ('test@example.com', 'apix', '丁 & 丁');
 		INSERT INTO categories (user_id, name) VALUES (2, '开发');
 		INSERT INTO books (user_id, category_id, title, path) VALUES (2, 2, '同名手册', 'vue');
-		INSERT INTO documents (user_id, book_id, title, content, slug) VALUES (2, 4, '另一篇', '独立正文', '入门');
+		INSERT INTO documents (user_id, book_id, title, content, html, slug) VALUES (2, 4, '另一篇', '独立正文', '<p>独立正文</p>', '入门');
 	`).Error; err != nil {
 		t.Fatal(err)
 	}

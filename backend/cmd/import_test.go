@@ -76,7 +76,7 @@ func checkImportAssets(t *testing.T, cookie *http.Cookie,
 	checkHTML(child.ID, `href="`+back+`"`)
 	request("GET", firstPath+image, "", nil, 302)
 	request("GET", childPath+pdf+"/download", "", nil, 200)
-	request("PUT", fmt.Sprintf("documents/%d/visibility", child.ID), `{"visible":false}`, cookie, 200)
+	request("PUT", fmt.Sprintf("documents/%d/permission", child.ID), `{"permission":"hidden"}`, cookie, 200)
 	request("GET", childPath+pdf+"/download", "", nil, 404)
 	if got := request("GET", firstPath+pdf+"/download", "", nil, 200); got.Body.String() != data {
 		t.Fatal("隐藏子文档后首页应仍能下载相同附件")

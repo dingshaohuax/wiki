@@ -42,9 +42,9 @@ type BookDraft struct {
 	Position    int32  `json:"position"`
 }
 
-type BookInput struct {
+type CreateBookInput struct {
 	BookDraft
-	Visible *bool `json:"visible,omitempty"` // 兼容旧版手册表单。省略时新建默认公开，编辑保留原权限。
+	Visible *bool `json:"visible,omitempty"`
 }
 
 type Access struct {
@@ -72,9 +72,8 @@ type Section struct {
 func (Section) TableName() string { return "book_sections" }
 
 type DocumentDraft struct {
-	Title    string `json:"title" maxLength:"180"`
-	Content  string `json:"content" maxLength:"2000000"`
-	Position int32  `json:"position,omitempty"` // 兼容旧客户端，目录顺序由移动接口维护。
+	Title   string `json:"title" maxLength:"180"`
+	Content string `json:"content" maxLength:"2000000"`
 }
 
 type DocumentSummary struct {

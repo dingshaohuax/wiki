@@ -81,7 +81,7 @@ systemctl enable wiki
 systemctl restart wiki
 systemctl is-active --quiet wiki
 if [[ -n $gateway ]]; then
-  python3 deploy/nginx_ui.py "$gateway"
+  python3 deploy/nginx_ui.py
 elif [[ $mode == --publish ]]; then
   site=wiki.dingshaohua.com
   for path in / /api/library /api/session; do

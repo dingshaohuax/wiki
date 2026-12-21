@@ -31,7 +31,7 @@ export default defineConfig({
         },
         {
           label: '部署与维护',
-          items: ['deployment', 'deployment/artalk', 'deployment/native'],
+          items: ['deployment', 'deployment/maintenance', 'deployment/artalk', 'deployment/native'],
         },
         { label: '开发参考', items: ['development/architecture', 'development/build', 'development/seo'] },
       ],

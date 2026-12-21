@@ -43,7 +43,7 @@ func registerRankings(api huma.API, db *gorm.DB, client *artalk.Client) {
 		}
 		err := PublicDocuments(db.WithContext(ctx)).
 			Select("documents.id, documents.title, documents.slug, documents.book_id, u.username, b.title AS book_title, b.path AS book_path").
-			Order("documents.created_at DESC NULLS LAST, documents.id DESC").Find(&rows).Error
+			Order("documents.created_at DESC, documents.id DESC").Find(&rows).Error
 		if err != nil {
 			return nil, httpError(err)
 		}

@@ -6,7 +6,7 @@ import {
   LuFolder, LuFolderInput, LuListPlus, LuPlus, LuTrash2,
 } from 'react-icons/lu'
 import { bookEndpoint, commentConfig, getLibrary, permissionOf, profileBooksURL, request, type Access, type Article, type Book, type BookSection, type DocumentNode, type DocumentSummary, type Permission, type Session } from '../api/wiki'
-import { bookURL, documentURL, guestbookURL } from '../api/paths'
+import { bookURL, documentURL } from '../api/paths'
 import { isSvgCover, uploadFile } from '../api/upload'
 import useAssetAction from '../components/useAssetAction'
 import { replaceAssetLink } from '../components/documentLinks'
@@ -275,11 +275,6 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
       setError(error)
     }).catch(e => {
       if (!active) return
-      // /用户名/guestbook 优先保留同名手册，找不到手册时才打开个人留言板。
-      if (path === 'guestbook' && !docKey && e.status === 404) {
-        void navigate(guestbookURL(username) + location.search + location.hash, { replace: true })
-        return
-      }
       // 网络故障时仍可阅读已返回的公开正文。权限或可见性变化时不能保留旧快照。
       if ((!e.status || e.status >= 500) && document.getElementById('initial-article')) finishReaderBoot()
       else syncDocumentPage()

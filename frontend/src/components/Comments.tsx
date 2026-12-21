@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import type { default as Artalk, CommentData, Editor } from 'artalk'
-import { commentDraftKey, request, type Article } from '../api/wiki'
+import { commentDraftKey, request, type Article, type Profile } from '../api/wiki'
 import { guestbookURL } from '../api/paths'
 import Dialog from './Dialog'
 
@@ -57,10 +57,9 @@ function CommentDialog({ action, done, close }: {
   </Dialog>
 }
 
-export default function Comments({ server, site, userId, dark, article, guestbookOwner, guestbookKey, voteButton, canManage }: {
+export default function Comments({ server, site, userId, dark, article, guestbookOwner, voteButton, canManage }: {
   server: string; site: string; userId: number; dark: boolean; article?: Article; voteButton?: RefObject<HTMLButtonElement | null>; canManage?: boolean
-  guestbookOwner?: string
-  guestbookKey?: string
+  guestbookOwner?: Pick<Profile, 'id' | 'username'>
 }) {
   const root = useRef<HTMLDivElement>(null)
   const instance = useRef<Artalk | null>(null)
@@ -69,8 +68,8 @@ export default function Comments({ server, site, userId, dark, article, guestboo
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [listReady, setListReady] = useState(false)
-  const pageKey = article ? '/doc/' + article.id : guestbookURL(guestbookKey ?? guestbookOwner)
-  const pageTitle = article?.title ?? (guestbookOwner ? `@${guestbookOwner} 的留言板` : '全站留言板')
+  const pageKey = article ? '/doc/' + article.id : guestbookURL(guestbookOwner?.id)
+  const pageTitle = article?.title ?? (guestbookOwner ? `@${guestbookOwner.username} 的留言板` : '全站留言板')
   const currentDark = useEffectEvent(() => dark)
 
   useEffect(() => {
@@ -87,7 +86,7 @@ export default function Comments({ server, site, userId, dark, article, guestboo
         darkMode: currentDark(), pvAdd: false, pageVote: !!vote, uaBadge: false,
         avatarURLBuilder: () => '/covers/sea.svg',
         placeholder: article ? '对这篇文档有什么想法？' + (canManage ? '' : '评论发出后无法修改，请仔细检查再发表。')
-          : guestbookOwner ? `给 @${guestbookOwner} 公开留言…` : '给本站公开留言…',
+          : guestbookOwner ? `给 @${guestbookOwner.username} 公开留言…` : '给本站公开留言…',
         sendBtn: article ? '发表评论' : '发表留言',
         beforeSubmit(editor, next) {
           if (editor.getState() === 'edit') return next()

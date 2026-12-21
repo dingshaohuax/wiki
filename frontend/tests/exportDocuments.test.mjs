@@ -40,7 +40,7 @@ test('单篇导出保留格式、代码和外链，只下载同源站内附件�
     `[站外](https://external.test${asset})`,
     `![图](//external.test${image})`,
     `[站外](https://other@wiki.example.test${asset})`,
-    `[封面](/api/assets/book-cover/key.${object}cover.webp)`,
+    `[封面](/api/assets/book-cover/1-ABC.${object}cover.webp)`,
     `\`![图](${image})\``,
     `~~~md\n[附件](${asset})\n~~~`,
   ].join('\r\n\r\n')
@@ -99,16 +99,23 @@ test('章节导出按目录先序排列，数字链接、独立阅读和中文 S
     '![图](../../assets/1/%E5%9B%BE%20%23%2B%25_%28100%25%29.webp) [其它](/alice/other/10) [未导出](/article/11)')
 })
 
-test('新旧地址按同一云端对象打包，文档权限各自校验，同名文件和 Markdown 附件不互相覆盖', async t => {
-  const legacy = '/api/assets/doc-8/' + Buffer.from(object + 'report.pdf').toString('base64url')
+test('拒绝整体编码的对象名，不发起下载', async t => {
+  const encodedURL = '/api/assets/doc-8/' + Buffer.from(object + 'report.pdf').toString('base64url')
+  const fetch = t.mock.method(globalThis, 'fetch', async () => binary())
+  await assert.rejects(archive([article(`[报告](${encodedURL})`)]), /附件地址无效/)
+  assert.equal(fetch.mock.callCount(), 0)
+})
+
+test('同一云端对象只打包一次，文档权限各自校验，同名文件和 Markdown 附件不互相覆盖', async t => {
+  const shared = asset.replace('doc-7', 'doc-8')
   const other = asset.replace('234501', '234502')
   const note = asset.replace('report.pdf', 'README.md')
   const fetch = t.mock.method(globalThis, 'fetch', async url => binary(url === other + '/download' ? 'other' : bytes))
-  const source = `[报告](${asset}) [旧版](${legacy}) [另一个](${other}) [附件](${note} "attachment")`
+  const source = `[报告](${asset}) [同一份](${shared}) [另一个](${other}) [附件](${note} "attachment")`
   const files = await archive([{ ...article(source), title: 'A/B\\C:D' }])
-  assert.deepEqual(fetch.mock.calls.map(c => c.arguments[0]), [asset, legacy, other, note].map(p => p + '/download'))
+  assert.deepEqual(fetch.mock.calls.map(c => c.arguments[0]), [asset, shared, other, note].map(p => p + '/download'))
   assert.equal(strFromU8(files['A_B_C_D.md']),
-    '[报告](assets/1/report.pdf) [旧版](assets/1/report.pdf) [另一个](assets/2/report.pdf) [附件](assets/3/README.md "attachment")')
+    '[报告](assets/1/report.pdf) [同一份](assets/1/report.pdf) [另一个](assets/2/report.pdf) [附件](assets/3/README.md "attachment")')
   assert.deepEqual(files['assets/1/report.pdf'], bytes)
   assert.equal(strFromU8(files['assets/2/report.pdf']), 'other')
   assert.deepEqual(files['assets/3/README.md'], bytes)

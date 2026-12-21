@@ -1,4 +1,5 @@
 import { strToU8, Zip, ZipDeflate, ZipPassThrough } from 'fflate'
+import { parseAssetName } from '../api/assetName.ts'
 import { bookEndpoint, permissionOf, request, type Article, type Book, type DocumentSummary } from '../api/wiki.ts'
 import { bookURL } from '../api/paths.ts'
 import { chapterPath, normalizeSlug } from '../pages/documentTree.ts'
@@ -6,7 +7,6 @@ import { chapterComment, markdownAttachment } from './zipMetadata.ts'
 import { documentLinks, linkSuffix } from './documentLinks.ts'
 
 const MiB = 1024 * 1024
-const objectName = /^[\w-]{22}_\d{8}-\d{6}_(.+)$/
 const directoryChanged = '手册目录已变更，请保存草稿并刷新后重新导出。'
 
 export type ExportOptions = { book?: Book; chapters?: DocumentSummary[]; restricted: boolean }
@@ -52,15 +52,6 @@ function fileName(name: string) {
   const safe = name.normalize('NFC').replace(/[<>:"/\\|?*\p{Cc}]/gu, '_').trim().replace(/[ .]+$/, '')
   if (/^(?:\._|__MACOSX$|(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$))/i.test(safe)) return '_' + safe
   return safe || '未命名文档'
-}
-
-// 老地址用 Base64URL 编码整个对象名。以还原后的完整对象名去重，以原文件名保存。
-function assetObject(ref: string) {
-  const name = decodeURIComponent(ref)
-  if (/[/\\\p{Cc}]/u.test(name)) throw new Error('无效的附件路径。')
-  if (objectName.test(name) || !/^[\w-]+$/.test(name)) return name
-  const binary = atob(name.replaceAll('-', '+').replaceAll('_', '/'))
-  return new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(binary, c => c.charCodeAt(0)))
 }
 
 function relativeLink(from: string, to: string) {
@@ -139,7 +130,7 @@ export async function exportDocuments(articles: Article[], origin: string, onPro
     chunks.push(chunk)
   })
   const objects = new Map<string, string>()
-  const downloads = new Map<string, string>()
+  const downloads = new Map<string, { path: string; hash: string }>()
   let lastYield = performance.now()
   for (const [i, { id, title, content, visible, passwordProtected }] of articles.entries()) {
     if (performance.now() - lastYield > 50) {
@@ -161,15 +152,14 @@ export async function exportDocuments(articles: Article[], origin: string, onPro
         const sourceId = Number(docId)
         // 重导时附件将绑定到引用它的章节。无法确认原件公开时，整章按隐藏导入。
         if (sourceId !== id && !publicSources.get(sourceId)?.has(source)) hidden = true
-        let key: string
-        try { key = assetObject(ref) } catch { throw new Error(`「${title}」中的附件地址无效。`) }
-        target = objects.get(key)
+        const object = parseAssetName(ref)
+        if (!object) throw new Error(`「${title}」中的附件地址无效。`)
+        target = objects.get(object.key)
         if (!target) {
-          const name = fileName(key.replace(objectName, '$1'))
-          target = `assets/${objects.size + 1}/${name}`
-          objects.set(key, target)
+          target = `assets/${objects.size + 1}/${fileName(object.name)}`
+          objects.set(object.key, target)
         }
-        downloads.set(source, target)
+        downloads.set(source, { path: target, hash: object.hash })
         if (objects.size + articles.length > 4096) throw new Error('文档和附件合计超过 4,096 项，请分批导出。')
       } else {
         try { target = routes.get(normalizeSlug(decodeURIComponent(link.pathname))) } catch { continue }
@@ -197,17 +187,14 @@ export async function exportDocuments(articles: Article[], origin: string, onPro
   // 不同文档可能引用同一对象，每个来源分别鉴权，压缩包中只保留一份。
   const saved = new Set<string>()
   let index = 0
-  for (const [source, path] of downloads) {
+  for (const [source, { path, hash }] of downloads) {
     signal.throwIfAborted()
     onProgress(`正在下载附件 ${++index}/${downloads.size}…`)
     const bytes = await download(source, path.split('/').at(-1)!, signal)
     if (saved.has(path)) continue
     const entry = new ZipPassThrough(path)
     if (/\.(?:md|markdown)$/i.test(path)) entry.comment = markdownAttachment
-    if (/\.webp$/i.test(path)) {
-      const key = assetObject(source.split('/').at(-1)!)
-      if (objectName.test(key)) entry.comment = 'wiki-v1:webp:' + key.slice(0, 22)
-    }
+    if (/\.webp$/i.test(path)) entry.comment = 'wiki-v1:webp:' + hash
     zip.add(entry)
     entry.push(bytes, true)
     saved.add(path)

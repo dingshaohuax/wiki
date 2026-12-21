@@ -58,7 +58,7 @@ tasks:
       - >-
         {{if eq OS "windows"}}tar.exe{{else}}/usr/bin/tar{{end}} -czf dist/wiki-linux-{{.GOARCH | default "amd64"}}.tar.gz
         dist/wiki .env.example deploy/README.md deploy/install-wiki.sh
-        backend/internal/library/schema.sql deploy/wiki-role.sql deploy/upgrade-*.sql
+        backend/internal/library/schema.sql deploy/wiki-role.sql
         deploy/artalk/README.md deploy/artalk/compose.yml deploy/artalk/.env.example
         deploy/artalk/init.sql deploy/artalk/visibility.sql
         deploy/native/README.md deploy/native/wiki.service deploy/native/nginx.conf.example

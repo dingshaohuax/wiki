@@ -100,7 +100,7 @@ type applicationOutput struct {
 
 // 审核凭证只以摘要入库，管理员换邮箱后旧链接失效。
 func (a *Auth) reviewHash(token string) string {
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(a.email+"\x00"+token)))
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(a.ownerEmail()+"\x00"+token)))
 }
 
 func (a *Auth) apply(ctx context.Context, in *applicationInput) (*applicationOutput, error) {
@@ -177,7 +177,7 @@ func (a *Auth) apply(ctx context.Context, in *applicationInput) (*applicationOut
 		return out, nil
 	}
 	content := fmt.Sprintf("%s 申请以用户名 %s 加入 Wiki。请在 24 小时内打开以下链接查看申请并决定是否通过。请勿转发链接。\r\n%s/review#%s", email, username, a.publicURL, token)
-	if err := a.send(a.email, reviewMail, content); err != nil {
+	if err := a.send(a.ownerEmail(), reviewMail, content); err != nil {
 		log.Printf("发送审核邮件失败：%v", err)
 		if err := a.db.WithContext(context.WithoutCancel(ctx)).Exec("DELETE FROM registration_requests WHERE token_hash = ?", hash).Error; err != nil {
 			log.Printf("撤销未送达的申请失败：%v", err)
@@ -203,7 +203,7 @@ type reviewOutput struct {
 }
 
 func (a *Auth) review(ctx context.Context, in *reviewInput) (*reviewOutput, error) {
-	if a.publicURL == "" || a.send == nil || a.db == nil {
+	if a.publicURL == "" || !a.loginEnabled() {
 		return nil, huma.Error403Forbidden("站点暂时无法审核注册申请")
 	}
 	hash := a.reviewHash(in.Body.Token)

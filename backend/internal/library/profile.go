@@ -17,7 +17,7 @@ type profileUpdate struct {
 }
 
 type ProfileDraft struct {
-	ThemeColor string `json:"themeColor,omitempty" enum:"blue,orange,pink,green"`
+	ThemeColor string `json:"themeColor" enum:"blue,orange,pink,green"`
 	Nickname   string `json:"nickname" maxLength:"80"`
 	Bio        string `json:"bio" maxLength:"500"`
 	Avatar     string `json:"avatar" maxLength:"2048"`
@@ -25,9 +25,8 @@ type ProfileDraft struct {
 }
 
 type Profile struct {
-	GuestbookKey string `json:"guestbookKey"`
-	ID           int64  `json:"id"`
-	Username     string `json:"username"`
+	ID       int64  `json:"id"`
+	Username string `json:"username"`
 	ProfileDraft
 }
 
@@ -42,20 +41,17 @@ func loadUserProfile(db *gorm.DB, userID int64) (Profile, error) {
 	return loadProfile(db.Where("id = ?", userID))
 }
 
-const guestbookKeySQL = "coalesce(nullif(legacy_guestbook, ''), id::text)"
-
-// 只接受实际使用数字页面键的留言板。
 func LoadGuestbookByID(db *gorm.DB, key string) (Profile, error) {
 	id, err := strconv.ParseInt(key, 10, 64)
-	if err != nil || id < 1 {
+	if err != nil || id < 1 || strconv.FormatInt(id, 10) != key {
 		return Profile{}, gorm.ErrRecordNotFound
 	}
-	return loadUserProfile(db.Where(guestbookKeySQL+" = ?", key), id)
+	return loadUserProfile(db, id)
 }
 
 func loadProfile(db *gorm.DB) (Profile, error) {
 	var p Profile
-	err := db.Table("users").Select("id, username, nickname, bio, avatar, banner, theme_color, " + guestbookKeySQL + " AS guestbook_key").Take(&p).Error
+	err := db.Table("users").Select("id, username, nickname, bio, avatar, banner, theme_color").Take(&p).Error
 	if err == nil && p.Nickname == "" {
 		p.Nickname = p.Username
 	}
@@ -102,10 +98,7 @@ func registerProfile(member huma.API, db *gorm.DB) {
 		}
 		var saved Profile
 		err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			fields := map[string]any{"nickname": p.Nickname, "bio": p.Bio, "avatar": p.Avatar, "banner": p.Banner}
-			if p.ThemeColor != "" {
-				fields["theme_color"] = p.ThemeColor
-			}
+			fields := map[string]any{"nickname": p.Nickname, "bio": p.Bio, "avatar": p.Avatar, "banner": p.Banner, "theme_color": p.ThemeColor}
 			if name := in.Body.Username; name != nil {
 				if err := auth.LockUsername(tx, *name); err != nil {
 					return err

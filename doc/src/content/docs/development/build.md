@@ -23,8 +23,8 @@ Windows、macOS、Linux 均可执行以下任务。默认目标为 amd64，ARM64
 
 | 用途 | 命令 | 默认产物 |
 | --- | --- | --- |
-| 更新程序 | `task linux` | `dist/wiki` |
-| 首次安装，含模板、SQL 和服务文件 | `task package` | `dist/wiki-linux-amd64.tar.gz` |
+| 仅构建 Linux 可执行文件 | `task linux` | `dist/wiki` |
+| 生成安装包，含配置模板、初始化 SQL 和服务文件 | `task package` | `dist/wiki-linux-amd64.tar.gz` |
 
 两个任务都会写入 `dist/wiki`。在其他平台上交叉编译后，先用 `task build` 重新生成本机版本，再运行 `task start`。
 
@@ -37,13 +37,13 @@ pnpm --dir frontend test
 go -C backend test -race ./...
 ```
 
-前端测试覆盖目录排序、导入导出、跨文档引用、附件查重、转码和取消上传等行为。
+前端测试覆盖站长初始化页面、目录排序、导入导出、跨文档引用、附件查重、转码和取消上传等行为。
 
 后端测试从当前进程读取以下可选配置。缺少配置时跳过对应的集成测试，多吉云请求使用模拟响应。
 
 | 变量 | 用途 |
 | --- | --- |
-| `TEST_PGSQL_PARAMS` | 用独立测试库做接口检查，在临时 schema 中建表并回滚事务 |
+| `TEST_PGSQL_PARAMS` | 在独立测试库的临时 schema 中验证站长初始化、登录和文档管理 |
 | `TEST_REDIS_ADDR`、`TEST_REDIS_PASSWORD`、`TEST_REDIS_DB` | 测试跨实例登录和退出 |
 
 ## 构建说明文档

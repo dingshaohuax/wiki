@@ -4,35 +4,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
 	"strings"
 	"testing"
 
 	"github.com/dingshaohuax/wiki/backend/internal/library"
-	"github.com/dingshaohuax/wiki/backend/internal/platform/database"
 )
 
 // 从空知识库写第一篇，到分类、入册、移出，始终使用同一文档和附件。
 func TestStandaloneDocument(t *testing.T) {
-	dsn := os.Getenv("TEST_PGSQL_PARAMS")
-	if dsn == "" {
-		t.Skip("未配置 TEST_PGSQL_PARAMS")
-	}
-	t.Setenv("PGSQL_PARAMS", dsn)
-	db, closeDB, err := database.OpenPostgres()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer closeDB()
-	tx := db.Begin()
-	defer tx.Rollback()
-	if err := library.Init(tx, testSchema); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("USER_EMAIL", "admin@example.com")
-	t.Setenv("USER_USERNAME", "owner")
-	t.Setenv("AUTH_LOG_CODE", "true")
-	t.Setenv("REDIS_ADDR", "")
+	tx := testSite(t)
 	t.Setenv("DOGECLOUD_ACCESS_KEY", "test")
 	t.Setenv("DOGECLOUD_SECRET_KEY", "test")
 	t.Setenv("DOGECLOUD_BUCKET", "wiki")

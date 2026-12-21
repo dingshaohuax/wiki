@@ -17,7 +17,7 @@ WITH RECURSIVE visible(id) AS (
 )
 SELECT '/doc/' || id AS page_key FROM visible
 UNION ALL SELECT '/guestbook'
-UNION ALL SELECT '/guestbook/' || coalesce(nullif(legacy_guestbook, ''), id::text) FROM wiki.users;
+UNION ALL SELECT '/guestbook/' || id FROM wiki.users;
 GRANT USAGE ON SCHEMA wiki TO wiki_artalk;
 GRANT SELECT ON wiki.comment_pages TO wiki_artalk;
 

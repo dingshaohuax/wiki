@@ -214,7 +214,7 @@ export default function Library({ username, session, search, page, dark }: {
       <button className="btn" disabled={creating} onClick={write}><LuFilePlus2 />新建文档</button>
     </LibraryStatus> : recent}
     {guestbook && (comments
-      ? <Comments {...comments} dark={dark} guestbookOwner={username} guestbookKey={profile?.guestbookKey} />
+      ? <Comments {...comments} dark={dark} guestbookOwner={profile} />
       : <p className="notice">留言板暂未开放。</p>)}
     {categoryId && !active ? <LibraryStatus icon="book" title="这个分类暂不可见" />
       : catalog && <>
@@ -337,7 +337,6 @@ function RecentDocuments({ username, query, from, mine }: {
   return <>
     <ul className="recent-docs" aria-label="最近发布">
       {docs.map(d => {
-        const date = d.createdAt ?? d.updatedAt
         const url = d.bookPath ? documentURL(d.username, d.bookPath, d.slug || d.id) : '/article/' + d.id
         const cover = d.bookCover
         const image = d.image || cover
@@ -351,7 +350,7 @@ function RecentDocuments({ username, query, from, mine }: {
                 {d.bookPath ? <><LuBookOpen title="手册" />{d.bookTitle}</> : <><LuFileText />独立文档</>}
               </span>
               {!username && <span>@{d.username}</span>}
-              <time dateTime={date}><LuClock3 />{d.createdAt || d.version === 1 ? '发布于' : '更新于'} {publishedTime.format(new Date(date))}</time>
+              <time dateTime={d.createdAt}><LuClock3 />发布于 {publishedTime.format(new Date(d.createdAt))}</time>
             </div>
             {image && <img key={image} src={image} alt="" loading="lazy" referrerPolicy="no-referrer"
               data-svg={image === cover && isSvgCover(image)}

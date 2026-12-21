@@ -4,7 +4,6 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -24,15 +23,11 @@ func sessionCookie(t *testing.T, res *httptest.ResponseRecorder) *http.Cookie {
 	return cookies[0]
 }
 
-func requestEmailCode(t *testing.T, request wikiRequest, path string, cookie *http.Cookie) string {
+func requestEmailCode(t *testing.T, request wikiRequest, path, body string, cookie *http.Cookie) string {
 	t.Helper()
 	codes := make(loginCodes, 1)
 	defer log.SetOutput(log.Writer())
 	log.SetOutput(codes)
-	body := ""
-	if cookie == nil {
-		body = `{"email":"` + os.Getenv("USER_EMAIL") + `"}`
-	}
 	request("POST", path, body, cookie, 204)
 	select {
 	case code := <-codes:
@@ -45,8 +40,13 @@ func requestEmailCode(t *testing.T, request wikiRequest, path string, cookie *ht
 
 func loginWithCode(t *testing.T, request wikiRequest) *http.Cookie {
 	t.Helper()
-	code := requestEmailCode(t, request, "auth/code", nil)
-	return sessionCookie(t, request("POST", "auth/login", `{"email":"`+os.Getenv("USER_EMAIL")+`","code":"`+code+`"}`, nil, 204))
+	return loginAs(t, request, "admin@example.com")
+}
+
+func loginAs(t *testing.T, request wikiRequest, email string) *http.Cookie {
+	t.Helper()
+	code := requestEmailCode(t, request, "auth/code", `{"email":"`+email+`"}`, nil)
+	return sessionCookie(t, request("POST", "auth/login", `{"email":"`+email+`","code":"`+code+`"}`, nil, 204))
 }
 
 func checkPasswordLogin(t *testing.T, db *gorm.DB, request wikiRequest, restart func()) {
@@ -109,9 +109,9 @@ func checkPasswordLogin(t *testing.T, db *gorm.DB, request wikiRequest, restart 
 	}
 	request("PUT", "auth/password", reset, signedIn, 403)
 
-	// 密码接口不接受改名，改环境变量也不能覆盖已经注册的用户名。
+	// 改名只能通过个人资料设置，重启后仍使用保存的用户名。
 	request("PUT", "auth/password", `{"username":"other","password":"changed"}`, signedIn, 422)
-	const profile = `{"username":"newname2","nickname":"站长","bio":"","avatar":"","banner":""}`
+	const profile = `{"username":"newname2","nickname":"站长","bio":"","avatar":"","banner":"","themeColor":"blue"}`
 	request("PUT", "profile", profile, signedIn, 200)
 	checkName(signedIn, "newname2")
 	restart()
@@ -134,21 +134,15 @@ func checkPasswordLogin(t *testing.T, db *gorm.DB, request wikiRequest, restart 
 	login("owner", password, 401)
 	login("owner", strings.TrimSpace(next), 401)
 	signedIn = sessionCookie(t, login("owner", next, 204))
-	code := requestEmailCode(t, request, "auth/password/code", signedIn)
+	code := requestEmailCode(t, request, "auth/password/code", "", signedIn)
 	change := `{"password":"` + password + `","code":"` + code + `"}`
 	current = sessionCookie(t, request("PUT", "auth/password", change, signedIn, 204))
 	request("PUT", "auth/password", change, current, 403)
 	login("owner", next, 401)
 	login("owner", password, 204)
 
-	t.Setenv("USER_EMAIL", "other@example.com")
+	// 重启后仍可以用站长密码和邮箱登录。
 	restart()
-	login("owner", password, 401)
-	verified = loginWithCode(t, request)
-	checkName(verified, "owner")
-	if strings.Contains(request("GET", "session", "", nil, 200).Body.String(), `"passwordEnabled":true`) {
-		t.Fatal("更换站长邮箱后不应继承旧密码")
-	}
-	request("PUT", "auth/password", reset, verified, 204)
-	login("owner", next, 204)
+	login("owner", password, 204)
+	checkName(loginWithCode(t, request), "owner")
 }

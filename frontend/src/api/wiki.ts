@@ -1,6 +1,6 @@
 export type Session = {
   userId: number; allowRegistration: boolean; requireApproval: boolean; avatar?: string; nickname?: string
-  admin: boolean; username?: string; loginEnabled: boolean; passwordEnabled: boolean; passwordNeedsCode?: boolean
+  admin: boolean; username?: string; setupRequired?: boolean; loginEnabled: boolean; passwordEnabled: boolean; passwordNeedsCode?: boolean
   artalkServer?: string; artalkSite?: string; commentAdmin?: boolean
 }
 
@@ -19,7 +19,7 @@ export type SiteSettings = {
 }
 export type Profile = {
   themeColor: 'blue' | 'orange' | 'pink' | 'green'
-  id: number; username: string; guestbookKey: string; nickname: string; bio: string; avatar: string; banner: string
+  id: number; username: string; nickname: string; bio: string; avatar: string; banner: string
 }
 export function profileBooksURL(username: string, category?: number, search?: string) {
   const params = new URLSearchParams(category ? { category: String(category) } : { view: 'books' })
@@ -55,7 +55,7 @@ export function getLibrary(username: string, view: 'full' | 'summary' | 'locatio
 export type RecentDocument = {
   id: number; title: string; slug: string | null; username: string; bookTitle: string; bookPath: string; bookCover?: string
   categoryName?: string; excerpt: string; image?: string
-  createdAt: string | null; updatedAt: string; version: number
+  createdAt: string; updatedAt: string
 }
 export type DocumentSummary = Access & {
   id: number; bookId: number; categoryId?: number; title: string; position: number; updatedAt: string; version: number

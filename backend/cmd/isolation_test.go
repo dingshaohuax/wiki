@@ -50,7 +50,6 @@ func checkMemberIsolation(t *testing.T, db *gorm.DB, request wikiRequest, admin,
 		request("PUT", "categories/"+id, `{"name":"改名","description":"","cover":""}`, visitor, 404)
 		request("PUT", "books/"+id+"/permission", publish, visitor, 404)
 		request("PUT", "documents/"+id+"/permission", publish, visitor, 404)
-		request("PUT", "documents/"+id+"/visibility", `{"visible":true}`, visitor, 404)
 		request("PUT", "documents/"+id+"/slug", `{"slug":"changed","expectedBookId":`+id+`}`, visitor, 404)
 		request("PUT", "documents/"+id, `{"title":"改名","content":"覆盖","version":1}`, visitor, 409)
 		request("PUT", "sections/"+id, `{"title":"改名"}`, visitor, 404)
