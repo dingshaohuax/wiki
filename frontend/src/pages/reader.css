@@ -572,12 +572,7 @@ textarea.reader-title:focus { box-shadow: 0 1px var(--accent); }
   height: 100% !important;
   opacity: 0;
 }
-.md-editor-bubble-menu > button:is(.asset-transfer, .asset-delete) { min-inline-size: 2rem; }
-.md-editor-bubble-menu > button:is(.asset-transfer, .asset-delete) > svg { width: 1rem; height: 1rem; }
 .reader-body button.asset-transfer[aria-busy=true] { cursor: progress; opacity: .8; }
-@media (pointer: coarse) {
-  .md-editor-bubble-menu > button:is(.asset-transfer, .asset-delete) { min-inline-size: 2.5rem; }
-}
 @media (prefers-reduced-motion: no-preference) {
   .asset-transfer[aria-busy=true] svg { animation: asset-transfer-spin 1s linear infinite; }
 }

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent } from 'react'
 import { Link, useBlocker, useLocation, useNavigate, useParams } from 'react-router'
-import Editor, { AssetActionContext, EditorDialog, type EditorTheme } from '@dingshaohuax/md-editor'
+import Editor, { EditorDialog, type EditorTheme } from '@dingshaohuax/md-editor'
 import {
   LuArrowLeft, LuArrowRight, LuBookOpen, LuChevronDown, LuEllipsis, LuEyeOff, LuFilePlus2, LuFiles,
   LuFolder, LuFolderInput, LuListPlus, LuPlus, LuTrash2,
@@ -953,17 +953,16 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
               const editor = instance.current
               queueMicrotask(() => { if (editor) recordRich(editor); compositionEnd() })
             }}>
-            <AssetActionContext value={assetAction}>
-              <Editor key={visualKey} theme={appearance} defaultValue={article.content} editable={mode === 'write'} scrollMode="page"
-                onUpload={mode === 'write' ? (file, signal) => uploadFile(article.id, file, signal) : undefined}
-                renderUploadError={renderUploadError}
-                onCreate={({ editor }) => {
-                  if (!connectEditor(editor)) return
-                  original.current = { raw: article.content, rendered: editor.getMarkdown() }
-                }}
-                onUpdate={({ editor, transaction }) => recordRich(editor, transaction)}
-                onOutlineChange={setOutline} onActiveAnchorChange={setAnchor} />
-            </AssetActionContext>
+            <Editor key={visualKey} theme={appearance} defaultValue={article.content} editable={mode === 'write'} scrollMode="page"
+              onUpload={mode === 'write' ? (file, signal) => uploadFile(article.id, file, signal) : undefined}
+              renderUploadError={renderUploadError}
+              renderAssetActions={assetAction}
+              onCreate={({ editor }) => {
+                if (!connectEditor(editor)) return
+                original.current = { raw: article.content, rendered: editor.getMarkdown() }
+              }}
+              onUpdate={({ editor, transaction }) => recordRich(editor, transaction)}
+              onOutlineChange={setOutline} onActiveAnchorChange={setAnchor} />
           </div>
           {(source || sourceLoaded) && <Suspense fallback={<div role="status">正在载入源码编辑器…</div>}>
             <SourceEditor appearance={appearance} ref={source ? connectSource : undefined} markdown={article.content}

@@ -53,5 +53,5 @@ export default function useAssetAction(id: number | undefined, instance: RefObje
     </button>
   }, [id, instance, pending, report])
 
-  return { action: id ? render : null, transferring: pending.length > 0 }
+  return { action: id ? render : undefined, transferring: pending.length > 0 }
 }
