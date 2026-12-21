@@ -26,7 +26,7 @@ type rankings struct {
 	Books     []rankedItem `json:"books"`
 }
 
-// 同分时保留最近发布顺序。没有互动或未配置 Artalk 时也能展示新内容。
+// 同分时保留按创建时间从新到旧的顺序。没有互动或未配置 Artalk 时也能展示新内容。
 func topFive(items []rankedItem) []rankedItem {
 	slices.SortStableFunc(items, func(a, b rankedItem) int {
 		return cmp.Compare(2*b.Comments+b.Likes, 2*a.Comments+a.Likes)

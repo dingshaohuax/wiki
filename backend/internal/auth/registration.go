@@ -21,12 +21,13 @@ func LockUsername(tx *gorm.DB, username string) error {
 }
 
 type member struct {
-	ID        int64     `json:"id"`
-	Email     string    `json:"email"`
-	Username  string    `json:"username"`
-	IsAdmin   bool      `json:"isAdmin"`
-	Disabled  bool      `json:"disabled"`
-	CreatedAt time.Time `json:"createdAt"`
+	ID             int64     `json:"id"`
+	Email          string    `json:"email"`
+	Username       string    `json:"username"`
+	IsAdmin        bool      `json:"isAdmin"`
+	Disabled       bool      `json:"disabled"`
+	StorageLimitMB *int      `json:"storageLimitMB,omitempty"`
+	CreatedAt      time.Time `json:"createdAt"`
 }
 
 func (a *Auth) registerMembers(api huma.API) {
@@ -50,12 +51,18 @@ func (a *Auth) registerMembers(api huma.API) {
 	admin := Protected(api, true)
 	type usersOutput struct {
 		Body struct {
-			Users []member `json:"users"`
+			Users          []member `json:"users"`
+			DefaultLimitMB int      `json:"defaultLimitMB"`
 		}
 	}
 	huma.Get(admin, "/api/admin/users", func(ctx context.Context, _ *struct{}) (*usersOutput, error) {
 		out := &usersOutput{}
-		if err := a.db.WithContext(ctx).Table("users").Select("id, email, username, is_admin, disabled, created_at").
+		db := a.db.WithContext(ctx)
+		if err := db.Table("site_settings").Select("default_limit_mb").Where("singleton").
+			Row().Scan(&out.Body.DefaultLimitMB); err != nil {
+			return nil, huma.Error503ServiceUnavailable("读取默认存储配额失败")
+		}
+		if err := db.Table("users").Select("id, email, username, is_admin, disabled, created_at, storage_limit_mb").
 			Order("id").Scan(&out.Body.Users).Error; err != nil {
 			return nil, huma.Error503ServiceUnavailable("读取用户失败")
 		}

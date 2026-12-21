@@ -154,7 +154,7 @@ func registerAssets(api, member huma.API, db *gorm.DB, storage *dogecloud.Client
 		if err != nil {
 			return nil, err
 		}
-		asset, err := storage.ForUser(auth.UserID(ctx)).Upload(ctx, file.name, file.mediaType, "", file.data)
+		asset, err := uploadAssetFile(ctx, db, storage, file.name, file.mediaType, "", file.data)
 		if err != nil {
 			return nil, err
 		}
@@ -217,7 +217,7 @@ func registerAssets(api, member huma.API, db *gorm.DB, storage *dogecloud.Client
 					return nil, err
 				}
 			}
-			asset, err := storage.ForUser(auth.UserID(ctx)).Upload(ctx, in.Filename, in.ContentType, in.SourceHash, in.RawBody)
+			asset, err := uploadAssetFile(ctx, db, storage, in.Filename, in.ContentType, in.SourceHash, in.RawBody)
 			if err != nil {
 				return nil, err
 			}

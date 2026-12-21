@@ -150,17 +150,24 @@ func registerCleanup(admin huma.API, db *gorm.DB, storage *dogecloud.Client) *As
 		if in.Body.Bucket != storage.Bucket() {
 			return nil, huma.Error409Conflict("存储空间已更换，请刷新后重新扫描")
 		}
-		seen := make(map[string]bool)
-		for _, name := range in.Body.Names {
-			if (!dogecloud.ValidObjectName(name) && !privateCleanupID.MatchString(name)) || seen[name] {
-				return nil, huma.Error422UnprocessableEntity("清理文件名无效或重复")
-			}
-			seen[name] = true
+		if err := validateSelection(in.Body.Names, true); err != nil {
+			return nil, err
 		}
 		state, err := c.run(ctx, &in.Body)
 		return &body[cleanupState]{state}, httpError(err)
 	})
 	return c
+}
+
+func validateSelection(names []string, allowPrivateID bool) error {
+	seen := make(map[string]bool, len(names))
+	for _, name := range names {
+		if seen[name] || !(dogecloud.ValidObjectName(name) || allowPrivateID && privateCleanupID.MatchString(name)) {
+			return huma.Error422UnprocessableEntity("清理文件名无效或重复")
+		}
+		seen[name] = true
+	}
+	return nil
 }
 
 // 只用数据库中的用户 ID 构造目录，删除时重新列举，不把请求里的文件名交给存储服务。
@@ -186,24 +193,34 @@ func listAssets(ctx context.Context, db *gorm.DB, storage *dogecloud.Client, sel
 	return result, nil
 }
 
+// 上传在保存正文或导入 ZIP 之前完成。所有清理入口都保留未满 24 小时的文件。
+func unusedAssets(db *gorm.DB, id int64, files []dogecloud.Asset) ([]dogecloud.Asset, error) {
+	cutoff := time.Now().Add(-24 * time.Hour)
+	used, err := referencedAssets(db, id, files)
+	if err != nil {
+		return nil, err
+	}
+	var unused []dogecloud.Asset
+	for _, file := range files {
+		if !used[file.Name] && !file.ModifiedAt.After(cutoff) {
+			unused = append(unused, file)
+		}
+	}
+	return unused, nil
+}
+
 func scanAssets(db *gorm.DB, storage *dogecloud.Client, assets map[int64][]dogecloud.Asset) (cleanupScan, error) {
 	scan := cleanupScan{Candidates: []cleanupCandidate{}, unused: make(map[int64][]dogecloud.Asset)}
-	// 上传在保存正文或导入 ZIP 之前完成，给未提交的文件留出保护期。
-	cutoff := time.Now().Add(-24 * time.Hour)
 	for id, files := range assets {
-		used, err := referencedAssets(db, id, files)
+		unused, err := unusedAssets(db, id, files)
 		if err != nil {
 			return cleanupScan{}, err
 		}
 		client := storage.ForUser(id)
-		usage := storageUsage{UserID: id, Count: len(files)}
-		for _, file := range files {
-			usage.Bytes += file.Size
-			if used[file.Name] || file.ModifiedAt.After(cutoff) {
-				scan.Used++
-				continue
-			}
-			scan.unused[id] = append(scan.unused[id], file)
+		usage := storageUsage{UserID: id, Count: len(files), Bytes: dogecloud.TotalBytes(files)}
+		scan.unused[id] = unused
+		scan.Used += len(files) - len(unused)
+		for _, file := range unused {
 			scan.Candidates = append(scan.Candidates, cleanupCandidate{client.CleanupID(file.Name), file.Size, file.ModifiedAt})
 		}
 		scan.Total += usage.Count
@@ -225,7 +242,12 @@ func (c *AssetCleanup) run(ctx context.Context, selection *cleanupSelection) (cl
 	defer finish()
 	err := c.db.WithContext(lockCtx).Transaction(func(tx *gorm.DB) error {
 		var err error
-		state, err = c.status(tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}))
+		lock := clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}
+		// 定时任务遇到个人清理时等待其结束，避免错过当天的清理。
+		if scheduled {
+			lock.Options = ""
+		}
+		state, err = c.status(tx.Clauses(lock))
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return huma.Error409Conflict("资源清理或站点设置正在更新，请稍后重试")
 		}
@@ -259,12 +281,20 @@ func cleanAssets(ctx context.Context, tx *gorm.DB, storage *dogecloud.Client, se
 	if err := tx.Exec("LOCK TABLE books, categories, documents, users IN SHARE MODE NOWAIT").Error; err != nil {
 		return huma.Error409Conflict("无法锁定资源引用，可能有内容正在保存，请稍后重试")
 	}
+	var selected int
+	if selection != nil {
+		selected = len(selection.Names)
+	}
+	return deleteUnused(ctx, tx, storage, assets, selected, run)
+}
+
+func deleteUnused(ctx context.Context, tx *gorm.DB, storage *dogecloud.Client, assets map[int64][]dogecloud.Asset, selected int, run *cleanupRun) error {
 	scan, err := scanAssets(tx, storage, assets)
 	if err != nil {
 		return err
 	}
-	if selection != nil {
-		run.Skipped = len(selection.Names) - len(scan.Candidates)
+	if selected > 0 {
+		run.Skipped = selected - len(scan.Candidates)
 	}
 	// 限制云端操作占用写锁的时间。返回异常时无法确认整批结果，停止后续批次。
 	if ctx.Err() != nil {

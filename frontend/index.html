@@ -30,7 +30,30 @@
     <link rel="stylesheet" href="/src/pages/reader.css" />
   </head>
   <body>
-    <div id="root"><div id="initial-reader" hidden><!--reader-skeleton--></div></div>
+    <div id="root">
+      <div id="initial-reader" hidden><!--reader-skeleton--></div>
+      <template id="initial-profile">
+        <div class="site-header" aria-hidden="true">
+          <div class="wrap topbar">
+            <span class="brand"><span class="skeleton"></span></span>
+            <span class="search"></span>
+            <div class="reader-tools"><span class="account-avatar"></span><span class="account-avatar"></span></div>
+          </div>
+        </div>
+        <!--profile-skeleton-->
+      </template>
+    </div>
+    <script>
+      {
+        // 单段路径中，只有作者主页由服务端输出 canonical。
+        const params = new URLSearchParams(location.search)
+        if (/^\/[^/]+$/.test(location.pathname) && document.querySelector('link[rel="canonical"]') &&
+            !params.has('category') && params.get('view') !== 'books') {
+          const profile = document.getElementById('initial-profile')
+          profile.replaceWith(profile.content)
+        }
+      }
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

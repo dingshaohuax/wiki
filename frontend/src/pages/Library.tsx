@@ -1,28 +1,30 @@
 import { useProfileColor } from '../components/ReaderTheme'
 import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
 import useInfiniteScroll from 'react-infinite-scroll-hook'
-import { Link, NavLink, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
+import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router'
 import {
   LuArrowLeft, LuArrowRight, LuBookOpen, LuBookPlus, LuCheck, LuChevronDown, LuClock3, LuEyeOff, LuFilePenLine, LuFilePlus2,
   LuFileText, LuFolder, LuFolderPlus, LuFolders, LuLockKeyhole, LuPencil, LuShare2,
 } from 'react-icons/lu'
-import { commentConfig, getLibrary, permissionOf, profileBooksURL, request, type Library as Catalog, type RecentDocument, type Session } from '../api/wiki'
+import { commentConfig, getLibrary, libraryRevision, permissionOf, profileBooksURL, request, type Library as Catalog, type Session } from '../api/wiki'
 import { bookURL, documentURL, guestbookURL } from '../api/paths'
 import { isSvgCover } from '../api/upload'
 import CatalogDialog, { type Edit } from '../components/CatalogDialog'
 import Comments from '../components/Comments'
+import { CatalogSkeleton, LibraryContentSkeleton, LibraryHeaderSkeleton, RecentSkeleton, type LibraryPage } from '../components/LibrarySkeleton'
 import MarkdownDescription from '../components/MarkdownDescription'
 import { useSite } from '../components/Site'
 import SiteBanner from '../components/SiteBanner'
 import { catalogGroups, type CatalogGroup } from './catalog'
 import { syncDocumentPage } from './documentPage'
+import { cachedLibrary, forgetLibrary, isFresh, loadRecent, rememberLibrary } from './libraryCache'
 import { untitled } from './useDocument'
 
 const filters = [['', '全部'], ['book', '仅手册'], ['document', '仅独立文档']]
 const shortDate = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' })
 
-export default function Library({ username, session, search, page, dark }: {
-  username: string; session: Session; search: string; page: 'recent' | 'books' | 'guestbook'; dark: boolean
+export default function Library({ username, session, search, page, categoryId, dark }: {
+  username: string; session: Session; search: string; page: LibraryPage; categoryId?: string; dark: boolean
 }) {
   const catalog = page === 'books'
   const guestbook = page === 'guestbook'
@@ -30,22 +32,42 @@ export default function Library({ username, session, search, page, dark }: {
   const { site, titleSuffix } = useSite()
   const [params, setParams] = useSearchParams()
   const kind = filters.find(([value]) => value === params.get('kind'))?.[0] ?? ''
-  const route = useParams()
-  const categoryId = catalog ? (username ? params.get('category') : route.categoryId) : undefined
   const location = useLocation()
   const navigate = useNavigate()
   const from = location.pathname + location.search
   const booksLink = (id?: number) => username ? profileBooksURL(username, id, search) + (kind ? '&kind=' + kind : '')
     : (id ? `/category/${id}` : '/books') + location.search
-  const [data, setData] = useState<Catalog>()
-  const [error, setError] = useState('')
-  const [edit, setEdit] = useState<Edit>()
+  const [data, setData] = useState(() => cachedLibrary(session, username)?.catalog)
+  const [loadError, setLoadError] = useState('')
+  const [creationError, setCreationError] = useState('')
+  const [edit, setEdit] = useState<Edit & { locations?: Catalog }>()
   const [creating, setCreating] = useState(false)
-  function load() {
-    setError('')
-    getLibrary(username, catalog ? 'full' : 'summary').then(setData).catch(e => setError(e.message))
-  }
-  useEffect(load, [])
+  const [attempt, setAttempt] = useState(0)
+  const reload = () => setAttempt(n => n + 1)
+  // 同一作者的栏目共用横幅和统计。首次进入知识库才补齐目录，切回其他栏目时继续复用。
+  const view = catalog ? 'full' : data?.view ?? 'summary'
+  useEffect(() => {
+    setLoadError('')
+    const saved = cachedLibrary(session, username)?.catalog
+    if (saved?.view === view && isFresh(saved)) return
+    const controller = new AbortController()
+    const revision = libraryRevision
+    getLibrary(username, view, controller.signal).then(result => {
+      if (controller.signal.aborted) return
+      const next = { ...result, view, revision, loadedAt: Date.now() }
+      rememberLibrary(session, username, { catalog: next })
+      setData(next)
+    }).catch(e => {
+      if (controller.signal.aborted) return
+      if (e.status === 401 || e.status === 403 || e.status === 404) {
+        forgetLibrary(session, username)
+        setData(undefined)
+      }
+      setLoadError(e.message)
+    })
+    return () => controller.abort()
+  }, [session, username, page, categoryId, view, attempt])
+  useEffect(() => { setCreationError('') }, [page, attempt])
   useProfileColor(data?.profile?.themeColor)
   useLayoutEffect(() => {
     if (!username) return
@@ -53,23 +75,27 @@ export default function Library({ username, session, search, page, dark }: {
   }, [username, data?.profile?.nickname, guestbook, titleSuffix])
   useLayoutEffect(() => {
     if (username) return () => syncDocumentPage()
-  }, [username])
+  }, [username, guestbook])
 
   const mine = !!session.userId && session.userId === data?.profile?.id
   const published = page === 'recent'
   const q = search.trim().toLowerCase()
-  // 最近发布可与主页统计并行请求，统计返回后保留同一份分页状态。
-  const recent = published && <RecentDocuments key={q} username={username} query={q} from={from} mine={mine} />
-  if (!data) return error
-    ? <div className="notice" role="alert">{error} <button className="btn" onClick={load}>重试</button></div>
-    : <main className="wrap library"><progress className="library-progress" aria-label="正在加载知识库" />{recent}</main>
+  // 「最近」列表可与主页统计并行请求，统计返回后保留同一份分页状态。
+  const recent = published && <RecentDocuments key={q} session={session} username={username} query={q} from={from} mine={mine} pendingProfile={!data} />
+  const error = loadError || creationError
+  const failure = error && <div className="notice" role="alert">{error} <button className="btn" onClick={reload}>重试</button></div>
+  if (!data) return failure || <main className="wrap library">
+    <LibraryHeaderSkeleton profile={!!username && !categoryId} category={!!categoryId} />
+    {recent || <LibraryContentSkeleton page={page} />}
+  </main>
+  const hasCatalog = data.view === 'full'
   const { categories, books, standalone, profile, stats } = data
   const active = categories.find(c => c.id === Number(categoryId))
   const bannerProfile = active ? undefined : profile
   const collection = active ? books.filter(b => b.categoryId === active.id) : books
   const documents = active ? standalone.filter(d => d.categoryId === active.id) : standalone
   const total = stats?.documents ?? collection.reduce((n, b) => n + b.documentCount, documents.length)
-  const groups = catalog ? catalogGroups({
+  const groups = catalog && hasCatalog ? catalogGroups({
     categories: active ? [active] : categories, books: collection, standalone: documents,
   }, q, kind, mine) : []
 
@@ -82,13 +108,13 @@ export default function Library({ username, session, search, page, dark }: {
 
   async function startCreation(kind: 'book' | 'document') {
     if (creating) return
-    setError('')
+    setCreationError('')
     setCreating(true)
     try {
       if (kind === 'book') {
         // 从主页新建手册时再取分类选项和默认排序。
-        if (!catalog) setData({ ...await getLibrary(username, 'locations'), stats })
-        setEdit({ kind })
+        const locations = hasCatalog ? undefined : await getLibrary(username, 'locations')
+        setEdit({ kind, locations })
         return
       }
       const doc = await request<{ id: number }>('/api/documents', 'POST', {
@@ -96,7 +122,7 @@ export default function Library({ username, session, search, page, dark }: {
       })
       await navigate(`/article/${doc.id}?edit=1`, { state: { from } })
     } catch (e) {
-      setError((e as Error).message)
+      setCreationError((e as Error).message)
     } finally {
       setCreating(false)
     }
@@ -195,13 +221,13 @@ export default function Library({ username, session, search, page, dark }: {
       {mine && active && <button className="btn" onClick={() => setEdit({ kind: 'category', item: active })}><LuPencil />编辑分类</button>}
       {active && create}
     </nav> : username ? <nav aria-label="个人主页导航" className="categories">
-      <Link className="tab" aria-current={published ? 'page' : undefined} to={published ? from : '/' + username}>最近发布</Link>
+      <Link className="tab" aria-current={published ? 'page' : undefined} to={published ? from : '/' + username}>最近</Link>
       <Link className="tab" aria-current={catalog ? 'page' : undefined} to={catalog ? from : profileBooksURL(username)}>知识库</Link>
       {(comments || guestbook) && <NavLink className="tab" to={guestbookURL(username)}>留言板</NavLink>}
       {create}
     </nav> : <nav aria-label="知识库导航" className="categories">
       {!session.userId && <NavLink className="tab" end to="/">首页</NavLink>}
-      <NavLink className="tab" to={page === 'recent' ? from : '/recent'}>最近发布</NavLink>
+      <NavLink className="tab" to={page === 'recent' ? from : '/recent'}>最近</NavLink>
       <NavLink className="tab" to={page === 'books' ? from : '/books'}>知识库</NavLink>
       {(comments || guestbook) && <NavLink className="tab" to="/guestbook">留言板</NavLink>}
       {session.username && <Link className="back-link" to={'/' + session.username}>我的主页<LuArrowRight /></Link>}
@@ -209,14 +235,15 @@ export default function Library({ username, session, search, page, dark }: {
     {catalog && (!categoryId || active) && <div role="group" aria-label="内容类型" className="library-filters">
       {filters.map(([value, label]) => <button key={value} aria-pressed={kind === value} onClick={() => filter(value)}>{label}</button>)}
     </div>}
-    {error && <div className="notice" role="alert">{error} <button className="btn" onClick={load}>重试</button></div>}
+    {failure}
     {mine && page === 'recent' && !q && !total ? <LibraryStatus icon="document" title="开始写第一篇文档">
       <button className="btn" disabled={creating} onClick={write}><LuFilePlus2 />新建文档</button>
     </LibraryStatus> : recent}
     {guestbook && (comments
       ? <Comments {...comments} dark={dark} guestbookOwner={profile} />
       : <p className="notice">留言板暂未开放。</p>)}
-    {categoryId && !active ? <LibraryStatus icon="book" title="这个分类暂不可见" />
+    {catalog && !hasCatalog ? !loadError && <CatalogSkeleton />
+      : categoryId && !active ? <LibraryStatus icon="book" title="这个分类暂不可见" />
       : catalog && <>
         <section aria-label="知识库" className="books book-groups">{groups.map(renderGroup)}</section>
         {!groups.some(g => g.books.length || g.standalone.length) && <LibraryStatus
@@ -225,11 +252,11 @@ export default function Library({ username, session, search, page, dark }: {
           {q ? <p>换个关键词试试。</p> : mine && <p>点击「写文档」开始写作，或展开菜单新建手册。</p>}
         </LibraryStatus>}
       </>}
-    {edit && <CatalogDialog edit={edit} data={data} selected={active?.id} close={() => setEdit(undefined)}
+    {edit && <CatalogDialog edit={edit} data={edit.locations ?? data} selected={active?.id} close={() => setEdit(undefined)}
       done={id => {
         setEdit(undefined)
         void navigate(edit.item ? booksLink(id) : profileBooksURL(username, id), { replace: true })
-        if (catalog) load()
+        if (view === 'full') reload()
       }} />}
   </main>
 }
@@ -277,71 +304,77 @@ const statusIcons = {
   </>,
 }
 
-function LibraryStatus({ icon, title, loading, children }: {
-  icon: keyof typeof statusIcons; title: string; loading?: boolean; children?: ReactNode
+function LibraryStatus({ icon, title, children }: {
+  icon: keyof typeof statusIcons; title: string; children?: ReactNode
 }) {
-  return <div className="empty" role="status" aria-busy={loading}>
+  return <div className="empty" role="status">
     <svg aria-hidden="true" width="1em" height="1em" viewBox="0 0 36 36"
       fill="none" stroke="currentColor" strokeLinejoin="round" strokeLinecap="round">
       {statusIcons[icon]}
-      {icon === 'search' && !loading && <path d="M12.5 12.5l6 6m0-6-6 6" />}
+      {icon === 'search' && <path d="M12.5 12.5l6 6m0-6-6 6" />}
     </svg>
     <h2>{title}</h2>
     {children}
   </div>
 }
 
-const publishedTime = new Intl.DateTimeFormat('zh-CN', {
+const createdTime = new Intl.DateTimeFormat('zh-CN', {
   year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
 })
 
-function RecentDocuments({ username, query, from, mine }: {
-  username: string; query: string; from: string; mine: boolean
+function RecentDocuments({ session, username, query, from, mine, pendingProfile }: {
+  session: Session; username: string; query: string; from: string; mine: boolean; pendingProfile: boolean
 }) {
-  const [docs, setDocs] = useState<RecentDocument[]>([])
-  const [cursor, setCursor] = useState('')
-  const [loading, setLoading] = useState(true)
+  const [list, setList] = useState(() => {
+    const saved = cachedLibrary(session, username)?.recent
+    return saved?.query === query ? saved : undefined
+  })
+  const [pending, setPending] = useState<'refresh' | 'more' | undefined>(() => isFresh(list) ? undefined : 'refresh')
   const [error, setError] = useState('')
+  const docs = list?.documents ?? []
+  const cursor = list?.nextCursor
+  const loading = !!pending && !error
   const [infiniteRef] = useInfiniteScroll({
     loading, hasNextPage: !!cursor, onLoadMore: load, disabled: !!error,
   })
 
   function load() {
-    setLoading(true)
+    setPending(pending ?? 'more')
     setError('')
-    const params = new URLSearchParams()
-    if (username) params.set('username', username)
-    if (query) params.set('q', query)
-    if (cursor) params.set('cursor', cursor)
-    request<{ documents: RecentDocument[]; nextCursor: string }>(`/api/documents/recent?${params}`)
-      .then(data => {
-        setDocs(prev => prev.concat(data.documents))
-        setCursor(data.nextCursor)
-      })
-      .catch(e => setError(e.message))
-      .finally(() => setLoading(false))
   }
   useEffect(() => {
-    const timer = setTimeout(load, query ? 250 : 0)
-    return () => clearTimeout(timer)
-  }, [])
+    if (!loading) return
+    const controller = new AbortController()
+    const timer = setTimeout(() => {
+      loadRecent(username, query, controller.signal, list, pending === 'more').then(next => {
+        if (controller.signal.aborted) return
+        rememberLibrary(session, username, { recent: next })
+        setList(next)
+        setPending(undefined)
+      }).catch(e => {
+        if (!controller.signal.aborted) setError(e.message)
+      })
+    }, query && !list ? 250 : 0)
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [session, username, query, list, pending, loading])
 
   if (!docs.length && !error) {
-    const title = query
-      ? (loading ? '正在查找匹配的文档' : '没有找到匹配的文档')
-      : (loading ? '正在加载文档' : '暂无公开文档')
-    return <LibraryStatus icon={query ? 'search' : 'document'} title={title} loading={loading}>
-      {mine && !loading && !query && <Link className="btn" to={profileBooksURL(username)}>查看我的知识库</Link>}
+    if (pendingProfile || (!list && loading)) return <RecentSkeleton searching={!!query} />
+    return <LibraryStatus icon={query ? 'search' : 'document'} title={query ? '没有找到匹配的文档' : '暂无公开文档'}>
+      {mine && !query && <Link className="btn" to={profileBooksURL(username)}>查看我的知识库</Link>}
     </LibraryStatus>
   }
   return <>
-    <ul className="recent-docs" aria-label="最近发布">
+    <ul className="recent-docs" aria-label="最近">
       {docs.map(d => {
         const url = d.bookPath ? documentURL(d.username, d.bookPath, d.slug || d.id) : '/article/' + d.id
         const cover = d.bookCover
         const image = d.image || cover
         return <li key={d.id}>
-          <Link to={url} state={{ from, chapterId: d.id }}>
+          <Link className="recent-entry" to={url} state={{ from, chapterId: d.id }}>
             <h2>{d.title}</h2>
             {d.excerpt && <p>{d.excerpt}</p>}
             <div className="post-meta">
@@ -350,7 +383,7 @@ function RecentDocuments({ username, query, from, mine }: {
                 {d.bookPath ? <><LuBookOpen title="手册" />{d.bookTitle}</> : <><LuFileText />独立文档</>}
               </span>
               {!username && <span>@{d.username}</span>}
-              <time dateTime={d.createdAt}><LuClock3 />发布于 {publishedTime.format(new Date(d.createdAt))}</time>
+              <time dateTime={d.createdAt}><LuClock3 />创建于 {createdTime.format(new Date(d.createdAt))}</time>
             </div>
             {image && <img key={image} src={image} alt="" loading="lazy" referrerPolicy="no-referrer"
               data-svg={image === cover && isSvgCover(image)}
@@ -364,7 +397,7 @@ function RecentDocuments({ username, query, from, mine }: {
         </li>
       })}
     </ul>
-    {(cursor || loading || error) && <div className="notice" role="status" ref={infiniteRef}>
+    {(cursor || pending === 'more' || error) && <div className="notice" role="status" ref={infiniteRef}>
       {loading ? '正在加载文档…' : <>{error} <button className="btn" onClick={load}>{error ? '重试' : '加载更多'}</button></>}
     </div>}
   </>

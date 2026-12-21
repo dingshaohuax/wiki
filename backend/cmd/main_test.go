@@ -300,7 +300,7 @@ func TestWiki(t *testing.T) {
 	}
 	if len(recent.Documents) != 1 || recent.Documents[0].Excerpt != "修订" || recent.Documents[0].CreatedAt.IsZero() ||
 		recent.Documents[0].Image != "https://example.org/first.png" {
-		t.Fatalf("最近发布的摘要、配图或时间有误：%+v", recent.Documents)
+		t.Fatalf("「最近」列表中的文档摘要、配图或时间有误：%+v", recent.Documents)
 	}
 	var catalog library.Catalog
 	if err := json.Unmarshal(request("GET", "library", "", nil, 200).Body.Bytes(), &catalog); err != nil {
@@ -356,7 +356,7 @@ func TestWiki(t *testing.T) {
 	request("POST", "documents", `{"bookId":1,"title":"Go%X GoX_","content":"Go%_"}`, cookie, 201)
 	cursor = checkChapters("documents/recent?cursor="+url.QueryEscape(cursor), nil, 11, 4, 2, 10, 9, 8, 7, 6, 5, 3)
 	if checkChapters("documents/recent?cursor="+url.QueryEscape(cursor), nil, 1) != "" {
-		t.Fatal("最近发布末页仍返回游标")
+		t.Fatal("「最近」列表末页仍返回游标")
 	}
 	checkChapters("documents/recent?q="+url.QueryEscape("go%_"), nil, 5)
 	cursor = checkChapters("documents/recent?q=go", nil, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13)

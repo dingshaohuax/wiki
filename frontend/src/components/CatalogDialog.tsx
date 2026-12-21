@@ -87,10 +87,10 @@ export default function CatalogDialog({ edit, data, selected, close, done }: {
       aria-label="删除" title={blocked ? '需要先移走分类下的手册和独立文档' : '删除' + label} disabled={busy || blocked}
       onClick={() => { setError(''); setConfirmName('') }}><LuTrash2 aria-hidden /></button>}>
     {!deleting ? <>
-      <label>{category ? '名称' : '手册名称'}<input ref={nameInput} required name="name" maxLength={category ? 80 : 120} defaultValue={name} /></label>
+      <label>名称<input ref={nameInput} required name="name" maxLength={category ? 80 : 120} defaultValue={name} /></label>
       {!category && <>
         <CategorySelect categories={data.categories} defaultValue={book?.categoryId ?? selected} />
-        <label>访问路径<span className="path-field"><span title={prefix}>{prefix}</span>
+        <label>路径<span className="path-field"><span title={prefix}>{prefix}</span>
           <input required name="path" pattern="[a-z0-9]+(-[a-z0-9]+)*" maxLength={80} defaultValue={book?.path}
             placeholder="vue-guide" title="填写小写英文字母、数字，可用短横线分隔" />
         </span></label>
@@ -122,7 +122,7 @@ export default function CatalogDialog({ edit, data, selected, close, done }: {
           <LuUpload />{preview ? '更换' : '上传'}
         </button>
       </div>
-      {!category && !item && <label>访问权限<select name="access" defaultValue="public">
+      {!category && !item && <label>权限<select name="access" defaultValue="public">
         <option value="public">公开，所有人可阅读</option>
         <option value="hidden">隐藏，仅自己可见</option>
       </select></label>}

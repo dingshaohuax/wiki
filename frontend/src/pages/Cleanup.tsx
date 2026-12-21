@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import SettingsNav from '../components/SettingsNav'
-import {
-  LuChevronLeft, LuChevronRight, LuCircleCheck, LuClock3, LuDatabase, LuHistory,
-  LuScanSearch, LuTrash2,
-} from 'react-icons/lu'
+import { LuClock3, LuDatabase, LuHistory, LuScanSearch } from 'react-icons/lu'
+import { bytes, date, filename, space, type FileItem } from '../api/storage'
 import { request } from '../api/wiki'
+import CleanupFiles from '../components/CleanupFiles'
 import Dialog from '../components/Dialog'
+import SettingsNav from '../components/SettingsNav'
 import './cleanup.css'
 
 type Settings = { enabled: boolean; readonly time: string; bucket?: string }
@@ -14,26 +13,10 @@ type Run = {
   at: string; scheduled: boolean; deleted: number; freedBytes: number; skipped: number; failed: number; error?: string
 }
 type Status = { configured: boolean; settings: Settings; nextRun?: string; lastRun?: Run }
-type FileItem = { name: string; size: number; uploadedAt: string }
 type Usage = { userId: number; count: number; bytes: number }
 type Scan = { bucket: string; total: number; totalBytes: number; used: number; usage: Usage[]; candidates: FileItem[] }
 
 const endpoint = '/api/admin/cleanup'
-const batchSize = 100
-const beijing = new Intl.DateTimeFormat('zh-CN', {
-  timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
-})
-function date(value: string) { return beijing.format(new Date(value)) }
-function bytes(size: number) {
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  let unit = 0
-  while (size >= 1000 && unit < units.length - 1) { size /= 1000; unit++ }
-  return Number(size.toFixed(2)) + ' ' + units[unit]
-}
-function space(files: FileItem[]) { return bytes(files.reduce((sum, file) => sum + file.size, 0)) }
-function filename(file: FileItem) {
-  return file.name.startsWith('private:') ? '成员文件 · ' + file.name.slice(8, 16) : file.name.replace(/^[\w-]{22}_\d{8}-\d{6}_/, '')
-}
 
 export default function Cleanup() {
   const [data, setData] = useState<Status>()
@@ -149,17 +132,6 @@ function LastRun({ run }: { run: Run }) {
 
 function Results({ scan, blocked, select }: { scan: Scan; blocked: boolean; select: (items: FileItem[]) => void }) {
   const { candidates, used, total, totalBytes } = scan
-  const [start, setStart] = useState(0)
-  const [checked, setChecked] = useState(new Set<string>())
-  const page = candidates.slice(start, start + batchSize)
-  const selected = page.filter(file => checked.has(file.name))
-  const all = selected.length === page.length
-
-  function turn(offset: number) {
-    setStart(start + offset)
-    setChecked(new Set())
-  }
-
   return <>
     <div className="cleanup-summary" role="status">
       <p>共 {total} 个文件，占用 {bytes(totalBytes)}</p>
@@ -177,41 +149,6 @@ function Results({ scan, blocked, select }: { scan: Scan; blocked: boolean; sele
         </li>)}</ul>
       </details>
     </div>
-    {!candidates.length ? <div className="empty"><LuCircleCheck /><h2>没有可清理的文件</h2></div>
-      : <>
-        <header>
-          <h2>可释放 {space(candidates)}</h2>
-          <button className="btn cleanup-delete" disabled={blocked || !selected.length} onClick={() => select(selected)}>
-            <LuTrash2 />清理选中{selected.length ? `（${selected.length}）` : ''}
-          </button>
-        </header>
-        <div className="cleanup-select">
-          <label><input type="checkbox" checked={all} disabled={blocked}
-            ref={el => { if (el) el.indeterminate = !all && !!selected.length }}
-            onChange={() => setChecked(new Set(all ? [] : page.map(file => file.name)))} />
-            {candidates.length > batchSize ? '全选本批' : '全选'}</label>
-          <span>{selected.length ? '已选 ' + space(selected) : '按文件大小降序'}</span>
-          {candidates.length > batchSize && <div>
-            <button className="icon-btn" aria-label="上一批" disabled={blocked || !start} onClick={() => turn(-batchSize)}><LuChevronLeft /></button>
-            {start + 1}–{start + page.length} / {candidates.length}
-            <button className="icon-btn" aria-label="下一批" disabled={blocked || start + batchSize >= candidates.length} onClick={() => turn(batchSize)}><LuChevronRight /></button>
-          </div>}
-        </div>
-        <ul key={start} className="cleanup-files" aria-label="可清理的文件">
-          {page.map(file => <li key={file.name}>
-            <label title={filename(file)}>
-              <input type="checkbox" checked={checked.has(file.name)} disabled={blocked} onChange={e => {
-                const next = new Set(checked)
-                if (e.target.checked) next.add(file.name)
-                else next.delete(file.name)
-                setChecked(next)
-              }} />
-              <bdi>{filename(file)}</bdi>
-              <time dateTime={file.uploadedAt}>{date(file.uploadedAt)} 上传</time>
-              <span>{bytes(file.size)}</span>
-            </label>
-          </li>)}
-        </ul>
-      </>}
+    <CleanupFiles candidates={candidates} blocked={blocked} select={select} />
   </>
 }

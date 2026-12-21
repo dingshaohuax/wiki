@@ -39,7 +39,7 @@ func (c *Client) Stats(ctx context.Context, keys []string) map[string]Counts {
 		if ctx.Err() == context.Canceled {
 			return nil
 		}
-		log.Printf("读取 Artalk 互动统计失败，按最近发布排序：%v", err)
+		log.Printf("读取 Artalk 互动统计失败，按文档创建时间倒序排列：%v", err)
 		stats = nil
 	}
 	c.stats = stats

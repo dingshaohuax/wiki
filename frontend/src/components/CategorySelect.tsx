@@ -46,7 +46,7 @@ export default function CategorySelect({ categories: choices, defaultValue }: {
 
   return <div className="category-select">
     <label>
-      <span id={id}>所属分类</span>
+      <span id={id}>分类</span>
       <button type="button" role="combobox" aria-labelledby={id} aria-controls={id + '-list'}
         aria-expanded={active !== undefined}
         aria-activedescendant={active === undefined ? undefined : id + '-' + active}

@@ -19,7 +19,8 @@ import (
 	"gorm.io/gorm"
 )
 
-func TestAdminSetup(t *testing.T) {
+func testPool(t *testing.T) *gorm.DB {
+	t.Helper()
 	dsn := os.Getenv("TEST_PGSQL_PARAMS")
 	if dsn == "" {
 		t.Skip("未配置 TEST_PGSQL_PARAMS")
@@ -31,11 +32,16 @@ func TestAdminSetup(t *testing.T) {
 	}
 	cfg.RuntimeParams["search_path"] = pgx.Identifier{testSchema}.Sanitize()
 	pool := stdlib.OpenDB(*cfg)
-	defer pool.Close()
+	t.Cleanup(func() { pool.Close() })
 	db, err := gorm.Open(postgres.New(postgres.Config{Conn: pool}), &gorm.Config{TranslateError: true})
 	if err != nil {
 		t.Fatal(err)
 	}
+	return db
+}
+
+func TestAdminSetup(t *testing.T) {
+	db := testPool(t)
 	t.Setenv("EMAIL_SMTP_HOST", "")
 	t.Setenv("REDIS_ADDR", "")
 	t.Setenv("DOGECLOUD_ACCESS_KEY", "")

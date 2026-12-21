@@ -34,6 +34,7 @@
 .cleanup-history p:first-of-type { font-size: 13px; margin-bottom: 3px }
 .cleanup-summary { margin: 20px 0 24px; padding-bottom: 20px; border-bottom: 1px solid var(--line) }
 .cleanup-summary p { color: var(--ink) }
+.storage-breakdown { display: flex; flex-wrap: wrap; gap: 5px 20px; margin-top: 10px; color: var(--muted); font-size: 13px }
 .cleanup-usage { margin-top: 12px; font-size: 13px }
 .cleanup-usage summary { cursor: pointer; color: var(--accent) }
 .cleanup-usage ul { margin: 8px 0 0; padding: 0; max-height: 240px; overflow: auto }

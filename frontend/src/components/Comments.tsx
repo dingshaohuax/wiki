@@ -4,6 +4,7 @@ import type { default as Artalk, CommentData, Editor } from 'artalk'
 import { commentDraftKey, request, type Article, type Profile } from '../api/wiki'
 import { guestbookURL } from '../api/paths'
 import Dialog from './Dialog'
+import { GuestbookSkeleton } from './LibrarySkeleton'
 
 const moods = ['漫游', '看海', '追风', '听雨', '潜水', '晒太阳', '发呆', '探险', '散步', '赶海', '听风', '赏月']
 const animals = ['海鸥', '小鲸鱼', '河豚', '海獭', '企鹅', '白鹭', '海星', '海豹', '螃蟹', '海豚', '小海龟', '水母']
@@ -168,7 +169,9 @@ export default function Comments({ server, site, userId, dark, article, guestboo
   useEffect(() => { instance.current?.setDarkMode(dark) }, [dark])
 
   return <section className="wiki-comments" aria-label={article ? '文档评论' : pageTitle}>
-    {!listReady && !failed && <progress className="library-progress" aria-label={article ? '正在加载评论' : '正在加载留言'} />}
+    {!listReady && !failed && (article
+      ? <progress className="library-progress" aria-label="正在加载评论" />
+      : <GuestbookSkeleton />)}
     <div ref={root} />
     {ui && createPortal(
       <button type="button" className="roll-name" title="随机换个昵称" aria-label="随机换个昵称"

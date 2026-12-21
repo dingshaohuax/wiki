@@ -277,6 +277,7 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 	}
 	storage := dogecloud.FromEnv()
 	registerAssets(api, member, db, storage)
+	registerStorage(member, admin, db, storage)
 	registerProfile(member, db)
 	registerRecentDocuments(api, db)
 	registerRankings(api, db, comments)
