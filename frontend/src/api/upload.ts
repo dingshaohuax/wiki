@@ -13,6 +13,17 @@ export const coverInput = {
 type Target = number | 'import' | 'book-cover' | 'category-cover' | 'site-icon' | 'profile-avatar' | 'profile-banner'
 type Asset = { url: string; size: number; contentType: string }
 
+export class StorageQuotaError extends Error {
+  readonly remainingBytes: number
+  readonly requiredBytes: number
+
+  constructor(message: string, remainingBytes: number, requiredBytes: number) {
+    super(message)
+    this.remainingBytes = remainingBytes
+    this.requiredBytes = requiredBytes
+  }
+}
+
 function uploadType(file: File) {
   // 部分系统未注册 SVG 类型。仅在缺少明确类型时按扩展名补全，文件内容由服务端校验。
   if ((!file.type || file.type === 'application/octet-stream') && /\.svg$/i.test(file.name)) return svgType
@@ -106,7 +117,17 @@ async function resolveAsset(target: Target, source: File, hash: string, signal: 
     signal,
   })
   const data = await res.json().catch(() => null)
-  if (!res.ok || !data?.url) throw new Error(data?.detail || '附件上传失败，请稍后重试。')
+  if (!res.ok || !data?.url) {
+    const message = data?.detail || '附件上传失败，请稍后重试。'
+    if (res.status === 409 && data?.code === 'storage_quota_exceeded') {
+      const { remainingBytes, requiredBytes } = data
+      if (Number.isSafeInteger(remainingBytes) && remainingBytes >= 0 &&
+        Number.isSafeInteger(requiredBytes) && requiredBytes > remainingBytes) {
+        throw new StorageQuotaError(message, remainingBytes, requiredBytes)
+      }
+    }
+    throw new Error(message)
+  }
   return { url: data.url, size: data.size ?? file.size, contentType: data.contentType || contentType }
 }
 

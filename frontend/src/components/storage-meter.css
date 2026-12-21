@@ -1,0 +1,7 @@
+.storage-meter { display: grid; gap: 7px; font-variant-numeric: tabular-nums; --fill: var(--accent) }
+.storage-meter[data-level=warning] { --fill: light-dark(#aa5500, #ffbd72) }
+.storage-meter[data-level=danger] { --fill: var(--playground-danger-text) }
+.storage-caption { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 550 }
+.storage-caption b { color: var(--fill); font-weight: 600 }
+.storage-track { overflow: hidden; background: var(--line); border-radius: 8px; height: 8px }
+.storage-track span { display: block; height: 100%; background: var(--fill); border-radius: inherit }

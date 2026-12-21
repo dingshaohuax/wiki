@@ -117,7 +117,7 @@ func TestUpload(t *testing.T) {
 		}
 		return reply(fmt.Sprintf(`{"code":200,"data":{"bucket":"wiki","key":%q}}`, key))
 	})
-	first, err := client.Upload(t.Context(), name, "image/png", "", []byte(file))
+	first, err := client.Upload(t.Context(), name, "image/png", "", []byte(file), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,10 +138,52 @@ func TestUpload(t *testing.T) {
 	if next, err := client.SignedURL(first.Name); err != nil || next == link {
 		t.Fatal("同一文件再次签名应更换随机串")
 	}
-	again, err := client.Upload(t.Context(), "renamed.png", "image/png", "", []byte(file))
+	again, err := client.Upload(t.Context(), "renamed.png", "image/png", "", []byte(file), 0)
 	first.Reused = true
 	if err != nil || again != first {
 		t.Fatalf("改名后未复用原文件：%+v, %v", again, err)
+	}
+}
+
+func TestUploadStorageLimit(t *testing.T) {
+	client := testClient(t).ForUser(2)
+	const prefix = "users/2/assets/"
+	const key = prefix + hash + "_20200101-000000_first.txt"
+	for _, tc := range []struct {
+		name, lastPage string
+		allow          bool
+	}{
+		{"列表不完整", `{"code":403}`, false},
+		{"第二页超额", fmt.Sprintf(`{"code":200,"data":{"files":[{"key":%q,"fsize":1}]}}`, key+"2"), false},
+		{"刚好用满", miss, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			puts := 0
+			client.http.Transport = transport(func(req *http.Request) (*http.Response, error) {
+				q := req.URL.Query()
+				if req.Method == "PUT" {
+					puts++
+					cancel()
+					if req.Context().Err() != nil {
+						t.Fatal("写入期间断线不能提前放弃配额锁")
+					}
+					return reply(fmt.Sprintf(`{"code":200,"data":{"bucket":"wiki","key":%q}}`, q.Get("key")))
+				}
+				if q.Get("prefix") != prefix {
+					return reply(miss)
+				}
+				if q.Get("continue") == key {
+					return reply(tc.lastPage)
+				}
+				return reply(fmt.Sprintf(`{"code":200,"data":{"files":[{"key":%q,"fsize":9}],"continue":%q}}`, key, key))
+			})
+			_, err := client.Upload(ctx, "second.txt", "text/plain", "", []byte("x"), 10)
+			if (err == nil) != tc.allow || (puts == 1) != tc.allow {
+				t.Fatalf("预期可上传 %t，PUT %d 次，错误 %v", tc.allow, puts, err)
+			}
+		})
 	}
 }
 
@@ -226,7 +268,7 @@ func TestInvalidHash(t *testing.T) {
 			t.Fatalf("接受了无效指纹 %q", invalid)
 		}
 	}
-	if _, err := client.Upload(t.Context(), "a.webp", "image/webp", hash, []byte("fake")); err == nil {
+	if _, err := client.Upload(t.Context(), "a.webp", "image/webp", hash, []byte("fake"), 0); err == nil {
 		t.Fatal("非 WebP 不能自行指定指纹")
 	}
 }
@@ -244,7 +286,7 @@ func TestStorageErrors(t *testing.T) {
 			}
 			return reply(body)
 		})
-		got, err := client.Upload(t.Context(), "demo.txt", "text/plain", "", []byte(file))
+		got, err := client.Upload(t.Context(), "demo.txt", "text/plain", "", []byte(file), 0)
 		if err == nil || got.Name != "" || strings.Contains(err.Error(), "secret") {
 			t.Fatalf("未妥善处理查询错误 %+v, %v", got, err)
 		}
@@ -256,7 +298,7 @@ func TestStorageErrors(t *testing.T) {
 			}
 			return reply(body)
 		})
-		got, err := client.Upload(t.Context(), "demo.txt", "text/plain", "", []byte(file))
+		got, err := client.Upload(t.Context(), "demo.txt", "text/plain", "", []byte(file), 0)
 		if err == nil || got.Name != "" || strings.Contains(err.Error(), "secret") {
 			t.Fatalf("未妥善处理上传错误 %+v, %v", got, err)
 		}
@@ -286,7 +328,7 @@ func TestConcurrentWebP(t *testing.T) {
 		results := make(chan Asset, 2)
 		for _, name := range []string{"a.webp", "b.webp"} {
 			go func() {
-				got, err := client.Upload(t.Context(), name, "image/webp", hash, webp)
+				got, err := client.Upload(t.Context(), name, "image/webp", hash, webp, 0)
 				if err != nil {
 					t.Error(err)
 				}
@@ -328,7 +370,7 @@ func TestConcurrentUsers(t *testing.T) {
 			wg.Go(func() {
 				files := client.ForUser(id)
 				ctx := context.WithValue(t.Context(), prefixKey{}, prefix)
-				item, err := files.Upload(ctx, "demo.txt", "text/plain", "", []byte(file))
+				item, err := files.Upload(ctx, "demo.txt", "text/plain", "", []byte(file), 0)
 				if err != nil || item.Reused || !ValidObjectName(item.Name) {
 					t.Errorf("相同内容不能跨用户复用：%+v, %v", item, err)
 				}
@@ -361,13 +403,13 @@ func TestCancelFirstUpload(t *testing.T) {
 			return reply(fmt.Sprintf(`{"code":200,"data":{"bucket":"wiki","key":%q}}`, key))
 		})
 		go func() {
-			if _, err := client.Upload(first, "first.txt", "text/plain", "", []byte(file)); err == nil {
+			if _, err := client.Upload(first, "first.txt", "text/plain", "", []byte(file), 0); err == nil {
 				t.Error("首个请求应被取消")
 			}
 		}()
 		<-started
 		go func() {
-			got, err := client.Upload(t.Context(), "second.txt", "text/plain", "", []byte(file))
+			got, err := client.Upload(t.Context(), "second.txt", "text/plain", "", []byte(file), 0)
 			if err != nil || !ValidObjectName(got.Name) || !strings.HasSuffix(got.Name, "_second.txt") {
 				t.Errorf("等待者未独立完成上传：%+v, %v", got, err)
 			}

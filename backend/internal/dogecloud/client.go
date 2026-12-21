@@ -291,7 +291,7 @@ func (c *Client) FindExported(ctx context.Context, hash, originalHash string) (A
 	return candidate, nil
 }
 
-func (c *Client) Upload(ctx context.Context, filename, contentType, sourceHash string, data []byte) (Asset, error) {
+func (c *Client) Upload(ctx context.Context, filename, contentType, sourceHash string, data []byte, limitBytes int64) (Asset, error) {
 	if !validFilename(filename) || len(data) == 0 {
 		return Asset{}, huma.Error422UnprocessableEntity("文件名或内容无效")
 	}
@@ -314,7 +314,7 @@ func (c *Client) Upload(ctx context.Context, filename, contentType, sourceHash s
 		result, err, shared := c.uploads.Do(c.prefix+sourceHash, func() (any, error) {
 			asset, err := c.Find(ctx, sourceHash)
 			if err == nil && asset.Name == "" {
-				asset, err = c.put(ctx, c.objectKey(sourceHash, time.Now(), filename), filename, mediaType, data)
+				asset, err = c.uploadNew(ctx, sourceHash, filename, mediaType, data, limitBytes)
 			}
 			if err != nil && ctx.Err() != nil {
 				return nil, ctx.Err()
@@ -333,6 +333,42 @@ func (c *Client) Upload(ctx context.Context, filename, contentType, sourceHash s
 		stored.Reused = stored.Reused || shared
 		return stored, nil
 	}
+}
+
+type quotaExceededError struct {
+	huma.ErrorModel
+	Code           string `json:"code"`
+	RemainingBytes int64  `json:"remainingBytes"`
+	RequiredBytes  int64  `json:"requiredBytes"`
+}
+
+// 仅新文件占用额度，超额用户也可以继续复用已有文件。
+func (c *Client) uploadNew(ctx context.Context, hash, filename, mediaType string, data []byte, limitBytes int64) (Asset, error) {
+	if limitBytes > 0 {
+		files, err := c.ListAssets(ctx)
+		if err != nil {
+			return Asset{}, err
+		}
+		remaining := max(limitBytes-TotalBytes(files), 0)
+		if required := int64(len(data)); required > remaining {
+			return Asset{}, &quotaExceededError{
+				ErrorModel: huma.ErrorModel{
+					Status: http.StatusConflict,
+					Title:  http.StatusText(http.StatusConflict),
+					Detail: "个人存储空间不足，请在「个人设置 → 存储空间」清理文件或联系站长扩容",
+				},
+				Code:           "storage_quota_exceeded",
+				RemainingBytes: remaining,
+				RequiredBytes:  required,
+			}
+		}
+		if err := ctx.Err(); err != nil {
+			return Asset{}, err
+		}
+		// 一旦开始写入，等待存储服务响应或 HTTP 客户端超时，再让下一个上传检查额度。
+		ctx = context.WithoutCancel(ctx)
+	}
+	return c.put(ctx, c.objectKey(hash, time.Now(), filename), filename, mediaType, data)
 }
 
 func (c *Client) put(ctx context.Context, key, filename, mediaType string, data []byte) (Asset, error) {

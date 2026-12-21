@@ -49,6 +49,12 @@ docker exec -i postgres psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d wiki -f - <
 )
 ```
 
+## 已有站点启用存储配额
+
+从上一版多用户 Wiki 升级且设置了 `WIKI_AUTO_MIGRATE=false` 时，请在发布新程序前，由数据库管理员对现有 Wiki 库执行一次新版 [schema.sql](../backend/internal/library/schema.sql)。使用上面的 `psql` 命令即可，跳过建库和创建角色。自动发布不会执行数据库脚本。
+
+脚本为 `wiki.site_settings` 增加默认额度 `default_limit_mb`，为 `wiki.users` 增加可空的 `storage_limit_mb`。原有成员默认使用 100 MB，站长不限。重复执行保留已设置的额度和原有数据。超额的成员仍可阅读、编辑、复用和清理文件。
+
 ## 配置并启动服务
 
 1. 在安装包解压目录执行 `bash deploy/install-wiki.sh`。如果缺少 `/opt/wiki/.env`，脚本会创建权限为 `600` 的模板后退出。**已有该文件时脚本会直接安装并重启服务**，请先检查配置。

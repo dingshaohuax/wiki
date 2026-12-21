@@ -9,6 +9,7 @@ import { bookEndpoint, commentConfig, getLibrary, permissionOf, profileBooksURL,
 import { bookURL, documentURL } from '../api/paths'
 import { isSvgCover, uploadFile } from '../api/upload'
 import useAssetAction from '../components/useAssetAction'
+import { renderUploadError } from '../components/StorageNotice'
 import { replaceAssetLink } from '../components/documentLinks'
 import { duplicateContent } from '../components/duplicateDocument'
 import DocumentDialog, { type DocumentAction } from '../components/DocumentDialog'
@@ -955,6 +956,7 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
             <AssetActionContext value={assetAction}>
               <Editor key={visualKey} theme={appearance} defaultValue={article.content} editable={mode === 'write'} scrollMode="page"
                 onUpload={mode === 'write' ? (file, signal) => uploadFile(article.id, file, signal) : undefined}
+                renderUploadError={renderUploadError}
                 onCreate={({ editor }) => {
                   if (!connectEditor(editor)) return
                   original.current = { raw: article.content, rendered: editor.getMarkdown() }

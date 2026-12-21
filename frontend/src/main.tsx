@@ -20,6 +20,7 @@ const ArticleReader = lazy(() => import('./pages/ArticleReader'))
 const DocumentSettings = lazy(() => import('./pages/DocumentSettings'))
 const Cleanup = lazy(() => import('./pages/Cleanup'))
 const Settings = lazy(() => import('./pages/Settings'))
+const Storage = lazy(() => import('./pages/Storage'))
 const Security = lazy(() => import('./pages/Security'))
 const Profile = lazy(() => import('./pages/Profile'))
 const Users = lazy(() => import('./pages/Users'))
@@ -33,7 +34,7 @@ function LoadError({ message = '阅读器加载失败' }: { message?: string }) 
   return <div className="notice" role="alert">{message} <button className="btn" onClick={() => location.reload()}>重新加载</button></div>
 }
 
-function App({ page: route }: { page: 'home' | 'recent' | 'books' | 'book' | 'article' | 'guestbook' | 'cleanup' | 'documents' | 'settings' | 'users' | 'profile' | 'security' | 'setup' }) {
+function App({ page: route }: { page: 'home' | 'recent' | 'books' | 'book' | 'article' | 'guestbook' | 'cleanup' | 'documents' | 'settings' | 'users' | 'profile' | 'security' | 'storage' | 'setup' }) {
   const { username = '', path, id = '' } = useParams()
   const [params, setParams] = useSearchParams()
   const page = username && route === 'recent' && (params.has('category') || params.get('view') === 'books') ? 'books' : route
@@ -42,7 +43,7 @@ function App({ page: route }: { page: 'home' | 'recent' | 'books' | 'book' | 'ar
   const home = page === 'home'
   const standalone = page === 'article'
   const reading = page === 'book' || standalone
-  const personal = page === 'profile' || page === 'security'
+  const personal = page === 'profile' || page === 'security' || page === 'storage'
   const managing = page === 'documents' || page === 'cleanup' || page === 'settings' || page === 'users' || personal
   const theme = useTheme()
   const [session, setSession] = useState<Session>()
@@ -67,7 +68,7 @@ function App({ page: route }: { page: 'home' | 'recent' | 'books' | 'book' | 'ar
     }
     if (username && !reading) return
     const title = { home: '首页', setup: '站点初始化', recent: '最近发布', books: '知识库', book: '手册', article: '独立阅读',
-      guestbook: '留言板', documents: '文档设置', cleanup: '资源清理', settings: '站点设置', users: '用户管理', profile: '基本资料', security: '账户安全' }
+      guestbook: '留言板', documents: '文档设置', cleanup: '资源清理', settings: '站点设置', users: '用户管理', profile: '基本资料', security: '账户安全', storage: '存储空间' }
     document.title = title[page] + titleSuffix
   }, [page, username, titleSuffix])
 
@@ -136,6 +137,7 @@ function App({ page: route }: { page: 'home' | 'recent' | 'books' | 'book' | 'ar
             setSession(updated)
             setAccount({ saved: '密码已保存' })
           }} />
+          : page === 'storage' ? <Storage />
           : page === 'users' ? <Users />
           : page === 'cleanup' ? <Cleanup />
           : page === 'documents' ? <DocumentSettings />
@@ -161,6 +163,7 @@ const router = createBrowserRouter([
   { path: '/admin/settings', element: <App page="settings" /> },
   { path: '/admin/users', element: <App page="users" /> },
   { path: '/account/security', element: <App page="security" /> },
+  { path: '/account/storage', element: <App page="storage" /> },
   { path: '/account/profile', element: <App page="profile" /> },
   { path: '/review', element: <Suspense fallback={<div className="notice">正在加载…</div>}><Review /></Suspense> },
   { path: '/:username', element: <App page="recent" /> },

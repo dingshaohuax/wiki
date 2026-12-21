@@ -12,5 +12,9 @@
 }
 @media (max-width: 540px) {
   .settings-nav { display: grid; grid-template-columns: repeat(2, 1fr) }
+  .settings-nav:has(> :nth-child(3):last-child) { grid-template-columns: repeat(3, 1fr) }
   .settings-nav a { padding-inline: 4px }
+}
+@media (max-width: 360px) {
+  .settings-nav:has(> :nth-child(3):last-child) a { flex-direction: column; gap: 4px }
 }

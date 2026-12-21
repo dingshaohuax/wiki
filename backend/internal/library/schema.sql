@@ -113,3 +113,9 @@ CREATE TABLE IF NOT EXISTS site_settings (
     reference_assets boolean NOT NULL DEFAULT false
 );
 INSERT INTO site_settings DEFAULT VALUES ON CONFLICT DO NOTHING;
+
+-- 老站与新站共用，NULL 表示跟随站点默认值。调整配额不改动已有文件。
+ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS default_limit_mb integer NOT NULL DEFAULT 100
+    CHECK (default_limit_mb BETWEEN 1 AND 1000000);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS storage_limit_mb integer
+    CHECK (storage_limit_mb IS NULL OR (NOT is_admin AND storage_limit_mb BETWEEN 1 AND 1000000));

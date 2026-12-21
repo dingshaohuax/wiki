@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { coverInput, externalAssetURL, isSvgCover, previewCover, transferAsset, uploadFile } from '../src/api/upload.ts'
+import { coverInput, externalAssetURL, isSvgCover, previewCover, StorageQuotaError, transferAsset, uploadFile } from '../src/api/upload.ts'
 
 const path = '/api/documents/7/assets'
 const hash = 'VcZND81vnV98goCThX4_3w' // SHA-256("photo") 的前 16 字节
@@ -10,6 +10,40 @@ const asset = { url: '/api/assets/doc-7/' + object, size: 12, contentType: 'imag
 const photo = name => new File(['photo'], name, { type: 'image/jpeg' })
 const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/></svg>'
 const signal = () => new AbortController().signal
+
+test('上传超额时使用服务端返回的剩余容量和实际大小，不触发用户名冲突提示', async t => {
+  const file = new File([svg], 'avatar.svg', { type: 'image/svg+xml' })
+  const problem = { detail: '个人存储空间不足', code: 'storage_quota_exceeded', remainingBytes: 0, requiredBytes: file.size }
+  t.mock.method(globalThis, 'fetch', async (_, init) => init.body ? Response.json(problem, { status: 409 }) : Response.json({}))
+  for (const target of [7, 'profile-avatar']) {
+    await assert.rejects(uploadFile(target, file, signal()), error => {
+      assert.ok(error instanceof StorageQuotaError)
+      assert.equal(error.message, problem.detail)
+      assert.equal(error.remainingBytes, 0)
+      assert.equal(error.requiredBytes, file.size)
+      assert.equal(error.status, undefined)
+      return true
+    })
+  }
+})
+
+test('普通冲突、旧版响应和无效容量信息沿用原始错误提示', async t => {
+  const file = new File(['abc'], 'notes.txt', { type: 'text/plain' })
+  const problem = { detail: '上传失败', code: 'storage_quota_exceeded', remainingBytes: 1, requiredBytes: 3 }
+  const replies = [
+    [409, { detail: problem.detail }], [409, { ...problem, code: 'other' }], [503, problem],
+    [409, { ...problem, remainingBytes: -1 }], [409, { ...problem, requiredBytes: 1 }],
+    [409, { ...problem, requiredBytes: '3' }],
+  ]
+  t.mock.method(globalThis, 'fetch', async (_, init) => {
+    if (!init.body) return Response.json({})
+    const [status, body] = replies.shift()
+    return Response.json(body, { status })
+  })
+  while (replies.length) {
+    await assert.rejects(uploadFile(7, file, signal()), error => error.constructor === Error && error.message === problem.detail)
+  }
+})
 
 test('外链转存排除本站、相对地址、临时链接、带凭据和非标准端口的地址', () => {
   const origin = 'https://wiki.example'

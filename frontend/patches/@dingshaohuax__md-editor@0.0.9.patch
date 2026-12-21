@@ -1,5 +1,5 @@
 diff --git a/dist/index.d.ts b/dist/index.d.ts
-index 03171762640c7398262dbf9a6066fe71d127125b..759f9e2c83c4d3952b2861c6a83f18a5e6cc9780 100644
+index 03171762640c7398262dbf9a6066fe71d127125b..d828cffadd6a58a5f3e4f0b34c1aa78d4ac5fbbb 100644
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
 @@ -11,11 +11,19 @@ type EditorOutlineItem = {
@@ -23,8 +23,14 @@ index 03171762640c7398262dbf9a6066fe71d127125b..759f9e2c83c4d3952b2861c6a83f18a5
  type EditorProps = Pick<UseEditorOptions, "onCreate" | "onUpdate"> & {
    /** Markdown loaded when the editor is created. */
    defaultValue?: string;
+@@ -32,3 +40,5 @@ type EditorProps
+   /** Uploads a media file or attachment and returns a browser-accessible address. */
+   onUpload?: FileUploadHandler;
++  /** Return null to keep the default upload error message. */
++  renderUploadError?: (error: Error, dismiss: () => void) => ReactNode;
+   /** Receives images pasted or dropped into the editable document. */
 diff --git a/dist/index.js b/dist/index.js
-index 2f91406bb232d6b39692b5713fe9dbe190e7043f..8d9134d6f0759d9510292a785ffdc9088185e42d 100644
+index 2f91406bb232d6b39692b5713fe9dbe190e7043f..31bb8b6da34fa3dc063a794e5c7e9af082151e2b 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -37,6 +37,25 @@ import { Switch } from "@base-ui/react/switch";
@@ -68,7 +74,17 @@ index 2f91406bb232d6b39692b5713fe9dbe190e7043f..8d9134d6f0759d9510292a785ffdc908
  				if (!src) throw new Error(`上传服务未返回有效的${label}地址。`);
  				return {
  					src,
-@@ -7649,1 +7671,6 @@ function MediaMenu({ editor, viewportPaddingTop, portalContainer, dialogOpen, on
+@@ -4902,1 +4924,1 @@ function useFileUpload(editor, editable, onUpload)
+-			if (!signal.aborted) setError(error instanceof Error && error.message ? error.message : `${label}上传失败，请重试。`);
++			if (!signal.aborted) setError(error instanceof Error && error.message ? error : new Error(`${label}上传失败，请重试。`));
+@@ -4916,1 +4938,1 @@ function useFileUpload(editor, editable, onUpload)
+-		if (error) setError(error);
++		if (error) setError(new Error(error));
+@@ -4921,1 +4943,2 @@ function useFileUpload(editor, editable, onUpload)
+-		error: enabled ? error : null
++		error: enabled ? error : null,
++		dismissError: () => setError(null)
+@@ -7649,1 +7672,6 @@ function MediaMenu({ editor, viewportPaddingTop, portalContainer, dialogOpen, on
 -						/* @__PURE__ */ jsxs("button", {
 +						target && jsx(AssetAction, {
 +							editor, node: target.node, getPos: () => getFrameTarget(editor, target.frame)?.position
@@ -76,6 +92,20 @@ index 2f91406bb232d6b39692b5713fe9dbe190e7043f..8d9134d6f0759d9510292a785ffdc908
 +						/* @__PURE__ */ jsx("button", {
 +							className: "asset-delete",
 +							title: `删除${label}`,
-@@ -7658,1 +7685,1 @@ function MediaMenu({ editor, viewportPaddingTop, portalContainer, dialogOpen, on
+@@ -7658,1 +7686,1 @@ function MediaMenu({ editor, viewportPaddingTop, portalContainer, dialogOpen, on
 -							children: [/* @__PURE__ */ jsx(LuTrash2, { "aria-hidden": "true" }), "删除"]
 +							children: /* @__PURE__ */ jsx(LuTrash2, { "aria-hidden": "true" })
+@@ -8262,1 +8290,1 @@
+-function Editor({ defaultValue = "Hello World!", editable = true, theme = "light", scrollMode = "editor", onCreate, onUpdate, onOutlineChange, onActiveAnchorChange, onUpload, onImageFiles, onInsertImage, onReplaceImage }) {
++function Editor({ defaultValue = "Hello World!", editable = true, theme = "light", scrollMode = "editor", onCreate, onUpdate, onOutlineChange, onActiveAnchorChange, onUpload, renderUploadError, onImageFiles, onInsertImage, onReplaceImage }) {
+@@ -8540,5 +8568,5 @@ function Editor
+-				uploads.error && /* @__PURE__ */ jsx("p", {
+-					className: "md-editor-upload-status",
+-					role: "alert",
+-					children: uploads.error
+-				})
++				uploads.error && (renderUploadError?.(uploads.error, uploads.dismissError) ?? /* @__PURE__ */ jsx("p", {
++					className: "md-editor-upload-status",
++					role: "alert",
++					children: uploads.error.message
++				}))

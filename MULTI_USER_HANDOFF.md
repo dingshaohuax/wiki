@@ -1,6 +1,6 @@
 # Wiki 多用户开发与验证
 
-每位作者都能在同一个 Wiki 站点独立写作、管理和分享知识库。站点也可供个人使用。当前范围不含协同编辑、共享工作区、团队权限、会员和存储配额。
+每位作者都能在同一个 Wiki 站点独立写作、管理和分享知识库。站点也可供个人使用。当前范围不含协同编辑、共享工作区、团队权限和会员。
 
 ## 从空库启动新站
 
@@ -53,7 +53,8 @@
 - 分类、手册和文档使用 `user_id`，手册路径按 `(user_id, path)` 唯一。不同作者可以各有一本 `python`。独立文档可选分类，手册内的章节和分组归属同一位作者。写操作根据登录会话判断作者，不能信任客户端提交的归属信息。
 - 正文、目录、最近发布、搜索、首屏 HTML、独立阅读、评论和附件均要遵守对应权限。整本导出和导入只用于本人的手册，读者可下载有权阅读的单篇。
 - 所有用户的对象目录为 `users/{用户ID}/assets/`。站点资源归用户 1。上传查重、跨文档复制和导入复用限本人目录。
-- 站长负责资源清理。按用户核对正文、首屏 HTML、封面、头像和横幅等引用，保护上传不足 24 小时的对象，删除前再次核对。其他成员的候选项匿名显示。**定时清理默认开启，开发环境不要连接生产对象存储。**
+- 成员默认可用 100 MB，站长不限额。站长在「用户管理」设置 `site_settings.default_limit_mb` 及单人例外 `users.storage_limit_mb`，后者为 NULL 时跟随默认值。服务端对同一成员的新增上传串行核对云端用量。超额后仍可复用本人已有文件。
+- 个人在 `/account/storage` 清理自己的资源，站长在 `/admin/cleanup` 管理全站。删除前按用户核对正文、首屏 HTML、封面、头像和横幅等引用，保护上传不足 24 小时的对象。站长看到的其他成员候选项匿名显示。**定时清理默认每天北京时间 03:00 执行，开发环境不要连接生产对象存储。**
 
 ## 代码入口
 
@@ -67,7 +68,7 @@
 | 产品介绍页和站点预览 | [Landing.tsx](frontend/src/pages/Landing.tsx)、[landing.css](frontend/src/pages/landing.css)、[Settings.tsx](frontend/src/pages/Settings.tsx) |
 | 文档和手册互动榜 `GET /api/rankings` | [rankings.go](backend/internal/library/rankings.go)、[stats.go](backend/internal/artalk/stats.go)、[ranking_test.go](backend/cmd/ranking_test.go)、[stats_test.go](backend/internal/artalk/stats_test.go) |
 | 全站和个人留言板 | [Comments.tsx](frontend/src/components/Comments.tsx)、[comments.go](backend/internal/library/comments.go)、[visibility.sql](deploy/artalk/visibility.sql)、[comments_test.go](backend/cmd/comments_test.go) |
-| 附件、清理和导出 | [assets.go](backend/internal/library/assets.go)、[cleanup.go](backend/internal/library/cleanup.go)、[cleanup_refs.go](backend/internal/library/cleanup_refs.go)、[client.go](backend/internal/dogecloud/client.go)、[exportDocuments.ts](frontend/src/components/exportDocuments.ts) |
+| 附件、配额、清理和导出 | [assets.go](backend/internal/library/assets.go)、[storage.go](backend/internal/library/storage.go)、[cleanup.go](backend/internal/library/cleanup.go)、[cleanup_refs.go](backend/internal/library/cleanup_refs.go)、[client.go](backend/internal/dogecloud/client.go)、[exportDocuments.ts](frontend/src/components/exportDocuments.ts) |
 
 站长未绑定邮箱且已启用发信时，`GET /api/session` 返回 `setupRequired: true`。初始化发码走 `POST /api/auth/setup/code`，提交走 `POST /api/auth/setup`，提交时必须提供 `username`、`email` 和 `code`。两步都校验链接中的令牌。
 

@@ -26,7 +26,15 @@ func (c *Client) CleanupID(name string) string {
 	return "private:" + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
-// ListAssets 仅列出 Wiki 上传的正常文件。整次扫描成功后才返回，避免清理使用不完整的列表。
+func TotalBytes(files []Asset) int64 {
+	var used int64
+	for _, file := range files {
+		used += file.Size
+	}
+	return used
+}
+
+// ListAssets 仅列出 Wiki 上传的正常文件。整次扫描成功后才返回，配额和清理共用同一份统计。
 func (c *Client) ListAssets(ctx context.Context) ([]Asset, error) {
 	var assets []Asset
 	seen := make(map[string]bool)

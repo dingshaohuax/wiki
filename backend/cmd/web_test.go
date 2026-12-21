@@ -23,7 +23,7 @@ func TestWebRoutes(t *testing.T) {
 	for path, label := range map[string]string{
 		"/": "首页", "/recent?q=go": "最近发布", "/books": "知识库", "/category/1": "知识库",
 		"/review": "注册审核", "/admin/setup": "初始化站长", "/admin/users": "用户管理", "/admin/documents": "文档设置",
-		"/account/profile": "基本资料", "/account/security": "账户安全",
+		"/account/profile": "基本资料", "/account/security": "账户安全", "/account/storage": "存储空间",
 		"/guestbook": "留言板", "/admin/cleanup": "资源清理", "/admin/settings": "站点设置",
 	} {
 		response := httptest.NewRecorder()
