@@ -111,6 +111,7 @@ function App({ page: route }: { page: 'home' | 'recent' | 'books' | 'book' | 'ar
         <div className="reader-tools">
           {reading && <div id="reader-controls" />}
           <ReaderTheme theme={theme} />
+          {!standalone && !session && !error && <span className="account-avatar" aria-hidden />}
           {!standalone && session && (session.userId
             ? <AccountMenu session={session} onLogout={() => setAccount('auth')} />
             : session.loginEnabled && <button className="login" onClick={() => setAccount('auth')}>{home ? '立即使用' : '登录'}</button>)}
