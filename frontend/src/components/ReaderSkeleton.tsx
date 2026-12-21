@@ -11,10 +11,10 @@ export function DocumentSkeleton() {
 
 export default function ReaderSkeleton({ standalone = false }: { standalone?: boolean }) {
   return <main className={standalone ? 'reader-shell reader-standalone' : 'reader-shell'} aria-busy="true">
-    <div className="reader-mobile" aria-hidden="true">
-      {!standalone && <button disabled><LuMenu />菜单</button>}
+    {!standalone && <div className="reader-mobile" aria-hidden="true">
+      <button disabled><LuMenu />菜单</button>
       <button disabled>目录<OutlineProgress /><LuChevronDown /></button>
-    </div>
+    </div>}
     {!standalone && <aside className="reader-chapters" aria-hidden="true">
       <div className="reader-navigation-skeleton">
         <span style={{ width: '68%' }} />

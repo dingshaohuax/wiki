@@ -16,6 +16,7 @@ export type Mode = 'read' | 'write' | 'source'
 type OutlineProps = {
   outlineOpen: boolean
   onToggleOutline: () => void
+  mobileOutline?: ReactNode
 }
 
 type Props = OutlineProps & ExportOptions & {
@@ -95,15 +96,16 @@ function ArticleCopyActions({ article, canShare = true, disabled }: { article: A
   </>
 }
 
-export function StandaloneTools({ article, restricted, ...outline }: OutlineProps & { article: Article; restricted: boolean }) {
+export function StandaloneTools({ article, restricted, mobileOutline, ...outline }: OutlineProps & { article: Article; restricted: boolean }) {
   return <Toolbar showOutline {...outline}>
     <ArticleCopyActions key={article.id} article={article} />
     <DownloadButton article={article} restricted={restricted} />
+    {mobileOutline}
   </Toolbar>
 }
 
 export default function ReaderTools({ canEdit, mode, article, book, chapters, restricted, canShare, disabled, status, error, onMode, onSave, onImport,
-  outlineOpen, onToggleOutline, feedback }: Props) {
+  outlineOpen, onToggleOutline, mobileOutline, feedback }: Props) {
   const [compact, setCompact] = useState(false)
   useEffect(() => {
     const viewport = matchMedia('(max-width: 540px)')
@@ -142,6 +144,7 @@ export default function ReaderTools({ canEdit, mode, article, book, chapters, re
     {canEdit && <button aria-label={change} title={change} disabled={disabled} onClick={() => onMode(editing ? 'read' : 'write')}>
       {editing ? <LuEye /> : <LuPencil />}
     </button>}
+    {mobileOutline}
     {collapsed && <>
       <button aria-label="更多操作" title="更多操作" popoverTarget="reader-more"><LuEllipsis /></button>
       <div id="reader-more" className="reader-menu" role="group" aria-label="更多操作" popover="auto"

@@ -838,11 +838,14 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
     <Link className="back-link" to={from}>返回知识库</Link>
   </main>
 
+  const mobileOutline = article && !source && <MobileOutline open={panel === 'outline'} onToggle={toggleOutline}
+    heading={outline?.find(h => h.id === anchor)?.title} compact={!!standalone} />
+
   return <main className={book ? 'reader-shell' : 'reader-shell reader-standalone'} data-panel={panel} data-source={source || undefined}>
     <ReaderTools canEdit={canEdit} mode={mode} article={articleForExport(current, article)} book={book} chapters={book && editing ? documents : undefined}
       restricted={(!!book && permissionOf(book) !== 'public') || pathToChapter.some(d => permissionOf(d) !== 'public')}
       canShare={book?.visible !== false && pathToChapter.every(d => d.visible)} disabled={locked || moving || showSkeleton} status={toolbarStatus}
-      outlineOpen={panel === 'outline'} onToggleOutline={toggleOutline}
+      outlineOpen={panel === 'outline'} onToggleOutline={toggleOutline} mobileOutline={standalone && mobileOutline}
       error={failure?.message ?? (operation?.state === 'error' ? operation.message : undefined)}
       feedback={operation?.state === 'feedback' || operation?.state === 'saving' ? operation.message : ''}
       onMode={next => finishInput(() => void changeMode(next))} onSave={save} onImport={() => pickFile(null)} />
@@ -852,11 +855,10 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
       const { parentId, sectionId } = importTarget.current
       if (file) finishInput(() => void create(parentId, sectionId, file))
     }} />}
-    <nav className="reader-mobile" aria-label="移动端导航">
-      {book && <MobileChapters open={panel === 'chapters'} setPanel={setPanel} />}
-      {article && !source && <MobileOutline open={panel === 'outline'} onToggle={toggleOutline}
-        heading={outline?.find(h => h.id === anchor)?.title} />}
-    </nav>
+    {book && <nav className="reader-mobile" aria-label="移动端导航">
+      <MobileChapters open={panel === 'chapters'} setPanel={setPanel} />
+      {mobileOutline}
+    </nav>}
     {panel && <button className="reader-backdrop" aria-label="关闭导航" tabIndex={-1} onClick={closePanel} />}
     {book && <aside className="reader-chapters" id="reader-chapters" inert={panel === 'outline'}>
       <div className="reader-book">

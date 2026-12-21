@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { scrollToAnchor, type EditorOutlineItem } from '@dingshaohuax/md-editor'
-import { LuChevronDown, LuClock3, LuMenu, LuThumbsUp } from 'react-icons/lu'
+import { LuChevronDown, LuClock3, LuList, LuMenu, LuThumbsUp } from 'react-icons/lu'
 import type { Article } from '../api/wiki'
 import { enableAssetCopy } from '../components/assetCopy'
 import { OutlineProgress } from '../components/ReaderOutline'
@@ -83,10 +83,13 @@ export function MobileChapters({ open, setPanel }: { open: boolean; setPanel: (p
   </button>
 }
 
-export function MobileOutline({ open, onToggle, heading }: { open: boolean; onToggle: () => void; heading?: string }) {
-  return <button aria-controls="reader-outline" aria-expanded={open}
+export function MobileOutline({ open, onToggle, heading, compact }: {
+  open: boolean; onToggle: () => void; heading?: string; compact?: boolean
+}) {
+  return <button className={compact ? 'reader-mobile-outline' : undefined} aria-controls="reader-outline" aria-expanded={open}
     aria-label={heading ? '本文目录，当前章节 ' + heading : '本文目录'} onClick={onToggle}>
-    <span>{heading || '目录'}</span><OutlineProgress /><LuChevronDown />
+    {compact ? <><OutlineProgress /><LuList size={10} strokeWidth={2.5} /></>
+      : <><span>{heading || '目录'}</span><OutlineProgress /><LuChevronDown /></>}
   </button>
 }
 

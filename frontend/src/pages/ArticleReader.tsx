@@ -108,12 +108,17 @@ export default function ArticleReader({ id, root, appearance, session }: Props) 
       standalone={article} categoryName={view.categoryName} />
   }
 
+  // 手册的单篇分享可能没有子章节，仍保留原来的移动导航。
+  const standalone = !tree && !article?.bookId
+  const mobileOutline = <MobileOutline open={panel === 'outline'} onToggle={toggleOutline}
+    heading={outline?.find(h => h.id === anchor)?.title} compact={standalone} />
   return <main className={tree ? 'reader-shell' : 'reader-shell reader-standalone'} data-panel={panel}>
-    {article && <StandaloneTools article={article} restricted={!view.public} outlineOpen={panel === 'outline'} onToggleOutline={toggleOutline} />}
-    <nav className="reader-mobile" aria-label="移动端导航">
+    {article && <StandaloneTools article={article} restricted={!view.public} outlineOpen={panel === 'outline'}
+      onToggleOutline={toggleOutline} mobileOutline={standalone && mobileOutline} />}
+    {!standalone && <nav className="reader-mobile" aria-label="移动端导航">
       {tree && <MobileChapters open={panel === 'chapters'} setPanel={setPanel} />}
-      <MobileOutline open={panel === 'outline'} onToggle={toggleOutline} heading={outline?.find(h => h.id === anchor)?.title} />
-    </nav>
+      {mobileOutline}
+    </nav>}
     {panel && <button className="reader-backdrop" aria-label="关闭导航" tabIndex={-1} onClick={closePanel} />}
     {tree && <aside className="reader-chapters" id="reader-chapters" inert={panel === 'outline'}>
       <DocumentSidebar label="分享文档" nodes={[tree]} selectedId={Number(id)} mobileOpen={panel === 'chapters'}

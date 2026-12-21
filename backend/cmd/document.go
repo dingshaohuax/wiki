@@ -14,7 +14,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const documentBody = `<main id="initial-article" class="reader-shell{{if .Standalone}} reader-standalone{{end}}">
+const documentBody = `<main id="initial-article" class="reader-shell{{if .Standalone}} reader-standalone{{end}}"{{if not .BookID}} data-standalone{{end}}>
       <article class="reader-paper" data-md-editor-layout="readonly">
         <h1 class="reader-title">{{.Title}}</h1>
         <div class="initial-body">{{.Body}}</div>
