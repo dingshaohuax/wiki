@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { createContext, use, useEffect, useLayoutEffect, useState } from 'react'
 import { LuMoon, LuSun } from 'react-icons/lu'
 import type { Profile } from '../api/wiki'
 
@@ -59,10 +59,15 @@ export function useProfileColor(color: Profile['themeColor'] = 'blue') {
   }, [color])
 }
 
-export default function ReaderTheme({ theme }: { theme: ReturnType<typeof useTheme> }) {
+export const ThemeContext = createContext<ReturnType<typeof useTheme> | null>(null)
+
+export default function ReaderTheme({ collapsed }: { collapsed?: boolean }) {
+  const theme = use(ThemeContext)!
   const dark = theme.appearance === 'dark'
-  const label = dark ? '切换到日间模式' : '切换到夜间模式'
-  return <button title={label} aria-label={label} onClick={() => theme.select(dark ? 'light' : 'dark')}>
+  const target = dark ? '日间' : '夜间'
+  const label = collapsed ? target : '切换到' + target + '模式'
+  return <button className="reader-theme" title={label} aria-label={label} onClick={() => theme.select(dark ? 'light' : 'dark')}>
     {dark ? <LuSun /> : <LuMoon />}
+    {collapsed && target}
   </button>
 }

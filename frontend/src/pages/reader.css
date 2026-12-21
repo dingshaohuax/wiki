@@ -9,6 +9,7 @@
 .reader-header .brand img { width: 29px; }
 .reader-header .back-link { padding-right: 16px; border-right: 1px solid var(--line); border-radius: 0; }
 .reader-header .topbar > .reader-tools { order: 2; }
+#reader-controls:has(#reader-more) + .reader-theme { display: none; }
 .reader-tools { display: flex; align-items: center; gap: .5rem; min-width: 0; }
 .reader-tools > button, .reader-menu :is(button, a) {
   display: flex;

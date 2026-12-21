@@ -11,7 +11,7 @@ import AccountMenu from './components/AccountMenu'
 import AuthDialog from './components/AuthDialog'
 import LibrarySkeleton from './components/LibrarySkeleton'
 import ReaderSkeleton from './components/ReaderSkeleton'
-import ReaderTheme, { useTheme } from './components/ReaderTheme'
+import ReaderTheme, { ThemeContext, useTheme } from './components/ReaderTheme'
 import { SiteBrand, SiteProvider, useSite } from './components/Site'
 
 import Landing from './pages/Landing'
@@ -98,7 +98,7 @@ function App({ page: route }: { page: 'home' | 'recent' | 'books' | 'book' | 'ar
   const categoryId = page === 'books' ? (username ? params.get('category') ?? undefined : routeCategory) : undefined
   const libraryLoading = library && <LibrarySkeleton page={page} profile={!!username && !categoryId} category={!!categoryId} />
 
-  return <>
+  return <ThemeContext value={theme}>
     <ScrollRestoration getKey={scrollKey} />
     <header className={home ? 'site-header landing-header' : reading ? 'site-header reader-header' : 'site-header'}>
       <div className={reading ? 'reader-wrap topbar' : 'wrap topbar'}>
@@ -116,7 +116,7 @@ function App({ page: route }: { page: 'home' | 'recent' | 'books' | 'book' | 'ar
         </label>}
         <div className="reader-tools">
           {reading && <div id="reader-controls" />}
-          <ReaderTheme theme={theme} />
+          <ReaderTheme />
           {!standalone && !session && !error && <span className="account-avatar" aria-hidden />}
           {!standalone && session && (session.userId
             ? <AccountMenu session={session} onLogout={() => setAccount('auth')} />
@@ -154,7 +154,7 @@ function App({ page: route }: { page: 'home' | 'recent' | 'books' | 'book' | 'ar
       : <Navigate replace to="/" />)}
     {account === 'auth' && session && <AuthDialog session={session} close={() => setAccount(undefined)} />}
     {typeof account === 'object' && <div className="account-saved" role="status"><LuCircleCheck />{account.saved}</div>}
-  </>
+  </ThemeContext>
 }
 
 const router = createBrowserRouter([

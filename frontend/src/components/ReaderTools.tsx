@@ -7,6 +7,7 @@ import type { Article } from '../api/wiki'
 import type { SaveState } from '../pages/useDocument'
 import DownloadButton from './DownloadButton'
 import type { ExportOptions } from './exportDocuments'
+import ReaderTheme from './ReaderTheme'
 import SaveStatus from './SaveStatus'
 import './article-link.css'
 
@@ -132,6 +133,7 @@ export default function ReaderTools({ canEdit, mode, article, book, chapters, re
       <div id="reader-more" className="reader-menu" role="group" aria-label="更多操作" popover="auto"
         onClickCapture={e => { if ((e.target as Element).closest('button:enabled')) e.currentTarget.hidePopover() }}>
         {editActions}{download}
+        <ReaderTheme collapsed />
       </div>
     </>}
   </Toolbar>
