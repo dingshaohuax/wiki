@@ -37,15 +37,27 @@ export default function Library({ username, session, search, page, dark }: {
   const from = location.pathname + location.search
   const booksLink = (id?: number) => username ? profileBooksURL(username, id, search) + (kind ? '&kind=' + kind : '')
     : (id ? `/category/${id}` : '/books') + location.search
-  const [data, setData] = useState<Catalog>()
-  const [error, setError] = useState('')
-  const [edit, setEdit] = useState<Edit>()
+  const [data, setData] = useState<Catalog & { view: 'summary' | 'full'; attempt: number }>()
+  const [loadError, setLoadError] = useState('')
+  const [creationError, setCreationError] = useState('')
+  const [edit, setEdit] = useState<Edit & { locations?: Catalog }>()
   const [creating, setCreating] = useState(false)
-  function load() {
-    setError('')
-    getLibrary(username, catalog ? 'full' : 'summary').then(setData).catch(e => setError(e.message))
-  }
-  useEffect(load, [])
+  const [attempt, setAttempt] = useState(0)
+  const reload = () => setAttempt(n => n + 1)
+  // 同一作者的栏目共用横幅和统计。首次进入知识库才补齐目录，切回其他栏目时继续复用。
+  const view = catalog ? 'full' : data?.view ?? 'summary'
+  useEffect(() => {
+    setLoadError('')
+    if (data?.view === view && data.attempt === attempt) return
+    const controller = new AbortController()
+    getLibrary(username, view, controller.signal).then(result => {
+      if (!controller.signal.aborted) setData({ ...result, view, attempt })
+    }).catch(e => {
+      if (!controller.signal.aborted) setLoadError(e.message)
+    })
+    return () => controller.abort()
+  }, [username, view, attempt, data])
+  useEffect(() => { setCreationError('') }, [page, attempt])
   useProfileColor(data?.profile?.themeColor)
   useLayoutEffect(() => {
     if (!username) return
@@ -53,23 +65,25 @@ export default function Library({ username, session, search, page, dark }: {
   }, [username, data?.profile?.nickname, guestbook, titleSuffix])
   useLayoutEffect(() => {
     if (username) return () => syncDocumentPage()
-  }, [username])
+  }, [username, guestbook])
 
   const mine = !!session.userId && session.userId === data?.profile?.id
   const published = page === 'recent'
   const q = search.trim().toLowerCase()
   // 最近发布可与主页统计并行请求，统计返回后保留同一份分页状态。
   const recent = published && <RecentDocuments key={q} username={username} query={q} from={from} mine={mine} />
-  if (!data) return error
-    ? <div className="notice" role="alert">{error} <button className="btn" onClick={load}>重试</button></div>
-    : <main className="wrap library"><progress className="library-progress" aria-label="正在加载知识库" />{recent}</main>
+  const progress = <progress className="library-progress" aria-label="正在加载知识库" />
+  const error = loadError || creationError
+  const failure = error && <div className="notice" role="alert">{error} <button className="btn" onClick={reload}>重试</button></div>
+  if (!data) return failure || <main className="wrap library">{progress}{recent}</main>
+  const hasCatalog = data.view === 'full'
   const { categories, books, standalone, profile, stats } = data
   const active = categories.find(c => c.id === Number(categoryId))
   const bannerProfile = active ? undefined : profile
   const collection = active ? books.filter(b => b.categoryId === active.id) : books
   const documents = active ? standalone.filter(d => d.categoryId === active.id) : standalone
   const total = stats?.documents ?? collection.reduce((n, b) => n + b.documentCount, documents.length)
-  const groups = catalog ? catalogGroups({
+  const groups = catalog && hasCatalog ? catalogGroups({
     categories: active ? [active] : categories, books: collection, standalone: documents,
   }, q, kind, mine) : []
 
@@ -82,13 +96,13 @@ export default function Library({ username, session, search, page, dark }: {
 
   async function startCreation(kind: 'book' | 'document') {
     if (creating) return
-    setError('')
+    setCreationError('')
     setCreating(true)
     try {
       if (kind === 'book') {
         // 从主页新建手册时再取分类选项和默认排序。
-        if (!catalog) setData({ ...await getLibrary(username, 'locations'), stats })
-        setEdit({ kind })
+        const locations = hasCatalog ? undefined : await getLibrary(username, 'locations')
+        setEdit({ kind, locations })
         return
       }
       const doc = await request<{ id: number }>('/api/documents', 'POST', {
@@ -96,7 +110,7 @@ export default function Library({ username, session, search, page, dark }: {
       })
       await navigate(`/article/${doc.id}?edit=1`, { state: { from } })
     } catch (e) {
-      setError((e as Error).message)
+      setCreationError((e as Error).message)
     } finally {
       setCreating(false)
     }
@@ -209,14 +223,15 @@ export default function Library({ username, session, search, page, dark }: {
     {catalog && (!categoryId || active) && <div role="group" aria-label="内容类型" className="library-filters">
       {filters.map(([value, label]) => <button key={value} aria-pressed={kind === value} onClick={() => filter(value)}>{label}</button>)}
     </div>}
-    {error && <div className="notice" role="alert">{error} <button className="btn" onClick={load}>重试</button></div>}
+    {failure}
     {mine && page === 'recent' && !q && !total ? <LibraryStatus icon="document" title="开始写第一篇文档">
       <button className="btn" disabled={creating} onClick={write}><LuFilePlus2 />新建文档</button>
     </LibraryStatus> : recent}
     {guestbook && (comments
       ? <Comments {...comments} dark={dark} guestbookOwner={profile} />
       : <p className="notice">留言板暂未开放。</p>)}
-    {categoryId && !active ? <LibraryStatus icon="book" title="这个分类暂不可见" />
+    {catalog && !hasCatalog ? !loadError && progress
+      : categoryId && !active ? <LibraryStatus icon="book" title="这个分类暂不可见" />
       : catalog && <>
         <section aria-label="知识库" className="books book-groups">{groups.map(renderGroup)}</section>
         {!groups.some(g => g.books.length || g.standalone.length) && <LibraryStatus
@@ -225,11 +240,11 @@ export default function Library({ username, session, search, page, dark }: {
           {q ? <p>换个关键词试试。</p> : mine && <p>点击「写文档」开始写作，或展开菜单新建手册。</p>}
         </LibraryStatus>}
       </>}
-    {edit && <CatalogDialog edit={edit} data={data} selected={active?.id} close={() => setEdit(undefined)}
+    {edit && <CatalogDialog edit={edit} data={edit.locations ?? data} selected={active?.id} close={() => setEdit(undefined)}
       done={id => {
         setEdit(undefined)
         void navigate(edit.item ? booksLink(id) : profileBooksURL(username, id), { replace: true })
-        if (catalog) load()
+        if (view === 'full') reload()
       }} />}
   </main>
 }

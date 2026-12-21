@@ -126,7 +126,7 @@ function App({ page: route }: { page: 'home' | 'recent' | 'books' | 'book' | 'ar
     </Suspense>}
     {home && <Landing />}
     {!home && !reading && !managing && session && <Suspense fallback={<progress className="library-progress" aria-label="正在加载知识库" />}>
-      <Library key={username + '/' + page} username={username} session={session} search={search} page={page} dark={theme.appearance === 'dark'} />
+      <Library key={username} username={username} session={session} search={search} page={page} dark={theme.appearance === 'dark'} />
     </Suspense>}
     {managing && session && ((personal ? session.userId : session.admin)
       ? <Suspense fallback={<div className="notice">正在加载…</div>}>
