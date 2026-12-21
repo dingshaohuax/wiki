@@ -496,26 +496,7 @@ html:not([data-reader-booting]) #root:has(~ #initial-article) .reader-shell {
   gap: 1rem;
   padding: .625rem var(--outline-inset, .75rem);
 }
-:is(.reader-document-skeleton, .reader-navigation-skeleton) span {
-  position: relative;
-  overflow: hidden;
-  height: 1rem;
-  border-radius: .25rem;
-  background: var(--playground-skeleton-base, #ebebeb);
-}
-@media (prefers-reduced-motion: no-preference) {
-  :is(.reader-document-skeleton, .reader-navigation-skeleton) span::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(90deg, transparent, var(--playground-skeleton-highlight, #f5f5f5), transparent);
-    animation: reader-skeleton 1.5s ease-in-out infinite;
-  }
-}
-@keyframes reader-skeleton {
-  from { transform: translateX(-100%); }
-  to { transform: translateX(100%); }
-}
+:is(.reader-document-skeleton, .reader-navigation-skeleton) span { height: 1rem; }
 .reader-title {
   display: block;
   width: 100%;

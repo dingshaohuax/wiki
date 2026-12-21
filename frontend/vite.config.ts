@@ -2,12 +2,14 @@ import { defineConfig, loadEnv, type ProxyOptions } from 'vite'
 import react from '@vitejs/plugin-react'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import LibrarySkeleton from './src/components/LibrarySkeleton.tsx'
 import ReaderSkeleton from './src/components/ReaderSkeleton.tsx'
 
 import Landing from './src/pages/Landing.tsx'
 
 const landing = renderToStaticMarkup(createElement(Landing, {}))
 const skeleton = renderToStaticMarkup(createElement(ReaderSkeleton))
+const profile = renderToStaticMarkup(createElement(LibrarySkeleton, { page: 'recent', profile: true, category: false }))
 
 export default defineConfig(({ mode, command }) => {
   const env = loadEnv(mode, '..', ['HTTP_PORT', 'UI_PORT', 'ARTALK_SERVER'])
@@ -42,7 +44,7 @@ export default defineConfig(({ mode, command }) => {
         if (ctx.server && ctx.originalUrl?.split('?')[0] === '/') {
           html = html.replace('<div id="root">', root => root + landing)
         }
-        return html.replace('<!--reader-skeleton-->', skeleton)
+        return html.replace('<!--reader-skeleton-->', skeleton).replace('<!--profile-skeleton-->', profile)
       },
     }],
     // 保留按需加载的 WebP 编码器与 WASM 文件之间的相对路径。

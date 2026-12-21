@@ -8,6 +8,7 @@ import { request, type Session } from './api/wiki'
 import { finishReaderBoot, syncDocumentPage } from './pages/documentPage'
 import AccountMenu from './components/AccountMenu'
 import AuthDialog from './components/AuthDialog'
+import LibrarySkeleton from './components/LibrarySkeleton'
 import ReaderSkeleton from './components/ReaderSkeleton'
 import ReaderTheme, { useTheme } from './components/ReaderTheme'
 import { SiteBrand, SiteProvider, useSite } from './components/Site'
@@ -39,7 +40,7 @@ function LoadError({ message = '阅读器加载失败' }: { message?: string }) 
 }
 
 function App({ page: route }: { page: 'home' | 'recent' | 'books' | 'book' | 'article' | 'guestbook' | 'cleanup' | 'documents' | 'settings' | 'users' | 'profile' | 'security' | 'storage' | 'setup' }) {
-  const { username = '', path, id = '' } = useParams()
+  const { username = '', path, id = '', categoryId: routeCategory } = useParams()
   const [params, setParams] = useSearchParams()
   const page = username && route === 'recent' && (params.has('category') || params.get('view') === 'books') ? 'books' : route
   const { state } = useLocation()
@@ -96,6 +97,10 @@ function App({ page: route }: { page: 'home' | 'recent' | 'books' | 'book' | 'ar
 
   if (page === 'setup' || (home && session?.setupRequired)) return <Setup session={session} error={error} />
 
+  const library = !home && !reading && !managing && !error
+  const categoryId = page === 'books' ? (username ? params.get('category') ?? undefined : routeCategory) : undefined
+  const libraryLoading = library && <LibrarySkeleton page={page} profile={!!username && !categoryId} category={!!categoryId} />
+
   return <>
     <ScrollRestoration getKey={scrollKey} />
     <header className={home ? 'site-header landing-header' : reading ? 'site-header reader-header' : 'site-header'}>
@@ -129,9 +134,10 @@ function App({ page: route }: { page: 'home' | 'recent' | 'books' | 'book' | 'ar
       {page === 'book' && path && <Reader key={username + '/' + path} appearance={theme.appearance} username={username} path={path} session={session} />}
     </Suspense>}
     {home && <Landing />}
-    {!home && !reading && !managing && session && <Suspense fallback={<progress className="library-progress" aria-label="正在加载知识库" />}>
-      <Library key={username} username={username} session={session} search={search} page={page} dark={theme.appearance === 'dark'} />
-    </Suspense>}
+    {library && (session ? <Suspense fallback={libraryLoading}>
+      <Library key={username} username={username} session={session} search={search} page={page}
+        categoryId={categoryId} dark={theme.appearance === 'dark'} />
+    </Suspense> : libraryLoading)}
     {managing && session && ((personal ? session.userId : session.admin)
       ? <Suspense fallback={<div className="notice">正在加载…</div>}>
         {page === 'profile' ? <Profile mode={theme.mode} onModeChange={theme.select} onSaved={({ avatar, username, nickname }) => {
