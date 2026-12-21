@@ -3,7 +3,7 @@ import { libraryRevision, request, type Library, type RecentDocument, type Sessi
 type Snapshot = { revision: number; loadedAt: number }
 type Catalog = Library & Snapshot & { view: 'summary' | 'full' }
 type RecentList = Snapshot & { query: string; documents: RecentDocument[]; nextCursor: string; pages: number }
-type LibraryState = { catalog?: Catalog; recent?: RecentList }
+type LibraryState = { catalog?: Catalog; recent?: RecentList; tabMinHeight?: string }
 
 // 允许从全站目录进入作者主页再返回，限制每个会话保留的目录数量。
 const libraries = new WeakMap<Session, Map<string, LibraryState>>()
