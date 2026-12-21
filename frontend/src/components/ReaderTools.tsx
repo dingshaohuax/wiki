@@ -73,7 +73,7 @@ function CopyButton({ text, link, disabled }: { text: string; link?: boolean; di
 
   return <>
     <button title={label} aria-label={label} disabled={disabled || !text} onClick={copy}>
-      {link ? <LuLink2 /> : <LuCopy style={{ scale: 0.9 }} strokeWidth={2.2} />}
+      {link ? <LuLink2 /> : <LuCopy style={{ scale: 0.8 }} strokeWidth={2.5} />}
     </button>
     <div ref={notice} className="reader-menu reader-copy-notice" popover="auto"
       onToggle={e => { if (e.newState === 'closed') setResult(undefined) }}>
