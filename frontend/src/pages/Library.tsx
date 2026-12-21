@@ -1,5 +1,5 @@
 import { useProfileColor } from '../components/ReaderTheme'
-import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useState, type MouseEvent, type ReactNode } from 'react'
 import useInfiniteScroll from 'react-infinite-scroll-hook'
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router'
 import {
@@ -42,6 +42,7 @@ export default function Library({ username, session, search, page, categoryId, d
   const [creationError, setCreationError] = useState('')
   const [edit, setEdit] = useState<Edit & { locations?: Catalog }>()
   const [creating, setCreating] = useState(false)
+  const [tabMinHeight, setTabMinHeight] = useState(() => cachedLibrary(session, username)?.tabMinHeight)
   const [attempt, setAttempt] = useState(0)
   const reload = () => setAttempt(n => n + 1)
   // 同一作者的栏目共用横幅和统计。首次进入知识库才补齐目录，切回其他栏目时继续复用。
@@ -105,6 +106,16 @@ export default function Library({ username, session, search, page, categoryId, d
     else next.delete('kind')
     setParams(next, { replace: true, preventScrollReset: true })
   }
+
+  // 目标栏目或加载占位可能不足一屏，至少保留点击时可见的高度，避免浏览器把滚动位置截到页顶。
+  function switchTab(event: MouseEvent<HTMLAnchorElement>) {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+    const top = event.currentTarget.closest('main')!.getBoundingClientRect().top
+    const minHeight = window.scrollY ? `calc(100dvh - ${top}px)` : undefined
+    setTabMinHeight(minHeight)
+    rememberLibrary(session, username, { tabMinHeight: minHeight })
+  }
+  const tab = { className: 'tab', onClick: switchTab }
 
   async function startCreation(kind: 'book' | 'document') {
     if (creating) return
@@ -205,7 +216,7 @@ export default function Library({ username, session, search, page, categoryId, d
       {!active && <button onClick={() => setEdit({ kind: 'category' })}><LuFolderPlus />新建分类</button>}
     </div>
   </div>
-  return <main className="wrap library">
+  return <main className="wrap library" style={{ minHeight: categoryId ? undefined : tabMinHeight }}>
     <SiteBanner title={active?.name ?? profile?.nickname ?? site?.name ?? '知识库'}
       subtitle={active?.description ?? profile?.bio ?? ''}
       image={active?.cover ?? profile?.banner} category={!!active} profile={bannerProfile}
@@ -221,15 +232,15 @@ export default function Library({ username, session, search, page, categoryId, d
       {mine && active && <button className="btn" onClick={() => setEdit({ kind: 'category', item: active })}><LuPencil />编辑分类</button>}
       {active && create}
     </nav> : username ? <nav aria-label="个人主页导航" className="categories">
-      <Link className="tab" aria-current={published ? 'page' : undefined} to={published ? from : '/' + username}>最近</Link>
-      <Link className="tab" aria-current={catalog ? 'page' : undefined} to={catalog ? from : profileBooksURL(username)}>知识库</Link>
-      {(comments || guestbook) && <NavLink className="tab" to={guestbookURL(username)}>留言板</NavLink>}
+      <Link {...tab} aria-current={published ? 'page' : undefined} to={published ? from : '/' + username}>最近</Link>
+      <Link {...tab} aria-current={catalog ? 'page' : undefined} to={catalog ? from : profileBooksURL(username)}>知识库</Link>
+      {(comments || guestbook) && <NavLink {...tab} to={guestbookURL(username)}>留言板</NavLink>}
       {create}
     </nav> : <nav aria-label="知识库导航" className="categories">
       {!session.userId && <NavLink className="tab" end to="/">首页</NavLink>}
-      <NavLink className="tab" to={page === 'recent' ? from : '/recent'}>最近</NavLink>
-      <NavLink className="tab" to={page === 'books' ? from : '/books'}>知识库</NavLink>
-      {(comments || guestbook) && <NavLink className="tab" to="/guestbook">留言板</NavLink>}
+      <NavLink {...tab} to={page === 'recent' ? from : '/recent'}>最近</NavLink>
+      <NavLink {...tab} to={page === 'books' ? from : '/books'}>知识库</NavLink>
+      {(comments || guestbook) && <NavLink {...tab} to="/guestbook">留言板</NavLink>}
       {session.username && <Link className="back-link" to={'/' + session.username}>我的主页<LuArrowRight /></Link>}
     </nav>}
     {catalog && (!categoryId || active) && <div role="group" aria-label="内容类型" className="library-filters">
