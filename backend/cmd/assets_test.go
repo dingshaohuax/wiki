@@ -166,6 +166,20 @@ func checkMemberAssets(t *testing.T, db *gorm.DB, admin, member *http.Cookie, re
 	if res := request("GET", second+"/download", "", admin, 200); res.Body.String() != "{}" {
 		t.Fatalf("未能读取公开的成员附件：%s", res.Body)
 	}
+	// 同一篇里，本人的附件跟随副本，其他作者的附件仍由来源文档授权。
+	marked := "![](\x00" + first + "\x00) ![](\x00" + second + "\x00) [下载](\x00" + second + "\x00/download#file)"
+	plain := strings.ReplaceAll(marked, "\x00", "")
+	request("PUT", "documents/1", fmt.Sprintf(`{"title":"引用","content":%q,"version":1}`, plain), admin, 200)
+	body, _ := json.Marshal(library.DuplicateDocument{Version: 2, Content: marked})
+	res := request("POST", "documents/1/duplicate", string(body), admin, 201)
+	var duplicate library.DuplicateResult
+	if err := json.Unmarshal(res.Body.Bytes(), &duplicate); err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Replace(plain, "/doc-1/", fmt.Sprintf("/doc-%d/", duplicate.Document.ID), 1)
+	if duplicate.Document.Content != want {
+		t.Fatalf("副本应只改写本人附件，得到 %q，期望 %q", duplicate.Document.Content, want)
+	}
 	// 站长文档中的同名引用不能阻止成员目录的清理。
 	if err := db.Exec("UPDATE documents SET content = ? WHERE id = 1", "/api/assets/doc-1/"+unused).Error; err != nil {
 		t.Fatal(err)
@@ -447,7 +461,7 @@ func checkAssetScopes(t *testing.T, store assetStore, cookie *http.Cookie,
 		checkCopies(1, []string{doc}, copiedAsset{doc, other, true, "removed"})
 	}
 	request("PUT", "documents/4", `{"title":"孙文档","content":"![](`+doc+`)","version":6}`, cookie, 200)
-	request("DELETE", "documents/4", "", cookie, 204)
+	request("DELETE", "documents/4?expectedBookId=1", "", cookie, 204)
 	for i := range copies {
 		copies[i].SourceState = "deleted"
 	}
@@ -499,7 +513,7 @@ func checkAssetScopes(t *testing.T, store assetStore, cookie *http.Cookie,
 	if result.Document.Content != want {
 		t.Fatalf("副本资源地址有误：%q，期望 %q", result.Document.Content, want)
 	}
-	request("DELETE", path, "", cookie, 204)
+	request("DELETE", path+"?expectedBookId=2", "", cookie, 204)
 	request("GET", strings.Replace(doc, "/doc-4/", newScope, 1), "", nil, 404)
 	request("PUT", fmt.Sprintf("documents/%d/visibility", result.Document.ID), `{"visible":true}`, cookie, 200)
 	for i, src := range sources {

@@ -360,35 +360,54 @@ var assetEscapes = regexp.MustCompile(`\\([/_.~%:-])`)
 
 // 只改写编辑器标记的地址，保留代码示例、锚点和下载后缀。
 // 创建副本时不查询云端，缺图由阅读器在加载失败时显示占位。
-func resolveDuplicateAssets(targetID int64, content string) (string, error) {
+func resolveDuplicateAssets(db *gorm.DB, sourceID, targetID int64, content string) (string, error) {
 	if !strings.ContainsRune(content, 0) {
 		return content, nil
 	}
-	scope := "doc-" + strconv.FormatInt(targetID, 10)
-	var out strings.Builder
-	for {
-		before, rest, marked := strings.Cut(content, "\x00")
-		out.WriteString(before)
-		if !marked {
-			break
-		}
-		link, tail, closed := strings.Cut(rest, "\x00")
+	type reference struct {
+		index int
+		name  string
+	}
+	parts := strings.Split(content, "\x00")
+	refs := make(map[int64][]reference)
+	var sources []int64
+	for i := 1; i < len(parts); i += 2 {
+		link := parts[i]
 		u, err := url.Parse(html.UnescapeString(assetEscapes.ReplaceAllString(link, "$1")))
-		if !closed || err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
+		if i+1 == len(parts) || err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
 			(u.Scheme != "" && u.Scheme != "http" && u.Scheme != "https") {
 			return "", huma.Error422UnprocessableEntity("站内资源地址无效，请修正后再创建副本")
 		}
 		path, local := strings.CutPrefix(u.EscapedPath(), assetPrefix)
 		from, encoded, _ := strings.Cut(path, "/")
-		_, document := assetDocumentID(from)
+		id, document := assetDocumentID(from)
 		name, valid := linkedObject(encoded)
 		if !local || !document || !valid {
 			return "", huma.Error422UnprocessableEntity(fmt.Sprintf("无法识别站内资源「%.120s」，请修正后再创建副本", link))
 		}
-		out.WriteString(assetLink(scope, name))
-		content = tail
+		if id != sourceID && refs[id] == nil {
+			sources = append(sources, id)
+		}
+		refs[id] = append(refs[id], reference{i, name})
 	}
-	return out.String(), nil
+	// 他人文档的引用保留原址。已删除的来源仍可从本人目录恢复同名文件。
+	if len(sources) > 0 {
+		var foreign []int64
+		if err := db.Table("documents").Where("id IN ? AND user_id <> ?", sources, auth.UserID(db.Statement.Context)).
+			Pluck("id", &foreign).Error; err != nil {
+			return "", err
+		}
+		for _, id := range foreign {
+			delete(refs, id)
+		}
+	}
+	scope := "doc-" + strconv.FormatInt(targetID, 10)
+	for _, links := range refs {
+		for _, ref := range links {
+			parts[ref.index] = assetLink(scope, ref.name)
+		}
+	}
+	return strings.Join(parts, ""), nil
 }
 
 // 预检不写入目标正文、不签名，也不复制云端对象。

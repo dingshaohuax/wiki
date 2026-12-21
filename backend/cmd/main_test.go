@@ -216,8 +216,9 @@ func TestWiki(t *testing.T) {
 		t.Helper()
 		var recent library.RecentDocuments
 		res := request("GET", path, "", user, 200)
-		if json.Unmarshal(res.Body.Bytes(), &recent) != nil || len(recent.Documents) != 1 || recent.Documents[0].BookCover != cover {
-			t.Fatalf("最近文档缺少所属手册封面：%s", res.Body)
+		if json.Unmarshal(res.Body.Bytes(), &recent) != nil || len(recent.Documents) != 1 ||
+			recent.Documents[0].BookCover != cover || recent.Documents[0].CategoryName != "知识库" {
+			t.Fatalf("最近文档缺少所属手册封面或分类：%s", res.Body)
 		}
 	}
 	checkRecentCover(edited, cookie)
@@ -245,7 +246,7 @@ func TestWiki(t *testing.T) {
 		}
 	}
 	checkLink("/doc/1", "/owner/public/1")
-	request("PUT", "documents/1/slug", `{"slug":"概览"}`, cookie, 200)
+	request("PUT", "documents/1/slug", `{"slug":"概览","expectedBookId":1}`, cookie, 200)
 	checkLink("/doc/1?atk_comment=23&atk_notify_key=demo&other=ignored",
 		"/owner/public/"+url.PathEscape("概览")+"?atk_comment=23&atk_notify_key=demo")
 	request("PUT", "categories/1", `{"name":"开发笔记","description":"","cover":"`+cover+`"}`, cookie, 200)
@@ -277,7 +278,7 @@ func TestWiki(t *testing.T) {
 	request("PUT", "documents/2/visibility", `{}`, cookie, 422)
 	request("PUT", "documents/99/visibility", hide, cookie, 404)
 	request("PUT", "documents/2/visibility", hide, cookie, 200)
-	request("PUT", "documents/2/slug", `{"slug":"hidden"}`, cookie, 200)
+	request("PUT", "documents/2/slug", `{"slug":"hidden","expectedBookId":1}`, cookie, 200)
 	request("PUT", "documents/2", `{"title":"父文档","content":"新稿","version":1}`, cookie, 200)
 	checkChapters("books/public?username=owner", nil, 1)
 	checkChapters("books/public?username=owner&readonly=true", cookie, 1)
@@ -301,6 +302,10 @@ func TestWiki(t *testing.T) {
 	}
 	if len(catalog.Books) != 1 || catalog.Books[0].DocumentCount != 1 {
 		t.Fatalf("访客手册文档计数有误：%+v", catalog.Books)
+	}
+	summary := request("GET", "library?view=summary", "", nil, 200)
+	if !strings.Contains(summary.Body.String(), `"stats":{"categories":1,"books":1,"documents":1}`) {
+		t.Fatalf("首页统计不应包含隐藏章节及其后代：%s", summary.Body)
 	}
 	for _, path := range []string{"documents/2", "documents/3", "documents/4?readonly=false"} {
 		body := request("GET", path, "", nil, 404).Body.String()

@@ -67,12 +67,26 @@ func (p pageTemplate) documentHandler(db *gorm.DB) http.HandlerFunc {
 		case id == "" && path == "":
 			data.Title = "个人主页"
 			var profile library.Profile
-			profile, err = library.LoadProfile(q, username)
+			guestbook := strings.HasPrefix(r.URL.Path, "/guestbook/")
+			// Artalk 通知使用数字页面键，浏览器按当前用户名打开个人留言板。
+			if guestbook && !auth.ValidUsername(username) {
+				profile, err = library.LoadGuestbookByID(q, username)
+				if err == nil {
+					query := r.URL.Query()
+					params := url.Values{"atk_comment": query["atk_comment"], "atk_notify_key": query["atk_notify_key"]}
+					dest := url.URL{Path: "/guestbook/" + profile.Username, RawQuery: params.Encode()}
+					w.Header().Set("Cache-Control", "no-store")
+					http.Redirect(w, r, dest.String(), http.StatusFound)
+					return
+				}
+			} else {
+				profile, err = library.LoadProfile(q, username)
+			}
 			if err == nil {
 				data.Title = profile.Nickname
 				data.Description = profile.Bio
 				data.Canonical = canonicalURL(r, "/"+username)
-				if strings.HasPrefix(r.URL.Path, "/guestbook/") {
+				if guestbook {
 					data.Title += "的留言板"
 					data.Canonical = canonicalURL(r, "/guestbook/"+username)
 				}

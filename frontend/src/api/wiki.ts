@@ -36,16 +36,25 @@ export type Book = Access & {
   id: number; categoryId: number; title: string; description: string; cover: string
   username: string; path: string; position: number
 }
+export function bookEndpoint(username: string, path: string) {
+  return `/api/books/${encodeURIComponent(path)}?username=${encodeURIComponent(username)}`
+}
 export type BookSection = { id: number; bookId: number; title: string; position: number }
 export type Library = {
   profile?: Profile
+  stats?: { categories: number; books: number; documents: number }
   categories: Category[]
   books: (Book & { documentCount: number })[]
   standalone: (DocumentSummary & { username: string })[]
 }
+export function getLibrary(username: string, view: 'full' | 'summary' | 'locations', signal?: AbortSignal) {
+  const params = new URLSearchParams({ view })
+  if (username) params.set('username', username)
+  return request<Library>(`/api/library?${params}`, 'GET', undefined, signal)
+}
 export type RecentDocument = {
   id: number; title: string; slug: string | null; username: string; bookTitle: string; bookPath: string; bookCover?: string
-  excerpt: string; image?: string
+  categoryName?: string; excerpt: string; image?: string
   createdAt: string | null; updatedAt: string; version: number
 }
 export type DocumentSummary = Access & {

@@ -48,7 +48,7 @@ export default function CatalogDialog({ edit, data, selected, close, done }: {
     try {
       if (deleting) {
         if (confirmName !== name) throw new Error('名称不匹配')
-        await request(url, 'DELETE')
+        await request(book ? `${url}?expectedDocumentCount=${book.documentCount}` : url, 'DELETE')
         done(category ? 0 : selected ?? 0)
       } else {
         const fields = new FormData(nameInput.current!.form!)

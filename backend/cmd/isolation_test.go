@@ -51,14 +51,15 @@ func checkMemberIsolation(t *testing.T, db *gorm.DB, request wikiRequest, admin,
 		request("PUT", "books/"+id+"/permission", publish, visitor, 404)
 		request("PUT", "documents/"+id+"/permission", publish, visitor, 404)
 		request("PUT", "documents/"+id+"/visibility", `{"visible":true}`, visitor, 404)
-		request("PUT", "documents/"+id+"/slug", `{"slug":"changed"}`, visitor, 404)
+		request("PUT", "documents/"+id+"/slug", `{"slug":"changed","expectedBookId":`+id+`}`, visitor, 404)
 		request("PUT", "documents/"+id, `{"title":"改名","content":"覆盖","version":1}`, visitor, 409)
 		request("PUT", "sections/"+id, `{"title":"改名"}`, visitor, 404)
 		request("POST", "documents/"+id+"/duplicate", `{"content":"私有正文","version":1}`, visitor, 404)
 		request("POST", "documents/import", `{"bookId":`+id+`,"documents":[{"parentIndex":null,"title":"文章","content":""}]}`, visitor, 404)
-		for _, table := range []string{"categories", "books", "sections", "documents"} {
-			request("DELETE", table+"/"+id, "", visitor, 404)
-		}
+		request("DELETE", "documents/"+id+"?expectedBookId="+id, "", visitor, 404)
+		request("DELETE", "books/"+id+"?expectedDocumentCount=1", "", visitor, 404)
+		request("DELETE", "categories/"+id, "", visitor, 404)
+		request("DELETE", "sections/"+id, "", visitor, 404)
 	}
 	// 站长访问其他作者的手册，必须遵守与访客相同的密码和隐藏规则。
 	request("PUT", "books/2/permission", `{"permission":"password","password":"secret"}`, member, 200)

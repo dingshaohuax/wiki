@@ -3,6 +3,7 @@ package library
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -42,6 +43,15 @@ func loadUserProfile(db *gorm.DB, userID int64) (Profile, error) {
 }
 
 const guestbookKeySQL = "coalesce(nullif(legacy_guestbook, ''), id::text)"
+
+// 只接受实际使用数字页面键的留言板。
+func LoadGuestbookByID(db *gorm.DB, key string) (Profile, error) {
+	id, err := strconv.ParseInt(key, 10, 64)
+	if err != nil || id < 1 {
+		return Profile{}, gorm.ErrRecordNotFound
+	}
+	return loadUserProfile(db.Where(guestbookKeySQL+" = ?", key), id)
+}
 
 func loadProfile(db *gorm.DB) (Profile, error) {
 	var p Profile

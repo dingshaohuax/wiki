@@ -1,12 +1,12 @@
 import { useProfileColor } from '../components/ReaderTheme'
-import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
 import useInfiniteScroll from 'react-infinite-scroll-hook'
 import { Link, NavLink, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import {
   LuArrowLeft, LuArrowRight, LuBookOpen, LuBookPlus, LuCheck, LuChevronDown, LuClock3, LuEyeOff, LuFilePenLine, LuFilePlus2,
   LuFileText, LuFolder, LuFolderPlus, LuFolders, LuLockKeyhole, LuPencil, LuShare2,
 } from 'react-icons/lu'
-import { commentConfig, permissionOf, profileBooksURL, request, type Library as Catalog, type RecentDocument, type Session } from '../api/wiki'
+import { commentConfig, getLibrary, permissionOf, profileBooksURL, request, type Library as Catalog, type RecentDocument, type Session } from '../api/wiki'
 import { bookURL, documentURL, guestbookURL } from '../api/paths'
 import { isSvgCover } from '../api/upload'
 import CatalogDialog, { type Edit } from '../components/CatalogDialog'
@@ -43,8 +43,7 @@ export default function Library({ username, session, search, page, dark }: {
   const [creating, setCreating] = useState(false)
   function load() {
     setError('')
-    const query = username ? '?username=' + encodeURIComponent(username) : ''
-    request<Catalog>('/api/library' + query).then(setData).catch(e => setError(e.message))
+    getLibrary(username, catalog ? 'full' : 'summary').then(setData).catch(e => setError(e.message))
   }
   useEffect(load, [])
   useProfileColor(data?.profile?.themeColor)
@@ -56,18 +55,20 @@ export default function Library({ username, session, search, page, dark }: {
     if (username) return () => syncDocumentPage()
   }, [username])
 
+  const mine = !!session.userId && session.userId === data?.profile?.id
+  const published = page === 'recent'
+  const q = search.trim().toLowerCase()
+  // 最近发布可与主页统计并行请求，统计返回后保留同一份分页状态。
+  const recent = published && <RecentDocuments key={q} username={username} query={q} from={from} mine={mine} />
   if (!data) return error
     ? <div className="notice" role="alert">{error} <button className="btn" onClick={load}>重试</button></div>
-    : <progress className="library-progress" aria-label="正在加载知识库" />
-  const { categories, books, standalone, profile } = data
-  const mine = !!session.userId && session.userId === profile?.id
-  const published = page === 'recent'
+    : <main className="wrap library"><progress className="library-progress" aria-label="正在加载知识库" />{recent}</main>
+  const { categories, books, standalone, profile, stats } = data
   const active = categories.find(c => c.id === Number(categoryId))
   const bannerProfile = active ? undefined : profile
   const collection = active ? books.filter(b => b.categoryId === active.id) : books
   const documents = active ? standalone.filter(d => d.categoryId === active.id) : standalone
-  const q = search.trim().toLowerCase()
-  const total = collection.reduce((n, b) => n + b.documentCount, documents.length)
+  const total = stats?.documents ?? collection.reduce((n, b) => n + b.documentCount, documents.length)
   const groups = catalog ? catalogGroups({
     categories: active ? [active] : categories, books: collection, standalone: documents,
   }, q, kind, mine) : []
@@ -79,11 +80,17 @@ export default function Library({ username, session, search, page, dark }: {
     setParams(next, { replace: true, preventScrollReset: true })
   }
 
-  async function write() {
+  async function startCreation(kind: 'book' | 'document') {
     if (creating) return
     setError('')
     setCreating(true)
     try {
+      if (kind === 'book') {
+        // 从主页新建手册时再取分类选项和默认排序。
+        if (!catalog) setData({ ...await getLibrary(username, 'locations'), stats })
+        setEdit({ kind })
+        return
+      }
       const doc = await request<{ id: number }>('/api/documents', 'POST', {
         title: untitled, content: '', categoryId: active?.id,
       })
@@ -159,6 +166,7 @@ export default function Library({ username, session, search, page, dark }: {
     </section>
   }
 
+  const write = () => startCreation('document')
   const create = mine && <div className="library-create">
     <button className="btn primary" disabled={creating} onClick={write}><LuFilePenLine />写文档</button>
     <button className="btn primary" disabled={creating} popoverTarget="library-new" aria-label="新建" title="新建">
@@ -167,7 +175,7 @@ export default function Library({ username, session, search, page, dark }: {
     <div id="library-new" className="reader-menu" popover="auto" role="group" aria-label="新建"
       onClick={e => e.currentTarget.hidePopover()}>
       <button onClick={write}><LuFilePlus2 />新建文档</button>
-      <button onClick={() => setEdit({ kind: 'book' })}><LuBookPlus />新建手册</button>
+      <button onClick={() => startCreation('book')}><LuBookPlus />新建手册</button>
       {!active && <button onClick={() => setEdit({ kind: 'category' })}><LuFolderPlus />新建分类</button>}
     </div>
   </div>
@@ -177,8 +185,8 @@ export default function Library({ username, session, search, page, dark }: {
       image={active?.cover ?? profile?.banner} category={!!active} profile={bannerProfile}
       profileAction={username && !categoryId && <ShareProfile username={username} />}>
       <div className="stats">
-        {!active && renderStat(<LuFolders />, categories.length, '个分类')}
-        {renderStat(<LuBookOpen />, collection.length, '本手册')}
+        {!active && renderStat(<LuFolders />, stats?.categories ?? categories.length, '个分类')}
+        {renderStat(<LuBookOpen />, stats?.books ?? collection.length, '本手册')}
         {renderStat(<LuFileText />, total, '篇文档')}
       </div>
     </SiteBanner>
@@ -204,8 +212,7 @@ export default function Library({ username, session, search, page, dark }: {
     {error && <div className="notice" role="alert">{error} <button className="btn" onClick={load}>重试</button></div>}
     {mine && page === 'recent' && !q && !total ? <LibraryStatus icon="document" title="开始写第一篇文档">
       <button className="btn" disabled={creating} onClick={write}><LuFilePlus2 />新建文档</button>
-    </LibraryStatus> : page === 'recent' &&
-      <RecentDocuments key={q} catalog={data} username={username} query={q} from={from} mine={mine} />}
+    </LibraryStatus> : recent}
     {guestbook && (comments
       ? <Comments {...comments} dark={dark} guestbookOwner={username} guestbookKey={profile?.guestbookKey} />
       : <p className="notice">留言板暂未开放。</p>)}
@@ -222,7 +229,7 @@ export default function Library({ username, session, search, page, dark }: {
       done={id => {
         setEdit(undefined)
         void navigate(edit.item ? booksLink(id) : profileBooksURL(username, id), { replace: true })
-        load()
+        if (catalog) load()
       }} />}
   </main>
 }
@@ -288,16 +295,9 @@ const publishedTime = new Intl.DateTimeFormat('zh-CN', {
   year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
 })
 
-function RecentDocuments({ catalog, username, query, from, mine }: {
-  catalog: Catalog; username: string; query: string; from: string; mine: boolean
+function RecentDocuments({ username, query, from, mine }: {
+  username: string; query: string; from: string; mine: boolean
 }) {
-  const categoryNames = useMemo(() => {
-    const names = new Map(catalog.categories.map(c => [c.id, c.name]))
-    const byItem = new Map<string | number, string | undefined>()
-    for (const b of catalog.books) byItem.set(bookURL(b.username, b.path), names.get(b.categoryId))
-    for (const d of catalog.standalone) byItem.set(d.id, names.get(d.categoryId ?? 0))
-    return byItem
-  }, [catalog])
   const [docs, setDocs] = useState<RecentDocument[]>([])
   const [cursor, setCursor] = useState('')
   const [loading, setLoading] = useState(true)
@@ -338,7 +338,6 @@ function RecentDocuments({ catalog, username, query, from, mine }: {
     <ul className="recent-docs" aria-label="最近发布">
       {docs.map(d => {
         const date = d.createdAt ?? d.updatedAt
-        const category = categoryNames.get(d.bookPath ? bookURL(d.username, d.bookPath) : d.id)
         const url = d.bookPath ? documentURL(d.username, d.bookPath, d.slug || d.id) : '/article/' + d.id
         const cover = d.bookCover
         const image = d.image || cover
@@ -348,7 +347,7 @@ function RecentDocuments({ catalog, username, query, from, mine }: {
             {d.excerpt && <p>{d.excerpt}</p>}
             <div className="post-meta">
               <span>
-                {category && <><LuFolder title="分类" />{category}<span className="meta-separator" aria-hidden>.</span></>}
+                {d.categoryName && <><LuFolder title="分类" />{d.categoryName}<span className="meta-separator" aria-hidden>.</span></>}
                 {d.bookPath ? <><LuBookOpen title="手册" />{d.bookTitle}</> : <><LuFileText />独立文档</>}
               </span>
               {!username && <span>@{d.username}</span>}

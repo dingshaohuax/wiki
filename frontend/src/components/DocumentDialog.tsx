@@ -38,8 +38,8 @@ export default function DocumentDialog({ action, base, busy, error, onConfirm, o
             <p className="chapter-hint">不复制子文档、评论、密码和自定义路径。</p>
           </div>
           {assetCount > 0 && <div>
-            <p><LuFiles aria-hidden="true" /><strong>{assetCount} 项站内资源跟随副本权限</strong></p>
-            <p className="chapter-hint">副本使用独立地址，删除来源文档后仍可访问。云端文件仍共用，直接删除会影响所有引用。</p>
+            <p><LuFiles aria-hidden="true" /><strong>{assetCount} 项站内资源</strong></p>
+            <p className="chapter-hint">本人的资源跟随副本权限，仍共用云端文件。其他作者的资源保留原链接，访问权限由来源文档决定。</p>
           </div>}
           {externalCount > 0 && <div>
             <p><LuLink2 aria-hidden="true" /><strong>{externalCount} 项资源保留原链接</strong></p>

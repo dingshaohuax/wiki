@@ -59,7 +59,8 @@ type MoveDocument struct {
 }
 
 type DocumentSlug struct {
-	Slug string `json:"slug"`
+	Slug           string `json:"slug"`
+	ExpectedBookID int64  `json:"expectedBookId" minimum:"1"`
 }
 
 type DocumentVisibility struct {
@@ -329,7 +330,7 @@ func duplicateDocument(db *gorm.DB, id int64, input DuplicateDocument) (Duplicat
 	if err := db.Raw("SELECT nextval(pg_get_serial_sequence('documents', 'id'))").Scan(&targetID).Error; err != nil {
 		return result, err
 	}
-	content, err := resolveDuplicateAssets(targetID, input.Content)
+	content, err := resolveDuplicateAssets(db, id, targetID, input.Content)
 	if err != nil {
 		return result, err
 	}
@@ -391,25 +392,36 @@ func normalizeSlug(value string) string {
 	return norm.NFC.String(cases.Lower(language.Und).String(clean))
 }
 
-func setSlug(db *gorm.DB, id int64, value string) (DocumentSummary, error) {
+func setSlug(db *gorm.DB, id int64, input DocumentSlug) (DocumentSummary, error) {
 	var doc DocumentSummary
-	slug := normalizeSlug(value)
+	slug := normalizeSlug(input.Slug)
 	if slug != "" && (utf8.RuneCountInString(slug) > 80 || !slugPattern.MatchString(slug) || strings.Trim(slug, "0123456789") == "") {
 		return doc, huma.Error422UnprocessableEntity("路径最多 80 字，可用文字、数字和短横线，不能为纯数字")
 	}
-	result := db.Raw(`UPDATE documents SET slug = nullif(?, '') WHERE id = ? AND user_id = ? AND book_id IS NOT NULL`+returningSummary, slug, id, auth.UserID(db.Statement.Context)).Scan(&doc)
+	userID := auth.UserID(db.Statement.Context)
+	result := db.Raw(`UPDATE documents SET slug = nullif(?, '') WHERE id = ? AND user_id = ? AND book_id = ?`+returningSummary,
+		slug, id, userID, input.ExpectedBookID).Scan(&doc)
+	if result.Error == nil && result.RowsAffected == 0 {
+		if err := db.Select("id").Where("user_id = ?", userID).Take(&Document{}, id).Error; err != nil {
+			return doc, err
+		}
+		return doc, huma.Error409Conflict("文档已移到其他位置，请刷新后重新确认")
+	}
 	var pgErr interface{ SQLState() string }
 	if errors.Is(result.Error, gorm.ErrDuplicatedKey) || (errors.As(result.Error, &pgErr) && pgErr.SQLState() == "23505") {
 		return doc, huma.Error409Conflict("本手册已使用这个文档路径")
 	}
-	return doc, affected(result)
+	return doc, result.Error
 }
 
-func deleteDocument(db *gorm.DB, id int64, cascade bool) error {
+func deleteDocument(db *gorm.DB, id, expectedBookID int64, cascade bool) error {
 	return db.Transaction(func(tx *gorm.DB) error {
 		doc, err := lockDocument(tx, id, 0)
 		if err != nil {
 			return err
+		}
+		if doc.BookID != expectedBookID {
+			return huma.Error409Conflict("文档已移到其他位置，请刷新后重新确认")
 		}
 		if !cascade && doc.BookID != 0 {
 			children, err := hasChildren(tx, doc)
@@ -417,7 +429,7 @@ func deleteDocument(db *gorm.DB, id int64, cascade bool) error {
 				return err
 			}
 			if children {
-				return huma.Error409Conflict("文档包含子文档，请确认是否一起删除")
+				return huma.Error409Conflict("文档包含子文档，请刷新目录后确认是否一起删除")
 			}
 		}
 		return affected(tx.Delete(&Document{}, id))

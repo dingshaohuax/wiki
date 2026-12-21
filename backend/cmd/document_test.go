@@ -77,8 +77,15 @@ func TestDocumentSEO(t *testing.T) {
 		!strings.Contains(res.Body.String(), `rel="canonical" href="https://wiki.example.com/guestbook/owner"`) {
 		t.Errorf("个人留言板应使用作者的标题和独立地址：%d %s", res.Code, res.Body)
 	}
-	if get("/guestbook/missing").Code != http.StatusNotFound {
-		t.Error("不存在的用户不能开设留言板")
+	for _, path := range []string{"/guestbook/missing", "/guestbook/01", "/guestbook/2"} {
+		if get(path).Code != http.StatusNotFound {
+			t.Errorf("无效或不存在的留言板地址 %s 应返回 404", path)
+		}
+	}
+	res = get("/guestbook/1?atk_comment=3&atk_notify_key=a%2Bb&other=ignore")
+	if loc := res.Header().Get("Location"); res.Code != http.StatusFound || res.Header().Get("Cache-Control") != "no-store" ||
+		loc != "/guestbook/owner?atk_comment=3&atk_notify_key=a%2Bb" || get(loc).Code != http.StatusOK {
+		t.Fatalf("留言板通知应携带通知参数跳转到作者的当前地址，得到 %d %s", res.Code, loc)
 	}
 	for _, path := range []string{"/owner/vue/1?atk_comment=3", "/owner/vue/" + slug} {
 		res := get(path)
@@ -234,6 +241,9 @@ func TestDocumentSEO(t *testing.T) {
 		if res.Code != http.StatusNotFound || res.Header().Get("X-Robots-Tag") != "noindex" || strings.Contains(res.Body.String(), "<article") {
 			t.Errorf("GET %s 不应显示不存在或受限的内容", path)
 		}
+	}
+	if res := get("/guestbook/2"); res.Code != http.StatusFound || res.Header().Get("Location") != "/guestbook/apix" {
+		t.Errorf("成员的数字留言板键应跳转到本人地址，得到 %d %s", res.Code, res.Header().Get("Location"))
 	}
 	if res := get("/owner/private"); res.Code != 200 || res.Header().Get("X-Robots-Tag") != "noindex" || strings.Contains(res.Body.String(), "内部手册") {
 		t.Fatal("隐藏手册应只返回前端入口")

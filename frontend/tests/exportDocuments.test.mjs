@@ -53,6 +53,33 @@ test('单篇导出保留格式、代码和外链，只下载同源站内附件�
   assert.equal(strFromU8(files['文档.md']), text('assets/1/%E5%9B%BE%20%23%2B%25_%28100%25%29.webp', 'assets/2/report.pdf'))
 })
 
+test('附件下载地址和预览地址只打包一次，保留查询参数和锚点', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => binary())
+  const files = await archive([article(`[下载](${asset}/download?v=2#page=3) [预览](${asset})`)])
+  assert.deepEqual(fetch.mock.calls.map(c => c.arguments[0]), [asset + '/download'])
+  assert.equal(strFromU8(files['文档.md']), '[下载](assets/1/report.pdf?v=2#page=3) [预览](assets/1/report.pdf)')
+})
+
+test('跨章节附件只有在来源公开且正文仍引用该文件时才按公开导入', async t => {
+  t.mock.method(globalThis, 'fetch', async url => url === asset + '/download' ? binary() :
+    Response.json({ url: asset.replace('/doc-7/', '/import/'), size: bytes.length, contentType: 'application/pdf' }))
+  const ref = { ...article(`[引用](${asset})`), id: 8, visible: true }
+  const source = { ...article(`[原件](${asset})`), title: '原件', visible: true }
+  const parent = { ...article('上级'), id: 9, title: '上级', passwordProtected: true, visible: true }
+  for (const [sources, hidden] of [
+    [[source], false],
+    [[{ ...source, visible: false }], true],
+    [[{ ...source, passwordProtected: true }], true],
+    [[parent, { ...source, parentId: 9 }], true],
+    [[{ ...source, content: asset + '.bak' }], true],
+    [[], true],
+  ]) {
+    const zip = await exportDocuments([ref, ...sources], origin, () => {}, new AbortController().signal)
+    const { documents } = await readDocuments(new File([zip], '备份.zip'))
+    assert.equal(!!documents[0].hidden, hidden, JSON.stringify(sources))
+  }
+})
+
 test('章节导出按目录先序排列，数字链接、独立阅读和中文 Slug 转成相对路径', async t => {
   t.mock.method(globalThis, 'fetch', async () => binary())
   const chapters = [
@@ -123,7 +150,7 @@ test('ZIP 往返保留中文标题、章节互链、共享图片和附件卡片�
     return Response.json({ url: original.replace('/doc-7/', '/import/') })
   })
   const docs = [
-    article(`[查看](/article/8#简介)\n\n![图](${image})`),
+    { ...article(`[查看](/article/8#简介)\n\n![图](${image})\n\n[资料](${asset})`), visible: true },
     { id: 8, parentId: 7, title: '示例 (1)', content: `<img src="${image}" width="120">\n\n[附件](${asset} "attachment")` },
   ]
   const blob = await exportDocuments(docs, origin, () => {}, new AbortController().signal)
@@ -134,9 +161,10 @@ test('ZIP 往返保留中文标题、章节互链、共享图片和附件卡片�
   ])
   assert.deepEqual(result.missing, [])
   assert.equal(result.assetCount, 2)
+  assert.ok(result.documents.every(doc => !doc.hidden))
   assert.deepEqual(result.documents.map(doc => [doc.title, doc.parentIndex]), [['文档', null], ['示例 (1)', 0]])
   const [parent, child] = result.documents.map(doc => doc.content.replace(/\0(\d+)\0/g, (_, n) => String(80 + Number(n))))
-  assert.equal(parent, docs[0].content.replace('/article/8', '/article/81').replace('doc-7', 'doc-80'))
+  assert.equal(parent, docs[0].content.replace('/article/8', '/article/81').replaceAll('doc-7', 'doc-80'))
   assert.equal(child, docs[1].content.replaceAll('doc-7', 'doc-81'))
 })
 
@@ -148,6 +176,7 @@ test('整本导出使用移动后的层级和新 Slug，保留当前草稿及上
     { id: 7, title: '旧标题', parentId: 8, visible: true, slug: 'new' },
   ]
   const fetch = t.mock.method(globalThis, 'fetch', async url => {
+    if (url === '/api/books/guide?username=alice') return Response.json({ book, documents: chapters })
     assert.equal(url, '/api/documents/8')
     return Response.json({ ...chapters[0], content: '[下级](/alice/guide/new)' })
   })
@@ -156,7 +185,7 @@ test('整本导出使用移动后的层级和新 Slug，保留当前草稿及上
   const docs = await readExportArticles(current, { book, chapters, restricted: true }, () => {}, signal)
   const zip = await exportDocuments(docs, origin, () => {}, signal, book)
   const { documents } = await readDocuments(new File([zip], '整本.zip'))
-  assert.equal(fetch.mock.callCount(), 1)
+  assert.equal(fetch.mock.callCount(), 2)
   assert.deepEqual(documents, [
     { title: '上级', parentIndex: null, hidden: true, content: '[下级](/article/\x001\x00)' },
     { title: '文档', parentIndex: 0, content: '尚未保存' },
@@ -166,12 +195,51 @@ test('整本导出使用移动后的层级和新 Slug，保留当前草稿及上
   assert.equal(single.slug, 'new')
 })
 
+test('旧窗口导出保留草稿，按最新的当前章、上级和手册权限隐藏', async t => {
+  const book = { id: 1, username: 'alice', path: 'guide', visible: true }
+  const parent = { ...article('上级'), bookId: 1, visible: true }
+  const child = { ...parent, id: 8, parentId: 7, title: '子章' }
+  const chapters = [parent, child]
+  const draft = articleForExport(child, { ...child, visible: false, content: '隐藏后编辑的草稿' })
+  const manual = { book, documents: [parent, { ...child, visible: false }] }
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (url === '/api/documents/7') return Response.json(parent)
+    assert.equal(url, '/api/books/guide?username=alice')
+    return Response.json(manual)
+  })
+  const { signal } = new AbortController()
+  const read = chapters => readExportArticles(draft, { book, chapters, restricted: false }, () => {}, signal)
+  const zip = await exportDocuments(await read(chapters), origin, () => {}, signal, book)
+  const { documents } = await readDocuments(new File([zip], '整本.zip'))
+  assert.equal(documents[1].content, '隐藏后编辑的草稿')
+  assert.equal(documents[1].hidden, true)
+  manual.documents = [{ ...parent, passwordProtected: true }, child]
+  assert.equal((await read())[0].visible, false)
+  manual.documents = chapters
+  manual.book = { ...book, visible: false }
+  assert.equal((await read(chapters))[0].visible, false)
+  manual.documents = [parent, { ...child, parentId: null }]
+  await assert.rejects(read(chapters), /目录已变更/)
+})
+
 test('读取其他章节时发现父级已变化，停止导出以免丢失继承权限', async t => {
   const draft = { ...article('上级'), visible: false }
   const child = { id: 8, parentId: 7, title: '章节', visible: true }
   t.mock.method(globalThis, 'fetch', async () => Response.json({ ...child, parentId: 9, content: '正文' }))
   const options = { chapters: [draft, child], restricted: true }
   await assert.rejects(readExportArticles(draft, options, () => {}, new AbortController().signal), /目录已变更/)
+})
+
+test('顶层章节移到其他手册或成为独立文档后，旧目录不能导出新正文', async t => {
+  const draft = { ...article('草稿'), bookId: 1, visible: true }
+  const leaf = { ...draft, id: 8, title: '其他章节' }
+  const options = { chapters: [draft, leaf], restricted: false }
+  const { signal } = new AbortController()
+  for (const bookId of [2, 0]) {
+    const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ ...leaf, bookId, content: '移走后写入的正文' }))
+    await assert.rejects(readExportArticles(draft, options, () => {}, signal), /目录已变更/)
+    fetch.mock.restore()
+  }
 })
 
 test('重命名 ZIP 后仍恢复原标题，隐藏和密码文档都按隐藏导入', async () => {

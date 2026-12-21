@@ -121,7 +121,8 @@ BEGIN
     END IF;
 END $$;
 
-CREATE INDEX IF NOT EXISTS documents_owner_category_idx ON documents(user_id, category_id, id) WHERE book_id IS NULL;
+-- 清理附件按作者查全部文档，独立文档目录还会限定 book_id IS NULL 和分类。
+CREATE INDEX IF NOT EXISTS documents_owner_category_idx ON documents(user_id, book_id, category_id);
 CREATE INDEX IF NOT EXISTS documents_order_idx ON documents(book_id, position, id);
 CREATE INDEX IF NOT EXISTS documents_parent_idx ON documents(book_id, parent_id, position, id);
 CREATE INDEX IF NOT EXISTS documents_recent_idx

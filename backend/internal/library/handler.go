@@ -49,8 +49,15 @@ type CatalogDocument struct {
 	Username string `json:"username"`
 }
 
+type CatalogStats struct {
+	Categories int64 `json:"categories"`
+	Books      int64 `json:"books"`
+	Documents  int64 `json:"documents"`
+}
+
 type Catalog struct {
 	Profile    *Profile          `json:"profile,omitempty"`
+	Stats      *CatalogStats     `json:"stats,omitempty"`
 	Categories []Category        `json:"categories"`
 	Books      []CatalogBook     `json:"books"`
 	Standalone []CatalogDocument `json:"standalone"`
@@ -116,9 +123,11 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 	api.UseMiddleware(withReader)
 	type catalogInput struct {
 		Username string `query:"username" maxLength:"32"`
+		View     string `query:"view" enum:"full,summary,locations" default:"full"`
 	}
 	huma.Get(api, "/api/library", func(ctx context.Context, in *catalogInput) (*body[Catalog], error) {
 		var out body[Catalog]
+		out.Body = Catalog{Categories: []Category{}, Books: []CatalogBook{}, Standalone: []CatalogDocument{}}
 		q := db.WithContext(ctx)
 		books := q.Model(&Book{})
 		categories := q.Model(&Category{})
@@ -140,15 +149,26 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 			standalone = standalone.Where(listed)
 			count = count.Where(visibleDocument)
 		}
+		// 主页和留言板只展示统计，沿用完整目录的可见范围。
+		if in.View == "summary" {
+			out.Body.Stats = &CatalogStats{}
+			err := books.Select(`(?) AS categories, count(*) AS books,
+				coalesce(sum((?)), 0) + (?) AS documents`,
+				categories.Select("count(*)"), count, standalone.Select("count(*)")).Scan(out.Body.Stats).Error
+			return &out, httpError(err)
+		}
 		if err := categories.Order("id").Find(&out.Body.Categories).Error; err != nil {
 			return nil, httpError(err)
+		}
+		books = books.Order("position, id")
+		if in.View == "locations" {
+			return &out, httpError(books.Select(bookFields).Find(&out.Body.Books).Error)
 		}
 		if err := standalone.Select(summaryFields + ", (SELECT username FROM users WHERE id = documents.user_id) AS username").
 			Order("updated_at DESC, id DESC").Find(&out.Body.Standalone).Error; err != nil {
 			return nil, httpError(err)
 		}
-		err := books.Select(bookFields+", (?) AS document_count", count).
-			Order("position, id").Find(&out.Body.Books).Error
+		err := books.Select(bookFields+", (?) AS document_count", count).Find(&out.Body.Books).Error
 		return &out, httpError(err)
 	})
 
@@ -286,8 +306,25 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 	huma.Put(member, "/api/books/{id}", func(ctx context.Context, in *update[BookInput]) (*body[Book], error) {
 		return saveBook(db.WithContext(ctx), in.ID, in.Body)
 	})
-	huma.Delete(member, "/api/books/{id}", func(ctx context.Context, in *itemID) (*struct{}, error) {
-		return nil, affected(db.WithContext(ctx).Where("user_id = ?", auth.UserID(ctx)).Delete(&Book{}, in.ID))
+	type deleteBookInput struct {
+		ID                    int64 `path:"id" minimum:"1"`
+		ExpectedDocumentCount int64 `query:"expectedDocumentCount" required:"true" minimum:"0" doc:"确认删除时看到的文档总数"`
+	}
+	huma.Delete(member, "/api/books/{id}", func(ctx context.Context, in *deleteBookInput) (*struct{}, error) {
+		err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			if _, err := lockBook(tx, "book", in.ID); err != nil {
+				return err
+			}
+			var count int64
+			if err := tx.Model(&Document{}).Where("book_id = ?", in.ID).Count(&count).Error; err != nil {
+				return err
+			}
+			if count != in.ExpectedDocumentCount {
+				return huma.Error409Conflict("手册内的文档数量已变化，请刷新后重新确认")
+			}
+			return affected(tx.Delete(&Book{}, in.ID))
+		})
+		return nil, httpError(err)
 	})
 
 	allowDocument := func(op *huma.Operation) { op.MaxBodyBytes = 8 << 20 }
@@ -355,7 +392,7 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 		return &body[importResult]{out}, httpError(err)
 	}, created, func(op *huma.Operation) { op.MaxBodyBytes = 32 << 20 })
 	huma.Put(member, "/api/documents/{id}/slug", func(ctx context.Context, in *update[DocumentSlug]) (*body[DocumentSummary], error) {
-		doc, err := setSlug(db.WithContext(ctx), in.ID, in.Body.Slug)
+		doc, err := setSlug(db.WithContext(ctx), in.ID, in.Body)
 		return &body[DocumentSummary]{doc}, httpError(err)
 	})
 	huma.Put(member, "/api/documents/{id}/visibility", func(ctx context.Context, in *update[DocumentVisibility]) (*body[DocumentSummary], error) {
@@ -366,11 +403,12 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 		return &out, affected(result)
 	})
 	type deleteDocumentInput struct {
-		ID      int64 `path:"id" minimum:"1"`
-		Cascade bool  `query:"cascade"`
+		ID             int64 `path:"id" minimum:"1"`
+		Cascade        bool  `query:"cascade"`
+		ExpectedBookID int64 `query:"expectedBookId" required:"true" minimum:"0" doc:"删除前看到的手册 ID，独立文档传 0"`
 	}
 	huma.Delete(member, "/api/documents/{id}", func(ctx context.Context, in *deleteDocumentInput) (*struct{}, error) {
-		return nil, httpError(deleteDocument(db.WithContext(ctx), in.ID, in.Cascade))
+		return nil, httpError(deleteDocument(db.WithContext(ctx), in.ID, in.ExpectedBookID, in.Cascade))
 	})
 	return registerCleanup(admin, db, storage)
 }

@@ -1,7 +1,7 @@
 import { EditorDialog } from '@dingshaohuax/md-editor'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { LuBookOpen, LuCheck, LuChevronRight, LuFileText, LuFolder, LuInbox, LuSearch, LuX } from 'react-icons/lu'
-import { request, type Book, type DocumentSummary, type Library, type Permission } from '../api/wiki'
+import { getLibrary, type Book, type DocumentSummary, type Library, type Permission } from '../api/wiki'
 import { PasswordField, passwordError, PermissionOptions } from './Permission'
 import { placementGroups } from '../pages/catalog'
 import { resolvePlacement, type Placement } from '../pages/documentTree'
@@ -88,7 +88,7 @@ export default function PlacementDialog({ username, node, book, inherited, busy,
   }, [reviewing])
   useEffect(() => {
     const controller = new AbortController()
-    request<Library>('/api/library?username=' + encodeURIComponent(username), 'GET', undefined, controller.signal)
+    getLibrary(username, 'locations', controller.signal)
       .then(result => { if (!controller.signal.aborted) setCatalog(result) })
       .catch(e => { if (!controller.signal.aborted) setLoadError(e.message) })
     return () => controller.abort()

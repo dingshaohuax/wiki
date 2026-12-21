@@ -21,5 +21,5 @@ BEGIN
     END IF;
 END $$;
 
-CREATE INDEX IF NOT EXISTS documents_owner_category_idx ON documents(user_id, category_id, id) WHERE book_id IS NULL;
+CREATE INDEX IF NOT EXISTS documents_owner_category_idx ON documents(user_id, book_id, category_id);
 COMMIT;

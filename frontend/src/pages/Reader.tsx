@@ -5,7 +5,7 @@ import {
   LuArrowLeft, LuArrowRight, LuBookOpen, LuChevronDown, LuEllipsis, LuEyeOff, LuFilePlus2, LuFiles,
   LuFolder, LuFolderInput, LuListPlus, LuPlus, LuTrash2,
 } from 'react-icons/lu'
-import { commentConfig, permissionOf, profileBooksURL, request, type Access, type Article, type Book, type BookSection, type DocumentNode, type DocumentSummary, type Library, type Permission, type Session } from '../api/wiki'
+import { bookEndpoint, commentConfig, getLibrary, permissionOf, profileBooksURL, request, type Access, type Article, type Book, type BookSection, type DocumentNode, type DocumentSummary, type Permission, type Session } from '../api/wiki'
 import { bookURL, documentURL, guestbookURL } from '../api/paths'
 import { isSvgCover, uploadFile } from '../api/upload'
 import useAssetAction from '../components/useAssetAction'
@@ -39,8 +39,12 @@ type Action = DocumentAction | PermissionAction | SectionAction | { type: 'place
 type Operation = { state: 'saving' | 'error' | 'feedback'; message: string } | { state: 'saved'; savedAt: number }
 type RichSnapshot = { raw: string; rendered: string }
 
-function getArticle(id: number, editing: boolean) {
-  return request<Article>(`/api/documents/${id}${editing ? '' : '?readonly=true'}`)
+async function getArticle(chapter: DocumentSummary, editing: boolean) {
+  const doc = await request<Article>(`/api/documents/${chapter.id}${editing ? '' : '?readonly=true'}`)
+  if (doc.bookId !== chapter.bookId || doc.parentId !== chapter.parentId || permissionOf(doc) !== permissionOf(chapter)) {
+    throw Object.assign(new Error('文档位置或权限已变化，请刷新后重试。'), { status: 409 })
+  }
+  return doc
 }
 
 function inheritedHint(book: Book, documents: DocumentSummary[], node: DocumentNode) {
@@ -116,7 +120,7 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
   const editing = mode !== 'read'
   const source = mode === 'source'
   const base = standalone ? '/article' : bookURL(username, path)
-  const endpoint = `/api/books/${encodeURIComponent(path ?? '')}?username=${encodeURIComponent(username)}`
+  const endpoint = bookEndpoint(username, path ?? '')
   const name = article?.title.trim() || untitled
 
   const { directory, roots, documents, index } = useMemo(() => {
@@ -174,7 +178,7 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
     }
     // 切换读写时，目录仍包含当前文档就保留编辑器和撤销记录。
     const cached = chapter && (chapter.id === existing?.id ? existing : takeInitialDocument(chapter))
-    const doc = chapter && (cached ?? await getArticle(chapter.id, editing && manual.canEdit))
+    const doc = chapter && (cached ?? await getArticle(chapter, editing && manual.canEdit))
     return { manual, doc, error: key && !doc ? unavailable : '' }
   }
 
@@ -206,7 +210,7 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
         setLoading({ id, slow: true })
         window.scrollTo(0, 0)
       }, 600)
-      const doc = await getArticle(id, editing)
+      const doc = await getArticle(target, editing)
       if (active) prepared.current = doc
       return true
     }
@@ -218,7 +222,7 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
       }).catch(e => {
         if (!active) return
         // 只读目录中的文档可能刚被隐藏或设了密码，切到目标链接后重新获取目录。
-        if (!editing && (e.status === 404 || e.status === 403)) blocker.proceed()
+        if (!editing && (e.status === 404 || e.status === 403 || e.status === 409)) blocker.proceed()
         else {
           blocker.reset()
           setError(e.message)
@@ -576,8 +580,7 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
       if (!await flush()) return
       if (type === 'placement') return ask({ type, node })
       // 菜单也能复制未打开的章节。统一读取保存后的正文和版本，供确认和提交使用。
-      const doc = await getArticle(node.id, true)
-      if (doc.bookId !== node.bookId) throw new Error('文档已移至其他位置，请刷新后重试。')
+      const doc = await getArticle(node, true)
       const draft = duplicateContent(doc.content, window.location.origin)
       ask({ type: 'duplicate', node: { ...node, title: doc.title, version: doc.version }, draft })
     } catch (e) {
@@ -606,7 +609,8 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
     setDialogError('')
     try {
       const moved = await request<DocumentSummary>(`/api/documents/${node.id}/placement`, 'PUT', {
-        bookId: target?.id, categoryId: category?.id, version: node.version, expectedPermission: permissionOf(node), access, password,
+        bookId: target?.id, categoryId: category?.id, version: node.version, access, password,
+        expectedPermission: permissionOf(node), expectedTargetPermission: target && permissionOf(target),
       })
       setDialog(undefined)
       if (standalone && !target) {
@@ -676,7 +680,7 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
         return
       }
       if (type === 'slug') {
-        const result = await request<DocumentSummary>(url + '/slug', 'PUT', { slug })
+        const result = await request<DocumentSummary>(url + '/slug', 'PUT', { slug, expectedBookId: node.bookId })
         setPage(prev => prev && { ...prev, documents: prev.documents.map(d =>
           d.id === node.id ? { ...d, slug: result.slug } : d) })
         setOperation({ state: 'feedback', message: '链接已更新' })
@@ -690,7 +694,7 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
         setDialog(undefined)
         return
       }
-      await request(url + (node.children.length ? '?cascade=true' : ''), 'DELETE')
+      await request(`${url}?expectedBookId=${node.bookId}&cascade=${node.children.length > 0}`, 'DELETE')
       if (standalone) {
         void navigate(from, { replace: true })
         return
@@ -706,10 +710,7 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
       replaceChapter(next)
       show()
     } catch (e) {
-      const err = e as Error & { status?: number }
-      if (type === 'delete' && err.status === 409) {
-        setDialogError('子文档已变化，请刷新目录后重新确认。')
-      } else setDialogError(err.message)
+      setDialogError((e as Error).message)
     } finally {
       setBusy(false)
     }
@@ -719,10 +720,10 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
     setDialog(undefined)
     if (!article) return
     setBusy(true)
-    getArticle(article.id, editing).then(async doc => {
+    request<Article>(`/api/documents/${article.id}`).then(async doc => {
       // 另一个窗口可能已把本文移入或移出手册，不能套用旧目录的归属和权限。
       if (doc.bookId !== article.bookId || standalone) {
-        const catalog = await request<Library>('/api/library?username=' + encodeURIComponent(username))
+        const catalog = await getLibrary(username, 'locations')
         if (doc.bookId) {
           const destination = catalog.books.find(item => item.id === doc.bookId)
           if (!destination) throw new Error('无法找到目标手册，请刷新页面。')
@@ -731,7 +732,11 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
         if (!standalone) return openMoved(doc)
         const category = catalog.categories.find(item => item.id === doc.categoryId)
         setPage({ documents: [doc], sections: [], canEdit: true, categoryName: category?.name })
-      } else setPage(prev => prev && withTitle(prev, doc))
+      } else {
+        const result = await loadManual(editing, String(doc.id), doc)
+        if (!result.doc) throw new Error('文档位置或权限已变化，请刷新后重试。')
+        setPage(result.manual)
+      }
       show(doc)
     }).catch(e => setError(e.message)).finally(() => setBusy(false))
   }

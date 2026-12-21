@@ -1,12 +1,13 @@
 import { strToU8, Zip, ZipDeflate, ZipPassThrough } from 'fflate'
-import { permissionOf, request, type Article, type Book, type DocumentSummary } from '../api/wiki.ts'
+import { bookEndpoint, permissionOf, request, type Article, type Book, type DocumentSummary } from '../api/wiki.ts'
 import { bookURL } from '../api/paths.ts'
-import { normalizeSlug } from '../pages/documentTree.ts'
+import { chapterPath, normalizeSlug } from '../pages/documentTree.ts'
 import { chapterComment, markdownAttachment } from './zipMetadata.ts'
 import { documentLinks, linkSuffix } from './documentLinks.ts'
 
 const MiB = 1024 * 1024
 const objectName = /^[\w-]{22}_\d{8}-\d{6}_(.+)$/
+const directoryChanged = '手册目录已变更，请保存草稿并刷新后重新导出。'
 
 export type ExportOptions = { book?: Book; chapters?: DocumentSummary[]; restricted: boolean }
 type Progress = (message: string) => void
@@ -17,18 +18,32 @@ export async function readExportArticles(draft: Article, { book, chapters, restr
   if (list.length > 1000) throw new Error('一次最多导出 1,000 篇文档。')
   const articles: Article[] = []
   const encoder = new TextEncoder()
-  const bookRestricted = book && permissionOf(book) !== 'public'
   let size = 0
   for (const item of list) {
     signal.throwIfAborted()
     if (chapters) onProgress(`正在读取文档 ${articles.length + 1}/${list.length}…`)
     const doc = item.id === draft.id ? draft : await request<Article>(`/api/documents/${item.id}`, 'GET', undefined, signal)
-    if (doc.parentId !== item.parentId) throw new Error('手册目录已变更，请保存草稿并刷新后重新导出。')
+    if (doc.bookId !== item.bookId || doc.parentId !== item.parentId) throw new Error(directoryChanged)
     size += encoder.encode(doc.content).length
     if (size > 20 * MiB) throw new Error('正文合计超过 20 MiB，请分批导出。')
-    // 单篇包含继承的限制，整本只需将手册的限制加到顶层文档。
-    const inherited = chapters ? !doc.parentId && bookRestricted : restricted
-    articles.push(inherited || permissionOf(item) !== 'public' ? { ...doc, visible: false } : doc)
+    articles.push({ ...doc, visible: doc.visible && permissionOf(item) === 'public' })
+  }
+  if (!chapters && restricted) articles[0].visible = false
+  // 当前章用的是本地草稿。读完正文再核对一次目录，保留旧窗口和最新目录中较严的限制。
+  if (book) {
+    const manual = await request<{ book: Book; documents: DocumentSummary[] }>(
+      bookEndpoint(book.username, book.path), 'GET', undefined, signal)
+    if (manual.book.id !== book.id) throw new Error(directoryChanged)
+    const latest = new Map(manual.documents.map(d => [d.id, d]))
+    const bookRestricted = permissionOf(book) !== 'public' || permissionOf(manual.book) !== 'public'
+    for (const doc of articles) {
+      const current = latest.get(doc.id)
+      if (!current || current.bookId !== doc.bookId || current.parentId !== doc.parentId) throw new Error(directoryChanged)
+      // 整本导入会恢复层级，单篇导入还要带上全部上级的限制。
+      const path = chapters ? [current] : chapterPath(manual.documents, current)
+      const restrictedByBook = bookRestricted && (!chapters || !doc.parentId)
+      if (restrictedByBook || path.some(d => permissionOf(d) !== 'public')) doc.visible = false
+    }
   }
   return articles
 }
@@ -86,8 +101,14 @@ async function download(path: string, name: string, signal: AbortSignal) {
 function chapterPaths(articles: Article[], book?: Book) {
   const paths = new Map<number, string>()
   const routes = new Map<string, string>()
+  const publicSources = new Map<number, Set<string>>()
   const url = book && bookURL(book.username, book.path)
-  for (const { id, parentId, title, slug } of articles) {
+  for (const doc of articles) {
+    const { id, parentId, title, slug } = doc
+    // 访客只能读取公开来源正文中仍有引用的附件，父章节的限制也会继承。
+    if (articles.length > 1 && permissionOf(doc) === 'public' && (!parentId || publicSources.has(parentId))) {
+      publicSources.set(id, new Set(doc.content.match(/\/api\/assets\/doc-\d+\/[\w.~%-]+/g)))
+    }
     const parent = parentId && paths.get(parentId)
     const base = fileName(title) + (articles.length > 1 ? '-' + id : '')
     const path = (parent ? parent.slice(0, -3) + '/' : '') + base + '.md'
@@ -99,14 +120,14 @@ function chapterPaths(articles: Article[], book?: Book) {
       if (slug) routes.set(`${url}/${normalizeSlug(slug)}`, path)
     }
   }
-  return { paths, routes }
+  return { paths, routes, publicSources }
 }
 
 export async function exportDocuments(articles: Article[], origin: string, onProgress: Progress,
   signal: AbortSignal, book?: Book): Promise<Blob> {
   signal.throwIfAborted()
   if (!articles.length || articles.length > 1000) throw new Error('一次可导出 1 至 1,000 篇文档。')
-  const { paths, routes } = chapterPaths(articles, book)
+  const { paths, routes, publicSources } = chapterPaths(articles, book)
 
   // 二进制附件不再压缩，直接将各段交给 Blob，避免生成整包的临时副本。
   const chunks: BlobPart[] = []
@@ -128,22 +149,27 @@ export async function exportDocuments(articles: Article[], origin: string, onPro
     }
     signal.throwIfAborted()
     const path = paths.get(id)!
+    let hidden = visible === false || !!passwordProtected
     let markdown = '', offset = 0
     for (const { start, end, url } of documentLinks(content)) {
       const link = localLink(url, origin)
       if (!link) continue
-      const asset = /^\/api\/assets\/doc-[1-9]\d*\/([\w.~%-]+)$/.exec(link.pathname)
+      const asset = /^(\/api\/assets\/doc-([1-9]\d*)\/([\w.~%-]+))(?:\/download)?$/.exec(link.pathname)
       let target: string | undefined
       if (asset) {
+        const [, source, docId, ref] = asset
+        const sourceId = Number(docId)
+        // 重导时附件将绑定到引用它的章节。无法确认原件公开时，整章按隐藏导入。
+        if (sourceId !== id && !publicSources.get(sourceId)?.has(source)) hidden = true
         let key: string
-        try { key = assetObject(asset[1]) } catch { throw new Error(`「${title}」中的附件地址无效。`) }
+        try { key = assetObject(ref) } catch { throw new Error(`「${title}」中的附件地址无效。`) }
         target = objects.get(key)
         if (!target) {
           const name = fileName(key.replace(objectName, '$1'))
           target = `assets/${objects.size + 1}/${name}`
           objects.set(key, target)
         }
-        downloads.set(link.pathname, target)
+        downloads.set(source, target)
         if (objects.size + articles.length > 4096) throw new Error('文档和附件合计超过 4,096 项，请分批导出。')
       } else {
         try { target = routes.get(normalizeSlug(decodeURIComponent(link.pathname))) } catch { continue }
@@ -163,7 +189,7 @@ export async function exportDocuments(articles: Article[], origin: string, onPro
     total += strToU8(title).length + bytes.length
     if (total > 20 * MiB) throw new Error('标题和正文合计超过 20 MiB，请分批导出。')
     const entry = new ZipDeflate(path)
-    entry.comment = chapterComment(title, visible === false || !!passwordProtected)
+    entry.comment = chapterComment(title, hidden)
     zip.add(entry)
     entry.push(bytes, true)
   }

@@ -84,6 +84,12 @@ func TestStandaloneDocument(t *testing.T) {
 	request("PUT", placement, `{"categoryId":1,"version":2}`, author, 200)
 	expect(article, author, `"categoryName":"随笔"`, true)
 	expect(catalog, nil, "随笔", false)
+	const summary = catalog + "&view=summary"
+	expect(summary, author, `"stats":{"categories":1,"books":0,"documents":1}`, true)
+	expect(summary, author, "独立笔记", false)
+	expect(summary, nil, `"stats":{"categories":0,"books":0,"documents":0}`, true)
+	expect(catalog+"&view=locations", author, "随笔", true)
+	expect(catalog+"&view=locations", author, "独立笔记", false)
 	request("PUT", permission, `{"permission":"password","password":"reader"}`, author, 200)
 	expect(catalog, nil, "随笔", true)
 	expect(article, nil, `"locked"`, true)
@@ -95,6 +101,7 @@ func TestStandaloneDocument(t *testing.T) {
 	request("PUT", permission, publish, author, 200)
 	expect("library", nil, `"username":"owner"`, true)
 	expect("documents/recent", nil, "独立笔记", true)
+	expect("documents/recent", nil, `"categoryName":"随笔"`, true)
 	expect("rankings", nil, `"books":[]`, true)
 	expect("rankings", nil, "独立笔记", true)
 	if loc := request("GET", "/doc/1?atk_comment=1", "", nil, 302).Header().Get("Location"); loc != "/article/1?atk_comment=1" {
@@ -108,15 +115,25 @@ func TestStandaloneDocument(t *testing.T) {
 	const book = `{"title":"手册","description":"","cover":"","path":"guide","position":0}`
 	request("POST", "books", book, author, 201)
 	expect("books/guide?username=owner", nil, `"categoryId":0`, true)
-	request("PUT", placement, `{"categoryId":1,"bookId":1,"version":3}`, author, 422)
-	request("PUT", placement, `{"bookId":1,"version":3}`, author, 200)
+	request("PUT", placement, `{"categoryId":1,"bookId":1,"version":3,"expectedTargetPermission":"public"}`, author, 422)
+	request("PUT", placement, `{"bookId":1,"version":3}`, author, 422)
+	request("PUT", placement, `{"bookId":1,"version":3,"expectedTargetPermission":"public"}`, author, 200)
+	// 另一个窗口仍把它当作独立文档。省略或伪造归属不能跳过检查。
+	request("DELETE", "documents/1", "", author, 422)
+	request("DELETE", "documents/1?expectedBookId=-1", "", author, 422)
+	request("DELETE", "documents/1?expectedBookId=0", "", author, 409)
 	expect("books/guide?username=owner", nil, "独立笔记", true)
 	expect(catalog, nil, `"standalone":[]`, true)
+	expect("documents/recent", nil, "随笔", false)
 	expect(article, nil, asset, true)
 	if loc := request("GET", "/doc/1", "", nil, 302).Header().Get("Location"); loc != "/owner/guide/1" {
 		t.Fatalf("入册后评论跳转 %s", loc)
 	}
 	request("PUT", "books/1/permission", `{"permission":"hidden"}`, author, 200)
+	expect(catalog+"&view=locations", author, "guide", true)
+	expect(catalog+"&view=locations", nil, "guide", false)
+	expect(summary, author, `"stats":{"categories":1,"books":1,"documents":1}`, true)
+	expect(summary, nil, `"stats":{"categories":0,"books":0,"documents":0}`, true)
 	request("GET", article, "", nil, 404)
 	request("GET", asset, "", nil, 404)
 	expect("documents/recent", nil, "独立笔记", false)
@@ -124,18 +141,19 @@ func TestStandaloneDocument(t *testing.T) {
 	// 另一窗口看到的本文权限已失效，不能直接放宽访问。
 	request("PUT", placement, `{"version":4,"access":"public","expectedPermission":"password"}`, author, 409)
 	request("PUT", placement, `{"version":4,"access":"hidden","expectedPermission":"public"}`, author, 200)
+	request("DELETE", "documents/1?expectedBookId=1&cascade=true", "", author, 409)
 	request("PUT", permission, `{"permission":"public","expectedBookId":1,"expectedParentId":0}`, author, 409)
 	request("GET", article, "", nil, 404)
 	request("GET", asset, "", nil, 404)
 	expect(article, author, asset, true)
-	request("DELETE", "books/1", "", author, 204)
+	request("DELETE", "books/1?expectedDocumentCount=0", "", author, 204)
 	request("PUT", permission, `{"permission":"public","expectedBookId":0,"expectedParentId":0}`, author, 200)
 	request("GET", asset, "", nil, 302)
 	expect(article, nil, asset, true)
 	if len(store.assetStore) != 1 || len(store.deleted) != 0 {
 		t.Fatal("移动不应写入或删除云端对象")
 	}
-	request("DELETE", "documents/1", "", author, 204)
+	request("DELETE", "documents/1?expectedBookId=0", "", author, 204)
 	request("GET", article, "", author, 404)
 
 	// 其他作者的文档、手册和分类即使知道编号也不可用。
@@ -152,17 +170,21 @@ func TestStandaloneDocument(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := fmt.Sprintf("documents/%d/placement", doc.ID)
-	request("PUT", path, `{"version":1,"bookId":2}`, author, 404)
+	request("PUT", path, `{"version":1,"bookId":2,"expectedTargetPermission":"public"}`, author, 404)
 	request("PUT", path, `{"version":1,"categoryId":2}`, author, 409)
 
 	// 公开手册里的隐藏祖先也会限制后代。先移出叶文档，明确确认后才能解除继承。
-	if err := tx.Exec(`INSERT INTO books(id, user_id, path, title) VALUES (10, 1, 'tree', '测试目录');
+	if err := tx.Exec(`INSERT INTO books(id, user_id, path, title) VALUES (10, 1, 'tree', '测试目录'), (20, 1, 'notes', '笔记');
 		INSERT INTO documents(id, user_id, book_id, parent_id, title, visible) VALUES
 		(11, 1, 10, NULL, '隐藏上级', false), (12, 1, 10, 11, '父文档', true), (13, 1, 10, 12, '叶文档', true)`).Error; err != nil {
 		t.Fatal(err)
 	}
 	request("PUT", "documents/12/placement", `{"version":1,"access":"hidden"}`, author, 409)
 	request("PUT", "documents/13/placement", `{"version":1}`, author, 409)
+	// 旧弹窗提示目标手册已隐藏。另一窗口公开手册后，不可按原确认将本文公开。
+	request("PUT", "books/20/permission", `{"permission":"hidden"}`, author, 200)
+	request("PUT", "books/20/permission", publish, author, 200)
+	request("PUT", "documents/13/placement", `{"bookId":20,"version":1,"access":"public","expectedPermission":"public","expectedTargetPermission":"hidden"}`, author, 409)
 	request("GET", "articles/13", "", nil, 404)
 	request("PUT", "documents/13/placement", `{"version":1,"access":"public","expectedPermission":"public"}`, author, 200)
 	request("PUT", "documents/13/placement", `{"version":2,"access":"hidden","categoryId":2}`, author, 409)
@@ -170,6 +192,19 @@ func TestStandaloneDocument(t *testing.T) {
 	request("PUT", "documents/12/placement", `{"version":1,"access":"password"}`, author, 422)
 	request("GET", "articles/12", "", nil, 404)
 	request("PUT", "documents/12/placement", `{"version":1,"access":"password","password":"note","categoryId":1}`, author, 200)
+	// 旧窗口不能删除新移入文档的手册，也不能从原手册修改该文档的链接或级联删除它。
+	request("PUT", "documents/11/placement", `{"bookId":20,"version":1,"expectedTargetPermission":"public"}`, author, 200)
+	request("PUT", "documents/11", `{"title":"笔记","content":"移动后的正文","version":2}`, author, 200)
+	request("DELETE", "books/20", "", author, 422)
+	request("DELETE", "books/20?expectedDocumentCount=-1", "", author, 422)
+	request("DELETE", "books/20?expectedDocumentCount=0", "", author, 409)
+	request("PUT", "documents/11/slug", `{"slug":"notes","expectedBookId":20}`, author, 200)
+	request("PUT", "documents/11/slug", `{"slug":"stale"}`, author, 422)
+	request("PUT", "documents/11/slug", `{"slug":"stale","expectedBookId":10}`, author, 409)
+	expect("documents/11", author, `"slug":"notes"`, true)
+	request("DELETE", "documents/11?expectedBookId=10&cascade=true", "", author, 409)
+	expect("documents/11", author, "移动后的正文", true)
+	request("DELETE", "documents/11?expectedBookId=20", "", author, 204)
 	expect("articles/12", nil, `"locked"`, true)
 	read := sessionCookie(t, request("POST", "documents/12/unlock", `{"password":"note"}`, nil, 204))
 	expect("articles/12", read, "父文档", true)

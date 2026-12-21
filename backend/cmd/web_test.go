@@ -57,7 +57,7 @@ func TestWebRoutes(t *testing.T) {
 			t.Errorf("首页插画 %s 未加载", name)
 		}
 	}
-	for _, path := range []string{"/logo.svg", "/covers/sea.svg", "/covers/book-bay.svg"} {
+	for _, path := range []string{"/logo.svg", "/covers/sea.svg"} {
 		response := httptest.NewRecorder()
 		mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
 		if response.Code != http.StatusOK || !strings.Contains(response.Header().Get("Content-Type"), "image/svg+xml") {

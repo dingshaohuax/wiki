@@ -12,18 +12,19 @@ import (
 )
 
 type RecentDocument struct {
-	Username  string     `json:"username"`
-	ID        int64      `json:"id"`
-	Title     string     `json:"title"`
-	Slug      *string    `json:"slug"`
-	BookTitle string     `json:"bookTitle"`
-	BookCover string     `json:"bookCover,omitempty"`
-	BookPath  string     `json:"bookPath"`
-	Excerpt   string     `json:"excerpt"`
-	Image     string     `json:"image,omitempty"`
-	CreatedAt *time.Time `json:"createdAt"`
-	UpdatedAt time.Time  `json:"updatedAt"`
-	Version   int64      `json:"version"`
+	Username     string     `json:"username"`
+	ID           int64      `json:"id"`
+	Title        string     `json:"title"`
+	Slug         *string    `json:"slug"`
+	BookTitle    string     `json:"bookTitle"`
+	BookCover    string     `json:"bookCover,omitempty"`
+	BookPath     string     `json:"bookPath"`
+	CategoryName string     `json:"categoryName,omitempty"`
+	Excerpt      string     `json:"excerpt"`
+	Image        string     `json:"image,omitempty"`
+	CreatedAt    *time.Time `json:"createdAt"`
+	UpdatedAt    time.Time  `json:"updatedAt"`
+	Version      int64      `json:"version"`
 }
 
 type RecentDocuments struct {
@@ -54,7 +55,8 @@ func registerRecentDocuments(api huma.API, db *gorm.DB) {
 			q = PublicDocuments(q)
 		}
 		q = q.Select(`documents.id, documents.title, slug, documents.created_at, updated_at, version, u.username,
-			left(content, 16384) AS excerpt, b.title AS book_title, b.path AS book_path, b.cover AS book_cover`)
+			left(content, 16384) AS excerpt, b.title AS book_title, b.path AS book_path, b.cover AS book_cover,
+			(SELECT name FROM categories WHERE id = coalesce(b.category_id, documents.category_id)) AS category_name`)
 		if in.Username != "" {
 			q = q.Where("u.username = ?", in.Username)
 		}

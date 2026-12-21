@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createBrowserRouter, Link, Navigate, ScrollRestoration, useLocation, useParams, useSearchParams } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
@@ -54,23 +54,10 @@ function App({ page: route }: { page: 'home' | 'recent' | 'books' | 'book' | 'ar
   const [session, setSession] = useState<Session>()
   const [error, setError] = useState('')
   const [account, setAccount] = useState<'auth' | { saved: string }>()
-  const brandClicks = useRef({ count: 0, last: 0 })
   const articleRoot = params.get('root') || id
   const search = params.get('q') ?? ''
   const searchLabel = page === 'books' ? '搜索手册、独立文档' : username ? '搜索文档' : '搜索文档、手册、作者'
   const input = useRef<HTMLInputElement>(null)
-
-  function handleBrandClick(e: MouseEvent<HTMLAnchorElement>) {
-    if (!session?.loginEnabled || session.userId || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
-    const clicks = brandClicks.current
-    clicks.count = e.timeStamp - clicks.last > 1000 ? 1 : clicks.count + 1
-    clicks.last = e.timeStamp
-    if (clicks.count > 1) e.preventDefault()
-    if (clicks.count === 5) {
-      clicks.count = 0
-      setAccount('auth')
-    }
-  }
 
   function setSearch(value: string) {
     const next = new URLSearchParams(params)
@@ -113,8 +100,7 @@ function App({ page: route }: { page: 'home' | 'recent' | 'books' | 'book' | 'ar
     <ScrollRestoration />
     <header className={home ? 'site-header landing-header' : reading ? 'site-header reader-header' : 'site-header'}>
       <div className={reading ? 'reader-wrap topbar' : 'wrap topbar'}>
-        {standalone ? <div className="brand">{brand}</div>
-          : <Link to="/" className="brand" onClick={handleBrandClick} onBlur={() => { brandClicks.current.count = 0 }}>{brand}</Link>}
+        {standalone ? <div className="brand">{brand}</div> : <Link to="/" className="brand">{brand}</Link>}
         {home && <a className="landing-github" href="https://github.com/dingshaohuax/wiki" target="_blank" rel="noreferrer" aria-label="GitHub 源码"><FaGithub /></a>}
         {(page === 'book' || (standalone && (state?.from || session?.username))) &&
           <Link to={state?.from ?? '/' + encodeURIComponent(username || session?.username || '') + '?view=books'}
@@ -143,7 +129,7 @@ function App({ page: route }: { page: 'home' | 'recent' | 'books' | 'book' | 'ar
     </Suspense>}
     {home && <Landing />}
     {!home && !reading && !managing && session && <Suspense fallback={<progress className="library-progress" aria-label="正在加载知识库" />}>
-      <Library key={username} username={username} session={session} search={search} page={page} dark={theme.appearance === 'dark'} />
+      <Library key={username + '/' + page} username={username} session={session} search={search} page={page} dark={theme.appearance === 'dark'} />
     </Suspense>}
     {managing && session && ((personal ? session.userId : session.admin)
       ? <Suspense fallback={<div className="notice">正在加载…</div>}>

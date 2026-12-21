@@ -12,12 +12,13 @@ import (
 )
 
 type DocumentPlacement struct {
-	BookID             int64  `json:"bookId,omitempty" minimum:"0"`
-	CategoryID         int64  `json:"categoryId,omitempty" minimum:"0"`
-	Version            int64  `json:"version" minimum:"1"`
-	Access             string `json:"access,omitempty" enum:"public,password,hidden"`
-	Password           string `json:"password,omitempty"`
-	ExpectedPermission string `json:"expectedPermission,omitempty" enum:"public,password,hidden"`
+	BookID                   int64  `json:"bookId,omitempty" minimum:"0"`
+	CategoryID               int64  `json:"categoryId,omitempty" minimum:"0"`
+	Version                  int64  `json:"version" minimum:"1"`
+	Access                   string `json:"access,omitempty" enum:"public,password,hidden"`
+	Password                 string `json:"password,omitempty"`
+	ExpectedPermission       string `json:"expectedPermission,omitempty" enum:"public,password,hidden"`
+	ExpectedTargetPermission string `json:"expectedTargetPermission,omitempty" enum:"public,password,hidden"`
 }
 
 func createStandalone(db *gorm.DB, d NewDocument) (Document, error) {
@@ -88,10 +89,23 @@ func inheritsRestriction(tx *gorm.DB, doc DocumentSummary) (bool, error) {
 	return restricted, err
 }
 
+func (a Access) permission() string {
+	if !a.Visible {
+		return "hidden"
+	}
+	if a.PasswordProtected {
+		return "password"
+	}
+	return "public"
+}
+
 func placeDocument(db *gorm.DB, id int64, target DocumentPlacement) (DocumentSummary, error) {
 	var result DocumentSummary
 	if target.BookID != 0 && target.CategoryID != 0 {
 		return result, huma.Error422UnprocessableEntity("手册内的文档不能单独指定分类")
+	}
+	if target.BookID != 0 && target.ExpectedTargetPermission == "" {
+		return result, huma.Error422UnprocessableEntity("请确认目标手册的访问权限")
 	}
 	err := db.Transaction(func(tx *gorm.DB) error {
 		current, err := lockDocument(tx, id, target.BookID)
@@ -102,13 +116,7 @@ func placeDocument(db *gorm.DB, id int64, target DocumentPlacement) (DocumentSum
 			return huma.Error409Conflict("文档已在别处修改，请刷新后重试")
 		}
 		// 单独改权限不会递增正文版本。移动时仍需核对用户看到的权限。
-		permission := "public"
-		if !current.Visible {
-			permission = "hidden"
-		} else if current.PasswordProtected {
-			permission = "password"
-		}
-		if target.ExpectedPermission != "" && target.ExpectedPermission != permission {
+		if target.ExpectedPermission != "" && target.ExpectedPermission != current.permission() {
 			return huma.Error409Conflict("文档访问权限已在别处修改，请刷新后重新确认")
 		}
 		if current.BookID == target.BookID && current.CategoryID == target.CategoryID {
@@ -135,6 +143,14 @@ func placeDocument(db *gorm.DB, id int64, target DocumentPlacement) (DocumentSum
 		}
 		var position int64
 		if target.BookID != 0 {
+			// lockDocument 已锁住目标手册，核对后到移动提交前权限不会再变。
+			var book Access
+			if err := tx.Table("books").Select(accessFields).Where("id = ?", target.BookID).Take(&book).Error; err != nil {
+				return err
+			}
+			if target.ExpectedTargetPermission != book.permission() {
+				return huma.Error409Conflict("目标手册访问权限已在别处修改，请刷新后重新确认")
+			}
 			last, err := lastRootPosition(tx, target.BookID)
 			if err != nil {
 				return err
