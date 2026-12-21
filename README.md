@@ -28,13 +28,15 @@
 2. 创建一个空的 PostgreSQL 开发库，将 `PGSQL_PARAMS` 指向该库。使用能创建 schema 和表的账号，设置 `WIKI_AUTO_MIGRATE=true`。本地 HTTP 设置 `COOKIE_SECURE=false` 和 `WIKI_TRUST_PROXY=false`。
 3. 本地试写时设置 `AUTH_LOG_CODE=true`，只读浏览时保留默认的发信配置。运行 `task dev`，打开 [http://localhost:5174/](http://localhost:5174/)。
 
-**初始化站长**时，把终端「站长初始化链接」中的 `/admin/setup#…` 整段接到 `http://localhost:5174` 后打开。填写邮箱，点「获取验证码」，输入终端里的 6 位验证码，点「完成初始化」即可自动登录。链接 30 分钟内有效，请勿分享。线上请[配置 SMTP](https://dingshaohuax.github.io/wiki/deployment/)，仅在[本地调试](https://dingshaohuax.github.io/wiki/getting-started/)时将验证码写入终端。
+**初始化站长**时，把终端「站长初始化链接」中的 `/admin/setup#…` 整段接到 `http://localhost:5174` 后打开。填写[用户名](https://dingshaohuax.github.io/wiki/guide/account/#选择用户名)和邮箱，点「获取验证码」，输入终端里的 6 位验证码。三项均为必填，点「完成初始化」后自动登录并返回首页。
+
+链接 30 分钟内有效，请勿分享。线上请[配置 SMTP](https://dingshaohuax.github.io/wiki/deployment/)，仅在[本地调试](https://dingshaohuax.github.io/wiki/getting-started/)时将验证码写入终端。
 
 登录后从「我的主页」点「写文档」即可开始，独立文档默认仅自己可见。打开「知识库」可继续编辑，也可以将文档移入手册。移动后，`/article/{文档 ID}` 和站内附件地址保持不变。
 
 ## 开放注册
 
-站长的默认用户名为 `owner`。用户名用于登录和公开主页地址，可在个人资料中修改，改名后需更新分享链接，昵称可重复、可修改。例如 `/dingshaohua` 是作者主页，`/dingshaohua/python` 是该作者的手册。
+站长和成员都自行选择用户名，用于密码登录和公开主页地址。例如 `/dingshaohua` 是作者主页，`/dingshaohua/python` 是该作者的手册。在个人资料中改名后需更新分享链接。昵称可重复、可修改。
 
 站点默认关闭注册。在头像菜单 →「站长设置」→「站点设置」启用「允许注册」，即可选择是否需要管理员审核。两种模式都要验证邮箱。启用审核还要配置站点根地址 `WIKI_PUBLIC_URL`，站长会通过邮件收到一次性审批链接。
 

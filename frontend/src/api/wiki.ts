@@ -1,3 +1,5 @@
+export const usernamePattern = /[a-z][a-z0-9\-]{0,30}[a-z0-9]/.source
+
 export type Session = {
   userId: number; allowRegistration: boolean; requireApproval: boolean; avatar?: string; nickname?: string
   admin: boolean; username?: string; setupRequired?: boolean; loginEnabled: boolean; passwordEnabled: boolean; passwordNeedsCode?: boolean

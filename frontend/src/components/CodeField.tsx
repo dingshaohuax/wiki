@@ -34,10 +34,16 @@ export default function CodeField({ email, applying, setupToken, hidden, busy, c
   // 切换到用户名登录时保留倒计时。
   if (hidden) return null
   return <div className="code-field">
-    <label>验证码<input name="code" inputMode="numeric" maxLength={6} autoComplete="one-time-code"
+    <label>验证码<input name="code" inputMode="numeric" maxLength={6} autoComplete="one-time-code" required={setupToken !== undefined}
       value={code} onChange={e => onChange(e.target.value.replace(/\D/g, ''))} placeholder="6 位验证码" /></label>
     <button className="btn" type="button" onClick={e => {
-      if (email === undefined || e.currentTarget.form?.reportValidity()) void send()
+      const form = e.currentTarget.form
+      if (setupToken !== undefined) {
+        // 发码时只校验用户名和邮箱，提交初始化表单时才要求验证码。
+        const fields = form?.querySelectorAll<HTMLInputElement>('input:not([name="code"])')
+        if (!fields || !Array.from(fields).every(input => input.reportValidity())) return
+      } else if (email !== undefined && !form?.reportValidity()) return
+      void send()
     }} disabled={busy || sending || wait > 0 || email?.trim() === ''}>
       {sending ? '发送中…' : wait ? `${wait}s 后重发` : '获取验证码'}
     </button>

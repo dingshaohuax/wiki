@@ -21,11 +21,13 @@ html[data-vizel-theme="dark"] .setup { --accent: #64d5bb }
 .setup h1 { font-size: 24px; font-weight: 650; line-height: 1.4 }
 .setup p { color: var(--muted); overflow-wrap: anywhere }
 .setup-body > p { margin-top: 10px }
+.setup-body > p, .setup #username-hint { text-wrap: balance }
 .setup [role=alert] { color: var(--playground-danger-text) }
 .setup a { color: var(--accent); text-decoration: underline; text-underline-offset: .2em }
 .setup form, .setup label { display: flex; flex-direction: column }
 .setup form { gap: 18px; margin-top: 24px }
 .setup label { font-weight: 550; gap: 7px }
+.setup #username-hint { margin-top: -12px; font-size: 13px; color: var(--muted) }
 .setup input {
   width: 100%; min-width: 0; padding: 0 12px; font-size: 16px; font-weight: 400;
   border: 1px solid var(--playground-control-border); border-radius: 9px; background: var(--playground-surface);

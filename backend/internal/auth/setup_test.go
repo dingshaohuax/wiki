@@ -48,6 +48,7 @@ func TestSetupLinkAndDelivery(t *testing.T) {
 	post("/code", body, 429)
 	a.setupUntil = time.Now().Add(-time.Second)
 	post("/code", body, 403)
+	body["username"] = "editor"
 	body["code"] = a.codes[codeKey{email, setupCode}].code
 	post("", body, 403)
 	if attempts != 2 {

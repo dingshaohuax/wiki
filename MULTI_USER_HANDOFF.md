@@ -6,7 +6,7 @@
 
 - **本地开发**按[快速开始](README.md#快速开始)连接独立的 PostgreSQL 空库。使用有建表权限的账号，设置 `WIKI_AUTO_MIGRATE=true`。本地调试可设置 `AUTH_LOG_CODE=true`，运行 `task dev` 后从后端终端获取初始化链接和验证码。
 - **服务器部署**按[部署说明](deploy/README.md)准备空库，依次执行[建表脚本](backend/internal/library/schema.sql)和[运行账号授权脚本](deploy/wiki-role.sql)。配置 SMTP，保持 `WIKI_AUTO_MIGRATE=false` 和 `AUTH_LOG_CODE=false`。将 `WIKI_PUBLIC_URL` 设为站点根地址，可生成完整的初始化链接，启用注册审核时必填。
-- **首次访问**按首页提示打开启动日志中的[站长初始化链接](deploy/README.md#初始化站长)。填写邮箱和 6 位验证码后自动登录。站长账号保存在数据库中。未配置 SMTP 且关闭本地验证码时，站点只读，不生成初始化链接。
+- **首次访问**按首页提示打开启动日志中的[站长初始化链接](deploy/README.md#初始化站长)。用户名、邮箱和 6 位验证码均为必填。提交成功后自动登录并返回首页。站长账号保存在数据库中。未配置 SMTP 且关闭本地验证码时，站点只读，不生成初始化链接。
 - **启用评论**时，按 [Artalk 部署说明](deploy/artalk/README.md#首次接入)创建评论服务，并使用实际的 `ARTALK_SITE` 执行[评论权限脚本](deploy/artalk/visibility.sql)。个人留言板使用用户 ID 标识，注册后自动生效。
 
 配置示例见 [`.env.example`](.env.example)。请勿分享真实密钥、验证码、初始化链接、审核链接或数据库备份。
@@ -15,8 +15,9 @@
 
 ### 账号和注册
 
-- 每个站点只有一位站长，固定为用户 ID 1，默认用户名为 `owner`。普通注册始终创建成员。
-- `username` 同时用于密码登录和公开主页，全站唯一。注册时允许 2–32 位小写字母、数字和连字符，首位必须是字母，末位不能为连字符。在个人资料中改名时仅允许小写字母和数字，长度和首位规则相同。`admin`、`api` 等系统路径保留。昵称可修改、可重复，未设置时显示用户名。邮箱不在公开主页展示。
+- 每个站点只有一位站长，固定为用户 ID 1，用户名在初始化时填写。普通注册始终创建成员。
+- `username` 同时用于密码登录和公开主页，全站唯一。站长初始化和成员注册共用 `ValidUsername`，长度为 2–32 个字符，可用小写英文字母、数字和连字符，以字母开头，以字母或数字结尾。`admin`、`api` 等系统路径保留。在个人资料中改名时仅允许小写字母和数字，长度和首位规则相同。昵称可修改、可重复，未设置时显示用户名。邮箱不在公开主页展示。
+- [demo.sql](demo.sql) 在站长尚未初始化时用 `owner` 占位，供只读浏览。初始化会将该账号的用户名改为表单所填的值，示例内容仍归用户 ID 1 所有。初始化后导入示例会沿用站长的实际用户名。
 - 个人资料包括昵称、简介、头像和横幅。登录可以用邮箱验证码，也可以在「账户安全」设置密码后使用用户名登录。
 - 站长在「站点设置」保存两个开关，立即生效。数据库字段为 `site_settings.allow_registration` 和 `require_approval`，默认分别为关、开。
 
@@ -33,7 +34,7 @@
 | 地址示例 | 用途 |
 | --- | --- |
 | `/` | 待初始化时提示从服务器获取链接，其他时候显示产品介绍 |
-| `/admin/setup#…` | 站长初始化页面，仅填写邮箱和验证码。链接 30 分钟内有效，完成或重启后失效 |
+| `/admin/setup#…` | 站长初始化页面，填写用户名、邮箱和 6 位验证码。链接 30 分钟内有效，完成或重启后失效 |
 | `/recent`、`/books`、`/guestbook` | 全站最近发布、知识库、留言板。留言板依赖评论配置 |
 | `/guestbook/dingshaohua` | 作者的公开留言板，访客可从作者主页进入并留言。与全站和其他作者的留言板分开保存留言、回复和草稿 |
 | `/dingshaohua` | 作者主页，默认展示该作者最近公开发布的文档，可复制主页链接 |
@@ -68,7 +69,7 @@
 | 全站和个人留言板 | [Comments.tsx](frontend/src/components/Comments.tsx)、[comments.go](backend/internal/library/comments.go)、[visibility.sql](deploy/artalk/visibility.sql)、[comments_test.go](backend/cmd/comments_test.go) |
 | 附件、清理和导出 | [assets.go](backend/internal/library/assets.go)、[cleanup.go](backend/internal/library/cleanup.go)、[cleanup_refs.go](backend/internal/library/cleanup_refs.go)、[client.go](backend/internal/dogecloud/client.go)、[exportDocuments.ts](frontend/src/components/exportDocuments.ts) |
 
-站长未绑定邮箱且已启用发信时，`GET /api/session` 返回 `setupRequired: true`。初始化发码走 `POST /api/auth/setup/code`，提交走 `POST /api/auth/setup`，两步都校验链接中的令牌。
+站长未绑定邮箱且已启用发信时，`GET /api/session` 返回 `setupRequired: true`。初始化发码走 `POST /api/auth/setup/code`，提交走 `POST /api/auth/setup`，提交时必须提供 `username`、`email` 和 `code`。两步都校验链接中的令牌。
 
 注册发码走 `POST /api/auth/apply/code`，提交走 `POST /api/auth/apply`。返回 `pending: true` 时等待审核，`false` 时已建立会话。`POST /api/auth/review` 省略 `approve` 表示预览。`/api/library` 不带用户名时返回全站公开目录，个人目录和最近发布按 `?username=…` 筛选，`/api/books/{path}` 必须带用户名。
 

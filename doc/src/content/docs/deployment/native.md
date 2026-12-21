@@ -56,7 +56,7 @@ curl -fsS http://127.0.0.1:18081/api/session
 
 按[配置域名和 HTTPS](https://github.com/dingshaohuax/wiki/blob/main/deploy/native/README.md#配置域名和-https)签发覆盖两个域名的证书，使用 [Nginx 模板](https://github.com/dingshaohuax/wiki/blob/main/deploy/native/nginx.conf.example) 时只替换两个域名，保留 Nginx 自身的变量。
 
-执行 `nginx -t && systemctl reload nginx`，检查证书自动续期。已配置 SMTP 时，用服务器日志中的一次性链接[初始化 Wiki 站长](../#初始化站长)，只需填写邮箱和验证码。最后从外网完成 [Wiki 上线验收](../maintenance/#上线验收)和[评论权限验证](../artalk/#验证评论权限)。
+执行 `nginx -t && systemctl reload nginx`，检查证书自动续期。已配置 SMTP 时，用服务器日志中的一次性链接[初始化 Wiki 站长](../#初始化站长)，填写用户名、邮箱和 6 位验证码。最后从外网完成 [Wiki 上线验收](../maintenance/#上线验收)和[评论权限验证](../artalk/#验证评论权限)。
 
 ## 备份与恢复
 
