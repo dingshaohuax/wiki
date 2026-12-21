@@ -55,20 +55,19 @@ button, a { -webkit-tap-highlight-color: transparent }
 .topbar, .brand, .search, .manage, .categories, .stats, .stats span {
   display: flex; align-items: center;
 }
-.topbar { height: calc(var(--reader-header) - 1px); gap: 20px }
-.wrap.topbar { --reader-header: 68px; --reader-top: var(--reader-header) }
+.topbar { --tool-icon-size: 16px; height: calc(var(--reader-header) - 1px); gap: 20px }
+.wrap.topbar { --tool-icon-size: 18px; --reader-header: 68px; --reader-top: var(--reader-header) }
 .topbar > .reader-tools { flex: none }
 .wrap.topbar .reader-tools > button { width: 36px; justify-content: center; color: var(--accent) }
-.wrap.topbar .reader-tools > button svg { font-size: 18px }
+.topbar > .reader-tools > button > :is(svg, img) { width: var(--tool-icon-size); height: var(--tool-icon-size) }
 .topbar .reader-tools > .account-avatar {
   flex: none; width: 36px; height: 36px; padding: 0; justify-content: center; border-radius: 50%; color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, var(--playground-surface));
 }
 .topbar .reader-tools > .account-avatar:is(:hover, :has(+ :popover-open)) {
   background: color-mix(in srgb, var(--accent) 20%, var(--playground-surface));
 }
-.topbar .reader-tools > .account-avatar svg { font-size: 20px; stroke-width: 2 }
-:is(.account-avatar, .profile-avatar) img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover }
+:is(.account-avatar, .profile-avatar) img { border-radius: 50%; object-fit: cover }
+.profile-avatar img { width: 100%; height: 100% }
 :is(.account-avatar, .profile-avatar) img:not([hidden]) + * { display: none }
 .topbar .reader-tools > button.login { width: auto; color: var(--accent); white-space: nowrap }
 .landing-header { --landing-icon-size: 21px; border-bottom: 0 }
@@ -77,8 +76,7 @@ button, a { -webkit-tap-highlight-color: transparent }
 .landing-github { display: flex; align-items: center; min-height: 36px; font-size: var(--landing-icon-size); color: var(--playground-nav-text) }
 .landing-github:hover { color: var(--accent) }
 .landing-header .wrap.topbar .reader-tools > button { color: var(--ink) }
-.landing-header .reader-tools > .account-avatar { background: transparent }
-.landing-header .account-avatar :is(img, svg) { width: var(--landing-icon-size); height: var(--landing-icon-size) }
+.landing-header .account-avatar { --tool-icon-size: var(--landing-icon-size) }
 .landing-header .wrap.topbar .reader-tools > button.login {
   margin-left: 12px; padding-inline: 21px; border-radius: 9px; font-weight: 550; background: #087f71; color: white;
 }
