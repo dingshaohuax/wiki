@@ -65,7 +65,7 @@ func checkProfileBooks(t *testing.T, request wikiRequest, admin, member *http.Co
 	for _, username := range []string{"owner", "writer"} {
 		raw := request("GET", "documents/recent?username="+username, "", nil, 200).Body.String()
 		if strings.Contains(raw, `"username":"writer"`) != (username == "writer") {
-			t.Fatalf("最近发布未按作者筛选：%s", raw)
+			t.Fatalf("「最近」列表未按作者筛选：%s", raw)
 		}
 	}
 	if location := request("GET", "/doc/2", "", nil, 302).Header().Get("Location"); location != "/writer/guide/2" {

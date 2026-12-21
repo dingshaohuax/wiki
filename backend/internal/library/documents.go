@@ -143,7 +143,7 @@ func PublicArticlePage(db *gorm.DB, key, root string) (DocumentPage, error) {
 }
 
 func (page DocumentPage) Description() string {
-	// 与最近发布一样，只在正文前 16384 个字符中取摘要。
+	// 与「最近」列表一样，只在正文前 16384 个字符中取摘要。
 	text := page.Content
 	remaining := 16384
 	for i := range text {

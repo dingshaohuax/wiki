@@ -80,7 +80,7 @@ export default function Library({ username, session, search, page, categoryId, d
   const mine = !!session.userId && session.userId === data?.profile?.id
   const published = page === 'recent'
   const q = search.trim().toLowerCase()
-  // 最近发布可与主页统计并行请求，统计返回后保留同一份分页状态。
+  // 「最近」列表可与主页统计并行请求，统计返回后保留同一份分页状态。
   const recent = published && <RecentDocuments key={q} session={session} username={username} query={q} from={from} mine={mine} pendingProfile={!data} />
   const error = loadError || creationError
   const failure = error && <div className="notice" role="alert">{error} <button className="btn" onClick={reload}>重试</button></div>
@@ -221,13 +221,13 @@ export default function Library({ username, session, search, page, categoryId, d
       {mine && active && <button className="btn" onClick={() => setEdit({ kind: 'category', item: active })}><LuPencil />编辑分类</button>}
       {active && create}
     </nav> : username ? <nav aria-label="个人主页导航" className="categories">
-      <Link className="tab" aria-current={published ? 'page' : undefined} to={published ? from : '/' + username}>最近发布</Link>
+      <Link className="tab" aria-current={published ? 'page' : undefined} to={published ? from : '/' + username}>最近</Link>
       <Link className="tab" aria-current={catalog ? 'page' : undefined} to={catalog ? from : profileBooksURL(username)}>知识库</Link>
       {(comments || guestbook) && <NavLink className="tab" to={guestbookURL(username)}>留言板</NavLink>}
       {create}
     </nav> : <nav aria-label="知识库导航" className="categories">
       {!session.userId && <NavLink className="tab" end to="/">首页</NavLink>}
-      <NavLink className="tab" to={page === 'recent' ? from : '/recent'}>最近发布</NavLink>
+      <NavLink className="tab" to={page === 'recent' ? from : '/recent'}>最近</NavLink>
       <NavLink className="tab" to={page === 'books' ? from : '/books'}>知识库</NavLink>
       {(comments || guestbook) && <NavLink className="tab" to="/guestbook">留言板</NavLink>}
       {session.username && <Link className="back-link" to={'/' + session.username}>我的主页<LuArrowRight /></Link>}
@@ -318,7 +318,7 @@ function LibraryStatus({ icon, title, children }: {
   </div>
 }
 
-const publishedTime = new Intl.DateTimeFormat('zh-CN', {
+const createdTime = new Intl.DateTimeFormat('zh-CN', {
   year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
 })
 
@@ -368,7 +368,7 @@ function RecentDocuments({ session, username, query, from, mine, pendingProfile 
     </LibraryStatus>
   }
   return <>
-    <ul className="recent-docs" aria-label="最近发布">
+    <ul className="recent-docs" aria-label="最近">
       {docs.map(d => {
         const url = d.bookPath ? documentURL(d.username, d.bookPath, d.slug || d.id) : '/article/' + d.id
         const cover = d.bookCover
@@ -383,7 +383,7 @@ function RecentDocuments({ session, username, query, from, mine, pendingProfile 
                 {d.bookPath ? <><LuBookOpen title="手册" />{d.bookTitle}</> : <><LuFileText />独立文档</>}
               </span>
               {!username && <span>@{d.username}</span>}
-              <time dateTime={d.createdAt}><LuClock3 />发布于 {publishedTime.format(new Date(d.createdAt))}</time>
+              <time dateTime={d.createdAt}><LuClock3 />创建于 {createdTime.format(new Date(d.createdAt))}</time>
             </div>
             {image && <img key={image} src={image} alt="" loading="lazy" referrerPolicy="no-referrer"
               data-svg={image === cover && isSvgCover(image)}

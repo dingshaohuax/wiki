@@ -72,7 +72,7 @@ function App({ page: route }: { page: 'home' | 'recent' | 'books' | 'book' | 'ar
       syncDocumentPage()
     }
     if (username && !reading) return
-    const title = { home: '首页', setup: '站点初始化', recent: '最近发布', books: '知识库', book: '手册', article: '独立阅读',
+    const title = { home: '首页', setup: '站点初始化', recent: '最近', books: '知识库', book: '手册', article: '独立阅读',
       guestbook: '留言板', documents: '文档设置', cleanup: '资源清理', settings: '站点设置', users: '用户管理', profile: '基本资料', security: '账户安全', storage: '存储空间' }
     document.title = title[page] + titleSuffix
   }, [page, username, titleSuffix])
