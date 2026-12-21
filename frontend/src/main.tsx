@@ -91,12 +91,11 @@ function App({ page: route }: { page: 'home' | 'recent' | 'books' | 'book' | 'ar
 
   if (page === 'setup' || (home && session?.setupRequired)) return <Setup session={session} error={error} />
 
-  const brand = <SiteBrand icon={site?.icon} name={site?.brand ?? 'Wiki'} />
   return <>
     <ScrollRestoration />
     <header className={home ? 'site-header landing-header' : reading ? 'site-header reader-header' : 'site-header'}>
       <div className={reading ? 'reader-wrap topbar' : 'wrap topbar'}>
-        {standalone ? <div className="brand">{brand}</div> : <Link to="/" className="brand">{brand}</Link>}
+        <Link to="/" className="brand"><SiteBrand icon={site?.icon} name={site?.brand ?? 'Wiki'} /></Link>
         {home && <a className="landing-github" href="https://github.com/dingshaohuax/wiki" target="_blank" rel="noreferrer" aria-label="GitHub 源码"><FaGithub /></a>}
         {(page === 'book' || (standalone && (state?.from || session?.username))) &&
           <Link to={state?.from ?? '/' + encodeURIComponent(username || session?.username || '') + '?view=books'}
