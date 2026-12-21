@@ -67,6 +67,9 @@ export type DocumentNode = DocumentSummary & { children: DocumentNode[] }
 export type DocumentPlacement = 'before' | 'after' | 'inside'
 export type Article = DocumentSummary & { content: string }
 
+// 只有写入成功后才需要在返回时重新核对目录和最近列表。
+export let libraryRevision = 0
+
 export async function request<T>(url: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
   const res = await fetch(url, {
     method, signal,
@@ -76,6 +79,9 @@ export async function request<T>(url: string, method = 'GET', body?: unknown, si
   if (!res.ok) {
     const error = await res.json().catch(() => null)
     throw Object.assign(new Error(error?.detail || '请求失败，请稍后重试'), { status: res.status })
+  }
+  if (method !== 'GET' && /^\/api\/(documents|books|categories|sections|profile|admin\/users)(?:[/?]|$)/.test(url)) {
+    libraryRevision++
   }
   return res.status === 204 ? undefined as T : res.json()
 }

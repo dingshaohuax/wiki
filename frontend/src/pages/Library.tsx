@@ -6,7 +6,7 @@ import {
   LuArrowLeft, LuArrowRight, LuBookOpen, LuBookPlus, LuCheck, LuChevronDown, LuClock3, LuEyeOff, LuFilePenLine, LuFilePlus2,
   LuFileText, LuFolder, LuFolderPlus, LuFolders, LuLockKeyhole, LuPencil, LuShare2,
 } from 'react-icons/lu'
-import { commentConfig, getLibrary, permissionOf, profileBooksURL, request, type Library as Catalog, type RecentDocument, type Session } from '../api/wiki'
+import { commentConfig, getLibrary, libraryRevision, permissionOf, profileBooksURL, request, type Library as Catalog, type Session } from '../api/wiki'
 import { bookURL, documentURL, guestbookURL } from '../api/paths'
 import { isSvgCover } from '../api/upload'
 import CatalogDialog, { type Edit } from '../components/CatalogDialog'
@@ -16,6 +16,7 @@ import { useSite } from '../components/Site'
 import SiteBanner from '../components/SiteBanner'
 import { catalogGroups, type CatalogGroup } from './catalog'
 import { syncDocumentPage } from './documentPage'
+import { cachedLibrary, forgetLibrary, isFresh, loadRecent, rememberLibrary } from './libraryCache'
 import { untitled } from './useDocument'
 
 const filters = [['', '全部'], ['book', '仅手册'], ['document', '仅独立文档']]
@@ -37,7 +38,7 @@ export default function Library({ username, session, search, page, dark }: {
   const from = location.pathname + location.search
   const booksLink = (id?: number) => username ? profileBooksURL(username, id, search) + (kind ? '&kind=' + kind : '')
     : (id ? `/category/${id}` : '/books') + location.search
-  const [data, setData] = useState<Catalog & { view: 'summary' | 'full'; attempt: number }>()
+  const [data, setData] = useState(() => cachedLibrary(session, username)?.catalog)
   const [loadError, setLoadError] = useState('')
   const [creationError, setCreationError] = useState('')
   const [edit, setEdit] = useState<Edit & { locations?: Catalog }>()
@@ -48,15 +49,25 @@ export default function Library({ username, session, search, page, dark }: {
   const view = catalog ? 'full' : data?.view ?? 'summary'
   useEffect(() => {
     setLoadError('')
-    if (data?.view === view && data.attempt === attempt) return
+    const saved = cachedLibrary(session, username)?.catalog
+    if (saved?.view === view && isFresh(saved)) return
     const controller = new AbortController()
+    const revision = libraryRevision
     getLibrary(username, view, controller.signal).then(result => {
-      if (!controller.signal.aborted) setData({ ...result, view, attempt })
+      if (controller.signal.aborted) return
+      const next = { ...result, view, revision, loadedAt: Date.now() }
+      rememberLibrary(session, username, { catalog: next })
+      setData(next)
     }).catch(e => {
-      if (!controller.signal.aborted) setLoadError(e.message)
+      if (controller.signal.aborted) return
+      if (e.status === 401 || e.status === 403 || e.status === 404) {
+        forgetLibrary(session, username)
+        setData(undefined)
+      }
+      setLoadError(e.message)
     })
     return () => controller.abort()
-  }, [username, view, attempt, data])
+  }, [session, username, page, categoryId, view, attempt])
   useEffect(() => { setCreationError('') }, [page, attempt])
   useProfileColor(data?.profile?.themeColor)
   useLayoutEffect(() => {
@@ -71,7 +82,7 @@ export default function Library({ username, session, search, page, dark }: {
   const published = page === 'recent'
   const q = search.trim().toLowerCase()
   // 最近发布可与主页统计并行请求，统计返回后保留同一份分页状态。
-  const recent = published && <RecentDocuments key={q} username={username} query={q} from={from} mine={mine} />
+  const recent = published && <RecentDocuments key={q} session={session} username={username} query={q} from={from} mine={mine} />
   const progress = <progress className="library-progress" aria-label="正在加载知识库" />
   const error = loadError || creationError
   const failure = error && <div className="notice" role="alert">{error} <button className="btn" onClick={reload}>重试</button></div>
@@ -310,36 +321,44 @@ const publishedTime = new Intl.DateTimeFormat('zh-CN', {
   year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
 })
 
-function RecentDocuments({ username, query, from, mine }: {
-  username: string; query: string; from: string; mine: boolean
+function RecentDocuments({ session, username, query, from, mine }: {
+  session: Session; username: string; query: string; from: string; mine: boolean
 }) {
-  const [docs, setDocs] = useState<RecentDocument[]>([])
-  const [cursor, setCursor] = useState('')
-  const [loading, setLoading] = useState(true)
+  const [list, setList] = useState(() => {
+    const saved = cachedLibrary(session, username)?.recent
+    return saved?.query === query ? saved : undefined
+  })
+  const [pending, setPending] = useState<'refresh' | 'more' | undefined>(() => isFresh(list) ? undefined : 'refresh')
   const [error, setError] = useState('')
+  const docs = list?.documents ?? []
+  const cursor = list?.nextCursor
+  const loading = !!pending && !error
   const [infiniteRef] = useInfiniteScroll({
     loading, hasNextPage: !!cursor, onLoadMore: load, disabled: !!error,
   })
 
   function load() {
-    setLoading(true)
+    setPending(pending ?? 'more')
     setError('')
-    const params = new URLSearchParams()
-    if (username) params.set('username', username)
-    if (query) params.set('q', query)
-    if (cursor) params.set('cursor', cursor)
-    request<{ documents: RecentDocument[]; nextCursor: string }>(`/api/documents/recent?${params}`)
-      .then(data => {
-        setDocs(prev => prev.concat(data.documents))
-        setCursor(data.nextCursor)
-      })
-      .catch(e => setError(e.message))
-      .finally(() => setLoading(false))
   }
   useEffect(() => {
-    const timer = setTimeout(load, query ? 250 : 0)
-    return () => clearTimeout(timer)
-  }, [])
+    if (!loading) return
+    const controller = new AbortController()
+    const timer = setTimeout(() => {
+      loadRecent(username, query, controller.signal, list, pending === 'more').then(next => {
+        if (controller.signal.aborted) return
+        rememberLibrary(session, username, { recent: next })
+        setList(next)
+        setPending(undefined)
+      }).catch(e => {
+        if (!controller.signal.aborted) setError(e.message)
+      })
+    }, query && !list ? 250 : 0)
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [session, username, query, list, pending, loading])
 
   if (!docs.length && !error) {
     const title = query
@@ -379,7 +398,7 @@ function RecentDocuments({ username, query, from, mine }: {
         </li>
       })}
     </ul>
-    {(cursor || loading || error) && <div className="notice" role="status" ref={infiniteRef}>
+    {(cursor || pending === 'more' || error) && <div className="notice" role="status" ref={infiniteRef}>
       {loading ? '正在加载文档…' : <>{error} <button className="btn" onClick={load}>{error ? '重试' : '加载更多'}</button></>}
     </div>}
   </>

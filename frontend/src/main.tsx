@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { createBrowserRouter, Link, Navigate, ScrollRestoration, useLocation, useParams, useSearchParams } from 'react-router'
+import { createBrowserRouter, Link, Navigate, ScrollRestoration, useLocation, useParams, useSearchParams, type GetScrollRestorationKeyFunction } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { LuArrowLeft, LuCircleCheck, LuSearch, LuX } from 'react-icons/lu'
 import { FaGithub } from 'react-icons/fa6'
@@ -25,6 +25,10 @@ const Security = lazy(() => import('./pages/Security'))
 const Profile = lazy(() => import('./pages/Profile'))
 const Users = lazy(() => import('./pages/Users'))
 const Review = lazy(() => import('./pages/Review'))
+
+// 「返回知识库」会创建新的历史条目。仅列表页按地址复用滚动位置，区分分类和搜索条件。
+const scrollKey: GetScrollRestorationKeyFunction = (location, matches) =>
+  matches.at(-1)?.handle === 'library' ? location.pathname + location.search : location.key
 
 function LoadError({ message = '阅读器加载失败' }: { message?: string }) {
   useLayoutEffect(() => {
@@ -93,7 +97,7 @@ function App({ page: route }: { page: 'home' | 'recent' | 'books' | 'book' | 'ar
   if (page === 'setup' || (home && session?.setupRequired)) return <Setup session={session} error={error} />
 
   return <>
-    <ScrollRestoration />
+    <ScrollRestoration getKey={scrollKey} />
     <header className={home ? 'site-header landing-header' : reading ? 'site-header reader-header' : 'site-header'}>
       <div className={reading ? 'reader-wrap topbar' : 'wrap topbar'}>
         <Link to="/" className="brand"><SiteBrand icon={site?.icon} name={site?.brand ?? 'Wiki'} /></Link>
@@ -152,9 +156,9 @@ function App({ page: route }: { page: 'home' | 'recent' | 'books' | 'book' | 'ar
 
 const router = createBrowserRouter([
   { path: '/', element: <App page="home" /> },
-  { path: '/recent', element: <App page="recent" /> },
-  { path: '/books', element: <App page="books" /> },
-  { path: '/category/:categoryId', element: <App page="books" /> },
+  { path: '/recent', handle: 'library', element: <App page="recent" /> },
+  { path: '/books', handle: 'library', element: <App page="books" /> },
+  { path: '/category/:categoryId', handle: 'library', element: <App page="books" /> },
   { path: '/article/:id', element: <App page="article" />, errorElement: <LoadError /> },
   { path: '/guestbook', element: <App page="guestbook" /> },
   { path: '/guestbook/:username', element: <App page="guestbook" /> },
@@ -167,7 +171,7 @@ const router = createBrowserRouter([
   { path: '/account/storage', element: <App page="storage" /> },
   { path: '/account/profile', element: <App page="profile" /> },
   { path: '/review', element: <Suspense fallback={<div className="notice">正在加载…</div>}><Review /></Suspense> },
-  { path: '/:username', element: <App page="recent" /> },
+  { path: '/:username', handle: 'library', element: <App page="recent" /> },
   { path: '/:username/:path/:docKey?', element: <App page="book" />, errorElement: <LoadError /> },
 ], {
   // 慢启动时用户可能已经在阅读静态正文，保留首次挂载时的滚动位置。
