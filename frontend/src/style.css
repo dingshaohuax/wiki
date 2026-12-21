@@ -352,7 +352,7 @@ html[data-vizel-theme="dark"] .stats b { color: var(--ink) }
 .post-meta { grid-area: 3 / 1; align-self: start; flex-wrap: wrap; gap: 7px 14px; margin-top: 10px; color: var(--muted); font-size: 13px }
 .post-meta span { font-weight: 500; overflow-wrap: anywhere }
 .post-meta .meta-separator { font-weight: 700; transform: translateY(-.24em) }
-.post-meta svg { flex: none; font-size: 15px }
+.post-meta svg { flex: none; font-size: 15px; transform: translateY(1px) }
 .post-meta time { font-variant-numeric: tabular-nums }
 .recent-docs a:is(:hover, :focus-visible) h2 { color: var(--accent) }
 .notice, .empty { text-align: center; font-size: 15px; padding: 64px 14px; color: var(--muted) }

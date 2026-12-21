@@ -330,7 +330,7 @@ function LibraryStatus({ icon, title, children }: {
 }
 
 const createdTime = new Intl.DateTimeFormat('zh-CN', {
-  year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+  year: '2-digit', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
 })
 
 function RecentDocuments({ session, username, query, from, mine, pendingProfile }: {
@@ -394,7 +394,7 @@ function RecentDocuments({ session, username, query, from, mine, pendingProfile 
                 {d.bookPath ? <><LuBookOpen title="手册" />{d.bookTitle}</> : <><LuFileText />独立文档</>}
               </span>
               {!username && <span>@{d.username}</span>}
-              <time dateTime={d.createdAt}><LuClock3 />创建于 {createdTime.format(new Date(d.createdAt))}</time>
+              <time dateTime={d.createdAt}><LuClock3 />{createdTime.format(new Date(d.createdAt))}</time>
             </div>
             {image && <img key={image} src={image} alt="" loading="lazy" referrerPolicy="no-referrer"
               data-svg={image === cover && isSvgCover(image)}
