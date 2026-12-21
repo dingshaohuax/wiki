@@ -642,7 +642,7 @@ textarea.reader-title:focus { box-shadow: 0 1px var(--accent); }
   }
 }
 @media (max-width: 680px) {
-  .reader-header .topbar { gap: 6px; }
+  .reader-header .topbar, .reader-header .reader-tools { gap: 6px; }
   .reader-header .back-link span { display: none; }
   .reader-header .back-link { border: none; padding-inline: 7px; }
   .reader-header .brand { font-size: 17px; }
@@ -651,7 +651,7 @@ textarea.reader-title:focus { box-shadow: 0 1px var(--accent); }
 }
 @media (max-width: 370px) {
   .reader-header .brand img { display: none; }
-  .reader-tools { gap: 0; }
+  .reader-header .reader-tools { gap: 0; }
   .reader-header .topbar { padding-inline: 6px; }
   .reader-meta { column-gap: 5px; }
   .reader-meta > span, .reader-meta > button { margin-left: 0; }

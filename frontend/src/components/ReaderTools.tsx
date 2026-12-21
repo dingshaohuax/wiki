@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  LuCodeXml, LuEllipsis, LuEye, LuLink2, LuList, LuPencil, LuSave, LuUpload,
+  LuCheck, LuCodeXml, LuCopy, LuEllipsis, LuEye, LuLink2, LuList, LuPencil, LuSave, LuUpload,
 } from 'react-icons/lu'
 import type { Article } from '../api/wiki'
 import type { SaveState } from '../pages/useDocument'
@@ -42,14 +42,14 @@ function Toolbar({ showOutline, outlineOpen, onToggleOutline, children }: Outlin
   </div>, target)
 }
 
-function ArticleLink({ id, disabled }: { id: number; disabled?: boolean }) {
-  const url = `${location.origin}/article/${id}`
+function CopyButton({ text, link, disabled }: { text: string; link?: boolean; disabled?: boolean }) {
+  const label = link ? '复制独立阅读链接' : '复制 Markdown 正文'
   const notice = useRef<HTMLDivElement>(null)
   const [result, setResult] = useState<{ copied: boolean }>()
 
   async function copy() {
     try {
-      await navigator.clipboard.writeText(url)
+      await navigator.clipboard.writeText(text)
       setResult({ copied: true })
     } catch {
       setResult({ copied: false })
@@ -61,7 +61,7 @@ function ArticleLink({ id, disabled }: { id: number; disabled?: boolean }) {
     if (!result || !panel) return
     panel.showPopover()
     if (!result.copied) {
-      const input = panel.querySelector('input')
+      const input = panel.querySelector('textarea') ?? panel.querySelector('input')
       input?.focus()
       input?.select()
       return
@@ -71,24 +71,38 @@ function ArticleLink({ id, disabled }: { id: number; disabled?: boolean }) {
   }, [result])
 
   return <>
-    <button className="reader-article-link" title="复制独立阅读链接" aria-label="复制独立阅读链接" disabled={disabled} onClick={copy}>
-      <LuLink2 />
+    <button title={label} aria-label={label} disabled={disabled || !text} onClick={copy}>
+      {link ? <LuLink2 /> : <LuCopy style={{ scale: 0.9 }} strokeWidth={2.2} />}
     </button>
-    <div ref={notice} className="reader-menu reader-copy-notice" popover="auto">
-      {result && (result.copied ? <span role="status">独立阅读链接已复制</span> :
-        <label>自动复制失败，请手动复制独立阅读链接<input readOnly value={url} onClick={e => e.currentTarget.select()} /></label>)}
+    <div ref={notice} className="reader-menu reader-copy-notice" popover="auto"
+      onToggle={e => { if (e.newState === 'closed') setResult(undefined) }}>
+      {result && (result.copied ? <span role="status">
+        <LuCheck aria-hidden="true" strokeWidth={2.75} />
+        {link ? '独立阅读链接' : 'Markdown 正文'}已复制
+      </span> :
+        <label>自动复制失败，请手动{label}
+          {link ? <input readOnly value={text} onClick={e => e.currentTarget.select()} /> :
+            <textarea readOnly rows={6} value={text} onClick={e => e.currentTarget.select()} />}
+        </label>)}
     </div>
+  </>
+}
+
+function ArticleCopyActions({ article, canShare = true, disabled }: { article: Article; canShare?: boolean; disabled?: boolean }) {
+  return <>
+    <CopyButton text={article.content} disabled={disabled} />
+    {canShare && <CopyButton link text={`${location.origin}/article/${article.id}`} disabled={disabled} />}
   </>
 }
 
 export function StandaloneTools({ article, restricted, ...outline }: OutlineProps & { article: Article; restricted: boolean }) {
   return <Toolbar showOutline {...outline}>
-    <ArticleLink key={`link-${article.id}`} id={article.id} />
+    <ArticleCopyActions key={article.id} article={article} />
     <DownloadButton article={article} restricted={restricted} />
   </Toolbar>
 }
 
-export default function ReaderTools({ canEdit, mode, article, book, chapters, restricted, canShare = true, disabled, status, error, onMode, onSave, onImport,
+export default function ReaderTools({ canEdit, mode, article, book, chapters, restricted, canShare, disabled, status, error, onMode, onSave, onImport,
   outlineOpen, onToggleOutline, feedback }: Props) {
   const [compact, setCompact] = useState(false)
   useEffect(() => {
@@ -123,7 +137,7 @@ export default function ReaderTools({ canEdit, mode, article, book, chapters, re
     {(editing || status || error || feedback) &&
       <SaveStatus key={article?.id} status={status} error={error} feedback={feedback} />}
     {!collapsed && editActions}
-    {article && canShare && <ArticleLink key={`link-${article.id}`} id={article.id} disabled={disabled} />}
+    {article && <ArticleCopyActions key={`copy-${article.id}`} article={article} canShare={canShare} disabled={disabled} />}
     {!collapsed && download}
     {canEdit && <button aria-label={change} title={change} disabled={disabled} onClick={() => onMode(editing ? 'read' : 'write')}>
       {editing ? <LuEye /> : <LuPencil />}

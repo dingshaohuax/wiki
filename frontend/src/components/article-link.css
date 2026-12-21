@@ -1,5 +1,5 @@
-.reader-tools > .reader-article-link {
-  anchor-name: --article-link;
+.reader-tools > button:has(+ .reader-copy-notice:popover-open) {
+  anchor-name: --article-copy;
 }
 
 .topbar .reader-copy-notice {
@@ -9,13 +9,26 @@
   top: calc(var(--reader-header) + .25rem);
 
   @supports (justify-self: anchor-center) {
-    position-anchor: --article-link;
+    position-anchor: --article-copy;
     inset-inline: 1rem;
     justify-self: anchor-center;
   }
 }
 
-.reader-copy-notice input {
+.reader-copy-notice [role="status"] {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+
+  & > svg {
+    padding: 2px;
+    border-radius: 50%;
+    background: #00b96b;
+    color: white;
+  }
+}
+
+.reader-copy-notice :is(input, textarea) {
   display: block;
   margin-top: .5rem;
   width: 100%;
@@ -24,4 +37,8 @@
   border: 1px solid var(--playground-control-border);
   border-radius: 4px;
   font-size: 1rem;
+}
+
+.reader-copy-notice textarea {
+  resize: vertical;
 }
