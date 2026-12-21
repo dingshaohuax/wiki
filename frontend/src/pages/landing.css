@@ -1,7 +1,6 @@
-html:has(.landing-header) { scrollbar-gutter: auto }
+/* 静态首页只输出正文，先为 React 挂载后的顶栏留出空间。 */
+#root:not(:has(> .landing-header)) > .landing { padding-top: var(--reader-header) }
 .landing {
-  width: min(92%, 1000px);
-  margin: auto;
   text-align: center;
   text-wrap: pretty;
 }
@@ -27,7 +26,7 @@ html:has(.landing-header) { scrollbar-gutter: auto }
   text-wrap: balance;
 }
 .landing img, .landing-hero img { display: block; width: 100%; height: auto }
-.landing-hero img { margin: 32px auto 0; max-height: 520px; object-fit: contain }
+.landing-hero img { margin: 32px auto 0 }
 .landing section + section { margin-top: clamp(64px, 8vw, 112px) }
 .landing h2 { font-size: clamp(24px, 3vw, 36px); font-weight: 600; line-height: 1.45; text-wrap: balance }
 .landing-writing { display: grid; grid-template-columns: 1fr 44%; align-items: center; gap: 7%; text-align: left }
@@ -42,7 +41,6 @@ html[data-vizel-theme="dark"] :is(.landing-hero > :is(h1,strong) span, .landing-
 .settings-preview .landing-hero > strong { font-size: 24px }
 .settings-preview .landing-hero img { margin-top: 12px }
 @media (max-width: 680px) {
-  .landing { width: 90% }
   .landing-hero > h1 { font-size: clamp(20px, 6.3vw, 36px) }
   .landing-writing { display: flex; flex-direction: column; text-align: center; gap: 24px }
   .landing-writing img { width: 70% }

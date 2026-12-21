@@ -55,17 +55,27 @@ button, a { -webkit-tap-highlight-color: transparent }
 .topbar, .brand, .search, .manage, .categories, .stats, .stats span {
   display: flex; align-items: center;
 }
-.topbar { --tool-icon-size: 16px; height: calc(var(--reader-header) - 1px); gap: 20px }
-.wrap.topbar { --tool-icon-size: 18px; --reader-header: 68px; --reader-top: var(--reader-header) }
-.topbar > .reader-tools { flex: none }
-@media (width > 640px) {
-  .topbar:has(> .search) { gap: 10px }
-  .search + .reader-tools { gap: 2px }
+.topbar { --tool-button-size: 36px; --tool-icon-size: 16px; height: calc(var(--reader-header) - 1px); gap: 20px }
+.wrap.topbar {
+  --tool-icon-size: 18px;
+  --tool-inset: calc((var(--tool-button-size) - var(--tool-icon-size)) / 2);
+  --reader-top: var(--reader-header);
 }
-.wrap.topbar .reader-tools > button { width: 36px; justify-content: center; color: var(--accent) }
+.topbar > .reader-tools { flex: none }
+/* 图标与正文右边缘对齐，保留按钮的完整点击范围。菜单和首页登录按钮按外框对齐。 */
+.wrap.topbar > .reader-tools { margin-inline-end: calc(-1 * var(--tool-inset)) }
+@supports (right: anchor(right)) {
+  .wrap.topbar #account-menu { margin-inline-end: var(--tool-inset) }
+}
+@media (width > 640px) {
+  .topbar:has(> .search), .landing-header .topbar { gap: 10px }
+  :is(.search, .landing-github) + .reader-tools { gap: 2px }
+}
+.wrap.topbar .reader-tools > button { width: var(--tool-button-size); justify-content: center; color: var(--accent) }
 .topbar > .reader-tools > button > :is(svg, img) { width: var(--tool-icon-size); height: var(--tool-icon-size) }
 .topbar .reader-tools > .account-avatar {
-  display: grid; place-items: center; flex: none; width: 36px; height: 36px; padding: 0; border-radius: 50%; color: var(--accent);
+  display: grid; place-items: center; flex: none; width: var(--tool-button-size); height: var(--tool-button-size);
+  padding: 0; border-radius: 50%; color: var(--accent);
 }
 .account-avatar:empty::before { content: ''; width: var(--tool-icon-size); aspect-ratio: 1; border-radius: 50% }
 .account-avatar:empty::before, .account-avatar img { background: var(--playground-skeleton-base, #ebebeb) }
@@ -76,26 +86,20 @@ button, a { -webkit-tap-highlight-color: transparent }
 .profile-avatar img { width: 100%; height: 100% }
 :is(.account-avatar, .profile-avatar) img:not([hidden]) + * { display: none }
 .topbar .reader-tools > button.login {
-  width: auto; min-width: 36px; padding-inline: 0; justify-content: center; color: var(--accent); white-space: nowrap;
+  width: auto; min-width: var(--tool-button-size); padding-inline: 0; justify-content: center; color: var(--accent); white-space: nowrap;
 }
-.landing-header { --landing-icon-size: 21px; border-bottom: 0 }
-.landing-header .wrap.topbar { --reader-header: 80px; width: min(calc(100% - 9vw), 1320px); gap: 18px }
-.landing-header .wrap.topbar .brand { font-weight: 720; gap: 10px; font-size: 26px; max-width: none }
-.landing-github { display: flex; align-items: center; min-height: 36px; font-size: var(--landing-icon-size); color: var(--playground-nav-text) }
+.wrap.topbar .reader-tools > button.login { justify-content: start }
+.landing-header { border-bottom-color: transparent }
+.landing-github { display: flex; align-items: center; min-height: 36px; font-size: var(--tool-icon-size); color: var(--playground-nav-text) }
 .landing-github:hover { color: var(--accent) }
 .landing-header .wrap.topbar .reader-tools > button { color: var(--ink) }
-.landing-header .account-avatar { --tool-icon-size: var(--landing-icon-size) }
 .landing-header .wrap.topbar .reader-tools > button.login {
-  margin-left: 12px; padding-inline: 21px; border-radius: 9px; font-weight: 550; background: #087f71; color: white;
+  margin-inline: 12px var(--tool-inset); padding-inline: 21px; border-radius: 9px; font-weight: 550; background: #087f71; color: white;
 }
 @media (max-width: 640px) {
-  .landing-header .wrap.topbar { --reader-header: 64px; gap: 8px }
-  .landing-header .wrap.topbar .brand { font-size: 21px; gap: 7px }
-  .landing-header { --landing-icon-size: 18px }
   .landing-header .wrap.topbar .reader-tools > button.login { margin-left: 4px; padding-inline: 12px }
 }
 @media (max-width: 380px) {
-  .landing-header .wrap.topbar .brand { font-size: 18px; gap: 5px }
   .landing-github { display: none }
 }
 #account-menu { position-anchor: auto; min-width: 136px; border-radius: 12px; padding: 6px; margin-top: 4px }
