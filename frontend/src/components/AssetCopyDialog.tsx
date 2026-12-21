@@ -16,15 +16,15 @@ export type AssetConfirmation = {
 export default function AssetCopyDialog({ counts, visibilityHints, deletedCount, unmatchedCount, notice, convert, finish }: AssetConfirmation) {
   const cancelButton = useRef<HTMLButtonElement>(null)
   const cancel = () => finish('cancel')
-  const cancelLabel = convert ? '取消转换' : '取消粘贴'
+  const cancelLabel = convert ? '取消转存' : '取消粘贴'
   const recovery = deletedCount + unmatchedCount > 0
-  const title = convert ? '转为本文资源' : '确认复制资源'
+  const title = convert ? '转存引用资源' : '确认复制资源'
   const summary = [
     counts.image && `${counts.image} 张图片`, counts.audio && `${counts.audio} 段音频`,
     counts.video && `${counts.video} 个视频`, counts.attachment && `${counts.attachment} 个附件`,
   ].filter(Boolean).join('、')
   const hasDetails = !convert || visibilityHints.length > 0 || recovery
-  const confirmLabel = convert ? '确认转换' : '复制'
+  const confirmLabel = convert ? '确认转存' : '复制'
   return <EditorDialog className="chapter-dialog" title={title} confirmLabel={confirmLabel}
     initialFocusRef={cancelButton} aria-describedby="asset-copy-hint"
     onConfirm={() => finish('copy')} onDismiss={cancel}>
@@ -39,7 +39,7 @@ export default function AssetCopyDialog({ counts, visibilityHints, deletedCount,
       <div>
         <div id="asset-copy-hint">
           <p>{convert ? `将为 ${summary} 生成本文专用的地址。` : `本次将复制 ${summary}。`}</p>
-          <p>确认{convert ? '转换' : '复制'}并保存后，即使来源文档被删除，本文读者仍能访问这些资源。</p>
+          <p>确认{convert ? '转存' : '复制'}并保存后，即使来源文档被删除，本文读者仍能访问这些资源。</p>
           {convert && <p className="chapter-hint">只更新本文中的资源地址，云端文件仍共用。外链和普通链接保持原样。</p>}
         </div>
         {notice && <p className="chapter-hint">{notice}</p>}

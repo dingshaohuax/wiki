@@ -17,6 +17,7 @@ import PlacementDialog from '../components/PlacementDialog'
 import SectionDialog, { type SectionAction } from '../components/SectionDialog'
 import { BookPermissionButton, DocumentPermissionButton, PermissionDialog, UnlockForm } from '../components/Permission'
 import AssetCopyDialog, { type AssetConfirmation } from '../components/AssetCopyDialog'
+import { findDocumentAssets } from '../components/pastedAssets'
 import { existingRichAssets, resolveAssets, resolvePastedAssets, richAssetPaste, type AssetEdit } from '../components/assetCopy'
 import Comments from '../components/Comments'
 import DocumentSidebar from '../components/DocumentSidebar'
@@ -89,6 +90,7 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
   const [busy, setBusy] = useState(false)
   const [dialog, setDialog] = useState<Action | 'reload'>()
   const [assetConfirmation, setAssetConfirmation] = useState<AssetConfirmation>()
+  const [hasReferencedAssets, setHasReferencedAssets] = useState(false)
   const [dialogError, setDialogError] = useState('')
   const [operation, setOperation] = useState<Operation>()
   const [missingLinks, setMissingLinks] = useState<string[]>([])
@@ -791,7 +793,7 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
     setOperation(undefined)
     if ('reference' in result) return finish(new Map(), result.notice)
     const { replacements, requiresConfirmation, ...details } = result
-    if (convert && !replacements.size) return finish(undefined, details.notice || '没有可转换的资源。')
+    if (convert && !replacements.size) return finish(undefined, details.notice || '没有可转存的资源。')
     if (convert || requiresConfirmation) {
       setAssetConfirmation({
         ...details, convert,
@@ -810,6 +812,11 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
     event.preventDefault()
     event.stopPropagation()
     void copyAssets(article.id, edit, false)
+  }
+
+  // 打开菜单时按转存规则检查当前草稿，避免每次输入都解析全文。
+  function checkAssetReferences(id: number) {
+    setHasReferencedAssets(article?.id === id && findDocumentAssets(article.content, id, window.location.origin).length > 0)
   }
 
   function convertAssets() {
@@ -891,7 +898,7 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
           onRequestPlacement={node => finishInput(() => void prepareDocument(node, 'placement'))}
           onInsertChild={id => finishInput(() => void create(id))} onImportChild={pickFile}
           onDuplicate={node => finishInput(() => void prepareDocument(node, 'duplicate'))}
-          onConvertAssets={() => finishInput(convertAssets)}
+          onOpenMenu={checkAssetReferences} onConvertAssets={hasReferencedAssets ? () => finishInput(convertAssets) : undefined}
           onRequestDelete={node => ask({ type: 'delete', node })} onRequestSlugChange={node => ask({ type: 'slug', node })}
           onRequestPermission={node => ask({ type: 'permission', target: node })}
           onMove={move} /> : undefined} />
@@ -942,10 +949,11 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
             </button>
             <DocumentPermissionButton permission={permissionOf(current)} onClick={() => ask({ type: 'permission', target: current })} />
             <button title="文档操作" aria-label="文档操作" popoverTarget="document-options"><LuEllipsis /></button>
-            <div id="document-options" className="reader-menu" popover="auto" onClickCapture={e => e.currentTarget.hidePopover()}>
+            <div id="document-options" className="reader-menu" popover="auto" onClickCapture={e => e.currentTarget.hidePopover()}
+              onBeforeToggle={e => { if (e.newState === 'open') checkAssetReferences(article.id) }}>
               <button onClick={() => finishInput(() => void prepareDocument(current, 'placement'))}><LuFolder />移动文档</button>
               <button onClick={() => finishInput(() => void prepareDocument(current, 'duplicate'))}><LuFiles />创建副本</button>
-              <button onClick={() => finishInput(convertAssets)}><LuFolderInput />转为本文资源</button>
+              {hasReferencedAssets && <button onClick={() => finishInput(convertAssets)}><LuFolderInput />转存引用资源</button>}
               <hr />
               <button className="danger" onClick={() => ask({ type: 'delete', node: current })}><LuTrash2 />删除文档</button>
             </div>

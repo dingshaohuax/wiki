@@ -21,7 +21,8 @@ type EditorProps = SidebarProps<DocumentNode> & TreeState & {
   onAssignSection: (node: DocumentNode) => void
   onRequestPlacement: (node: DocumentNode) => void
   onDuplicate: (node: DocumentNode) => void
-  onConvertAssets: () => void
+  onOpenMenu: (id: number) => void
+  onConvertAssets?: () => void
   onRequestDelete: (node: DocumentNode) => void
   onRequestSlugChange: (node: DocumentNode) => void
   onRequestPermission: (node: DocumentNode) => void
@@ -91,7 +92,8 @@ function BranchMenu({ node, navigation }: Pick<BranchProps, 'node' | 'navigation
     <button className="icon-btn" aria-label={node.title + '的操作'} popoverTarget={actionsId} disabled={disabled}>
       <LuEllipsisVertical size={16} aria-hidden="true" />
     </button>
-    <div id={actionsId} className="reader-menu" popover="auto" onClickCapture={e => e.currentTarget.hidePopover()}>
+    <div id={actionsId} className="reader-menu" popover="auto" onClickCapture={e => e.currentTarget.hidePopover()}
+      onBeforeToggle={e => { if (e.newState === 'open' && !('documents' in node)) navigation.onOpenMenu(node.id) }}>
       {'documents' in node ? <>
         <button disabled={disabled} onClick={() => navigation.onInsertInSection(node.id)}><LuFilePlus aria-hidden="true" />新建文档</button>
         <button disabled={disabled} onClick={() => navigation.onImportInSection(node.id)}><LuUpload aria-hidden="true" />导入文档</button>
@@ -111,9 +113,9 @@ function BranchMenu({ node, navigation }: Pick<BranchProps, 'node' | 'navigation
         <hr />
         <button disabled={disabled} onClick={() => navigation.onRequestPermission(node)}><LuShield aria-hidden="true" />权限设置</button>
         <button disabled={disabled} onClick={() => navigation.onRequestSlugChange(node)}><LuLink2 aria-hidden="true" />自定义 Slug</button>
-        {node.id === navigation.selectedId && <button disabled={disabled} onClick={navigation.onConvertAssets}
+        {node.id === navigation.selectedId && navigation.onConvertAssets && <button disabled={disabled} onClick={navigation.onConvertAssets}
           title="将引用其他文档的图片、音视频和附件改为跟随本文权限">
-          <LuFolderInput aria-hidden="true" />转为本文资源
+          <LuFolderInput aria-hidden="true" />转存引用资源
         </button>}
         <hr />
         <button disabled={disabled} className="danger" onClick={() => navigation.onRequestDelete(node)}><LuTrash2 aria-hidden="true" />删除文档</button>
