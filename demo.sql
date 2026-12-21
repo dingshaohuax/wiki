@@ -11,15 +11,18 @@ BEGIN
 END;
 $guard$;
 
-INSERT INTO wiki.categories (name, description, cover) VALUES
-    ('前端开发', '浏览器里的交互、组件与界面细节', 'https://file-hub.dingshaohua.com/wiki/covers/vue.svg'),
-    ('后端开发', '服务端编程、数据建模与查询', 'https://file-hub.dingshaohua.com/wiki/covers/go.svg'),
-    ('运维部署', '从本地构建到服务上线', 'https://file-hub.dingshaohua.com/wiki/covers/docker.svg'),
-    ('生活随笔', '留心日常，记录值得再试一次的小事', 'https://file-hub.dingshaohua.com/wiki/covers/coffee.svg'),
-    ('旅行游记', '山间小径与城市散步的路线笔记', 'https://file-hub.dingshaohua.com/wiki/covers/alps.svg');
+-- 未配置站长时也能在只读站点浏览示例。
+INSERT INTO wiki.users (id, is_admin, username, email) VALUES (1, true, 'owner', '') ON CONFLICT (id) DO NOTHING;
 
-INSERT INTO wiki.books (category_id, title, description, cover, path, visible, position)
-SELECT c.id, b.title, b.description, 'https://file-hub.dingshaohua.com/wiki/covers/' || b.slug || '.svg', b.slug, true, b.pos
+INSERT INTO wiki.categories (user_id, name, description, cover) VALUES
+    (1, '前端开发', '浏览器里的交互、组件与界面细节', 'https://file-hub.dingshaohua.com/wiki/covers/vue.svg'),
+    (1, '后端开发', '服务端编程、数据建模与查询', 'https://file-hub.dingshaohua.com/wiki/covers/go.svg'),
+    (1, '运维部署', '从本地构建到服务上线', 'https://file-hub.dingshaohua.com/wiki/covers/docker.svg'),
+    (1, '生活随笔', '留心日常，记录值得再试一次的小事', 'https://file-hub.dingshaohua.com/wiki/covers/coffee.svg'),
+    (1, '旅行游记', '山间小径与城市散步的路线笔记', 'https://file-hub.dingshaohua.com/wiki/covers/alps.svg');
+
+INSERT INTO wiki.books (user_id, category_id, title, description, cover, path, visible, position)
+SELECT c.user_id, c.id, b.title, b.description, 'https://file-hub.dingshaohua.com/wiki/covers/' || b.slug || '.svg', b.slug, true, b.pos
 FROM (VALUES
     ('前端开发', 10, 'vue', 'Vue 3 实战指南', '从一张交互书单开始，掌握响应式数据、计算属性与组件通信'),
     ('前端开发', 20, 'react', 'React 开发笔记', '用常见的界面问题理解列表渲染、状态更新与组件复用'),
@@ -33,8 +36,10 @@ FROM (VALUES
 JOIN wiki.categories c ON c.name = b.category
 ORDER BY b.pos;
 
-INSERT INTO wiki.documents (book_id, position, title, content)
-SELECT b.id, d.pos, d.title, d.content
+-- 示例由 psql 直接写入，首屏以纯文本安全展示 Markdown。
+INSERT INTO wiki.documents (user_id, book_id, position, title, content, html)
+SELECT b.user_id, b.id, d.pos, d.title, d.content,
+    '<pre>' || replace(replace(replace(d.content, '&', '&amp;'), '<', '&lt;'), '>', '&gt;') || '</pre>'
 FROM (VALUES
 ('vue', 10, '从一张可搜索的书单开始', $md$打开书单，输入「山」，只留下《山茶文具店》。清空搜索框，三本书都应该回来。这个小交互很适合用来理解 Vue 3 的响应式系统。
 

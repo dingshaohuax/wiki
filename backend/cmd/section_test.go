@@ -94,7 +94,7 @@ func checkSections(t *testing.T, admin *http.Cookie, request wikiRequest) {
 	if copyDoc.SectionID == nil || *copyDoc.SectionID != basic.ID || copyDoc.Visible {
 		t.Fatalf("副本没有保留分组或默认为隐藏：%+v", copyDoc)
 	}
-	check(request("GET", "books/sections", "", admin, 200), "#基础 基础/变量 基础/变量（副本） 基础/循环 #进阶 #空组")
+	check(request("GET", "books/sections?username=owner", "", admin, 200), "#基础 基础/变量 基础/变量（副本） 基础/循环 #进阶 #空组")
 
 	into := fmt.Sprintf(`{"targetType":"section","targetId":%d,"placement":"inside"}`, advanced.ID)
 	request("PUT", "documents/1/move", into, admin, 404)
@@ -104,11 +104,11 @@ func checkSections(t *testing.T, admin *http.Cookie, request wikiRequest) {
 	request("PUT", advancedPath+"/move", fmt.Sprintf(`{"targetId":%d,"placement":"after"}`, first.ID), admin, 409)
 	check(request("PUT", fmt.Sprintf("documents/%d/move", copyDoc.ID), into, admin, 200), "#基础 基础/变量 基础/循环 #进阶 进阶/变量（副本） #空组")
 	// 只读时排除空分组和只有隐藏文档的分组，手册上锁后不泄露任何分组名。
-	check(request("GET", "books/sections", "", nil, 200), "#基础 基础/变量 基础/循环")
-	check(request("GET", "books/sections?readonly=true", "", admin, 200), "#基础 基础/变量 基础/循环")
+	check(request("GET", "books/sections?username=owner", "", nil, 200), "#基础 基础/变量 基础/循环")
+	check(request("GET", "books/sections?username=owner&readonly=true", "", admin, 200), "#基础 基础/变量 基础/循环")
 	permission := fmt.Sprintf("books/%d/permission", book.ID)
 	request("PUT", permission, `{"permission":"password","password":"book-secret"}`, admin, 200)
-	if locked := check(request("GET", "books/sections", "", nil, 200), ""); !locked.Locked {
+	if locked := check(request("GET", "books/sections?username=owner", "", nil, 200), ""); !locked.Locked {
 		t.Fatal("手册应处于锁定状态")
 	}
 	request("PUT", permission, `{"permission":"public"}`, admin, 200)
@@ -121,12 +121,12 @@ func checkSections(t *testing.T, admin *http.Cookie, request wikiRequest) {
 	check(request("PUT", firstPath+"/move", fmt.Sprintf(`{"targetId":%d,"placement":"after"}`, copyDoc.ID), admin, 200),
 		"#进阶 进阶/变量（副本） 进阶/变量 #基础 基础/循环 #空组")
 	check(request("PUT", firstPath+"/move", beforeBasic, admin, 200), "#进阶 进阶/变量（副本） 变量 #基础 基础/循环 #空组")
-	before := check(request("GET", "books/sections", "", admin, 200), "#进阶 进阶/变量（副本） 变量 #基础 基础/循环 #空组")
+	before := check(request("GET", "books/sections?username=owner", "", admin, 200), "#进阶 进阶/变量（副本） 变量 #基础 基础/循环 #空组")
 	if len(before.Documents) != 4 || before.Documents[3].ParentID == nil || *before.Documents[3].ParentID != before.Documents[2].ID {
 		t.Fatalf("导入的子树未保留：%+v", before.Documents)
 	}
 	request("DELETE", basicPath, "", admin, 204)
-	after := check(request("GET", "books/sections", "", admin, 200), "#进阶 进阶/变量（副本） 变量 循环 #空组")
+	after := check(request("GET", "books/sections?username=owner", "", admin, 200), "#进阶 进阶/变量（副本） 变量 循环 #空组")
 	before.Documents[2].SectionID = nil
 	if !reflect.DeepEqual(before.Documents, after.Documents) {
 		t.Fatalf("解散分组应仅清空分组引用，得到 %+v", after.Documents)

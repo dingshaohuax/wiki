@@ -81,10 +81,10 @@ systemctl enable wiki
 systemctl restart wiki
 systemctl is-active --quiet wiki
 if [[ -n $gateway ]]; then
-  python3 deploy/nginx_ui.py "$gateway"
+  python3 deploy/nginx_ui.py
 elif [[ $mode == --publish ]]; then
   site=wiki.dingshaohua.com
-  for path in / /api/library; do
+  for path in / /api/library /api/session; do
     code=$(curl --silent --show-error --noproxy '*' --max-time 5 --resolve "$site:443:127.0.0.1" \
       -o /dev/null -w '%{http_code}' "https://$site$path")
     [[ $code == 200 ]] || { echo "$site$path HTTP $code" >&2; exit 1; }

@@ -13,11 +13,15 @@ import (
 func registerComments(admin huma.API, db *gorm.DB, client *artalk.Client) {
 	type CommentTarget struct {
 		ID      int64  `path:"id" minimum:"1"`
-		PageKey string `query:"pageKey" required:"true" pattern:"^/(guestbook|doc/[1-9][0-9]*)$"`
+		PageKey string `query:"pageKey" required:"true" pattern:"^/(guestbook(/[1-9][0-9]*)?|doc/[1-9][0-9]*)$"`
 	}
 	get := func(ctx context.Context, in CommentTarget) (artalk.Comment, error) {
-		if in.PageKey != "/guestbook" {
-			id, err := strconv.ParseInt(strings.TrimPrefix(in.PageKey, "/doc/"), 10, 64)
+		if key, ok := strings.CutPrefix(in.PageKey, "/guestbook/"); ok {
+			if _, err := LoadGuestbookByID(db.WithContext(ctx), key); err != nil {
+				return artalk.Comment{}, httpError(err)
+			}
+		} else if key, ok := strings.CutPrefix(in.PageKey, "/doc/"); ok {
+			id, err := strconv.ParseInt(key, 10, 64)
 			if err != nil {
 				return artalk.Comment{}, huma.Error422UnprocessableEntity("文档编号无效")
 			}

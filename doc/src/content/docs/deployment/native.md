@@ -1,9 +1,11 @@
 ---
-title: Ubuntu 原生安装
+title: Ubuntu 同时安装 Wiki 和 Artalk
 description: 在全新 Ubuntu 主机上安装 Wiki、Artalk、PostgreSQL 和 Nginx，配置 HTTPS、备份和恢复。
 ---
 
-以全新的 Ubuntu Server 24.04 LTS 为例，Nginx 接收 HTTPS 请求，Wiki 和 Artalk 由 systemd 分别运行。已有数据库和反向代理时，可以[只安装 Wiki](../#安装-wiki)。
+只想先写文档，请按[首次部署 Wiki](../)操作，一个域名就够了。
+
+本页适合在全新 Ubuntu Server 24.04 LTS 上同时开通评论、点赞和留言板。需要两个域名，Nginx 接收 HTTPS 请求，Wiki 和 Artalk 由 systemd 分别运行。
 
 | 对外域名 | 本机上游 | 服务 | 数据库角色 |
 | --- | --- | --- | --- |
@@ -11,7 +13,7 @@ description: 在全新 Ubuntu 主机上安装 Wiki、Artalk、PostgreSQL 和 Ngi
 | `comments.example.com` | `127.0.0.1:23366` | `artalk.service` | `wiki_artalk` |
 
 :::caution[为新站准备独立的数据]
-新站从文档 ID 1 开始编号，沿用旧评论库可能展示其他文章的评论。使用空数据库，隔离 Redis 会话和多吉云存储，避免定时清理误删旧站附件。
+为本站准备空的 PostgreSQL 数据库，单独配置 Redis 和多吉云存储，避免不同站点的评论、会话和附件互相影响。
 :::
 
 ## 准备服务器
@@ -27,7 +29,7 @@ description: 在全新 Ubuntu 主机上安装 Wiki、Artalk、PostgreSQL 和 Ngi
 
 | 配置文件 | 需要核对的内容 |
 | --- | --- |
-| `/opt/wiki/.env` | `PGSQL_PARAMS` 使用 `wiki_web`，保留 `WIKI_AUTO_MIGRATE=false`。需要管理员登录时填写收件邮箱和 SMTP 配置 |
+| `/opt/wiki/.env` | `PGSQL_PARAMS` 使用 `wiki_web`，保留 `WIKI_AUTO_MIGRATE=false`。需要站长登录时填写 SMTP 发信配置。`WIKI_PUBLIC_URL` 用于生成完整的初始化链接，启用注册审核时必填 |
 | `/etc/zhiyu/artalk.env` | 使用 `wiki_artalk` 和同一个数据库。`ATK_SITE_DEFAULT` 与 Wiki 的 `ARTALK_SITE` 一致，可信来源包含两个 HTTPS 域名 |
 
 用[创建管理员和设置评论权限](https://github.com/dingshaohuax/wiki/blob/main/deploy/native/README.md#创建管理员和设置评论权限)中的 `systemd-run` 命令加载服务的环境文件和工作目录。直接运行 `artalk admin` 可能把账号写到默认的 SQLite 数据库。
@@ -54,10 +56,11 @@ curl -fsS http://127.0.0.1:18081/api/session
 
 按[配置域名和 HTTPS](https://github.com/dingshaohuax/wiki/blob/main/deploy/native/README.md#配置域名和-https)签发覆盖两个域名的证书，使用 [Nginx 模板](https://github.com/dingshaohuax/wiki/blob/main/deploy/native/nginx.conf.example) 时只替换两个域名，保留 Nginx 自身的变量。
 
-执行 `nginx -t && systemctl reload nginx`，检查证书自动续期。最后从外网完成 [Wiki 上线验收](../#上线验收)和[评论权限验证](../artalk/#验证评论权限)。
+执行 `nginx -t && systemctl reload nginx`，检查证书自动续期。已配置 SMTP 时，用服务器日志中的一次性链接[初始化 Wiki 站长](../#初始化站长)，只需填写邮箱和验证码。最后从外网完成 [Wiki 上线验收](../maintenance/#上线验收)和[评论权限验证](../artalk/#验证评论权限)。
 
-## 备份和升级
+## 备份与恢复
+
+详细命令见[原生安装手册](https://github.com/dingshaohuax/wiki/blob/main/deploy/native/README.md#备份与恢复)。
 
 - **备份**时保存 PostgreSQL 整库、两个服务的配置、Artalk 数据目录、systemd 和 Nginx 配置。备份含凭据，需加密异机保存。多吉云对象另行备份。
 - **恢复**时在隔离环境中准备同名角色、原有密码和空库。恢复后核对 `search_path`、数据库授权与评论策略，避免在已有评论库上重跑 `init.sql`。
-- **升级**前核对表结构并保留旧程序。回滚二进制文件不会撤销数据库变更。具体命令见[升级与备份](https://github.com/dingshaohuax/wiki/blob/main/deploy/native/README.md#升级与备份)。

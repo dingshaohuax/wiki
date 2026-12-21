@@ -1,0 +1,50 @@
+html:has(.landing-header) { scrollbar-gutter: auto }
+.landing {
+  width: min(92%, 1000px);
+  margin: auto;
+  text-align: center;
+  text-wrap: pretty;
+}
+.landing-hero {
+  text-align: center;
+  padding-top: clamp(52px, 10vh, 116px);
+  overflow-wrap: anywhere;
+}
+.landing-hero > :is(h1, strong) {
+  display: block;
+  font-size: clamp(30px, 4.4vw, 58px);
+  line-height: 1.35;
+  font-weight: 650;
+  letter-spacing: .025em;
+}
+.landing-hero > :is(h1, strong) span { color: #078675 }
+.landing section > p, .landing-writing p {
+  color: var(--muted);
+  max-width: 38em;
+  margin: 18px auto 0;
+  font-size: clamp(16px, 1.35vw, 19px);
+  line-height: 1.9;
+  text-wrap: balance;
+}
+.landing img, .landing-hero img { display: block; width: 100%; height: auto }
+.landing-hero img { margin: 32px auto 0; max-height: 520px; object-fit: contain }
+.landing section + section { margin-top: clamp(64px, 8vw, 112px) }
+.landing h2 { font-size: clamp(24px, 3vw, 36px); font-weight: 600; line-height: 1.45; text-wrap: balance }
+.landing-writing { display: grid; grid-template-columns: 1fr 44%; align-items: center; gap: 7%; text-align: left }
+.landing-writing p { text-wrap: pretty }
+.landing .landing-story > p { max-width: none; text-align: left; text-indent: 2em; text-wrap: pretty }
+.landing-story h2 span { color: #078675 }
+.landing-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 36px }
+.landing-pair img { border-radius: 16px }
+.landing section:last-of-type img { margin-top: 36px }
+html[data-vizel-theme="dark"] :is(.landing-hero > :is(h1,strong) span, .landing-story h2 span) { color: #64d5bb }
+.settings-preview .landing-hero { padding: 28px 5% 0 }
+.settings-preview .landing-hero > strong { font-size: 24px }
+.settings-preview .landing-hero img { margin-top: 12px }
+@media (max-width: 680px) {
+  .landing { width: 90% }
+  .landing-hero > h1 { font-size: clamp(20px, 6.3vw, 36px) }
+  .landing-writing { display: flex; flex-direction: column; text-align: center; gap: 24px }
+  .landing-writing img { width: 70% }
+  .landing-pair { grid-template-columns: 1fr; gap: 12px; margin-top: 24px }
+}

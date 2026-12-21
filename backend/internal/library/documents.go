@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/dingshaohuax/wiki/backend/internal/auth"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/extension"
 	"golang.org/x/text/cases"
@@ -58,14 +59,11 @@ type MoveDocument struct {
 }
 
 type DocumentSlug struct {
-	Slug string `json:"slug"`
+	Slug           string `json:"slug"`
+	ExpectedBookID int64  `json:"expectedBookId" minimum:"1"`
 }
 
-type DocumentVisibility struct {
-	Visible bool `json:"visible"`
-}
-
-func listDirectory(db *gorm.DB, bookID int64, readOnly bool, list *DocumentList) error {
+func listDirectory(db *gorm.DB, bookID int64, owner, readOnly bool, list *DocumentList) error {
 	var rows []struct {
 		DocumentSummary
 		ViewPwd string
@@ -80,7 +78,7 @@ func listDirectory(db *gorm.DB, bookID int64, readOnly bool, list *DocumentList)
 	list.Documents = make([]DocumentSummary, len(rows))
 	visibleSections := make(map[int64]bool)
 	for i, row := range rows {
-		row.Locked = !canRead(db.Statement.Context, "documents", row.ID, row.ViewPwd)
+		row.Locked = !owner && !canRead(db.Statement.Context, "documents", row.ID, row.ViewPwd)
 		list.Documents[i] = row.DocumentSummary
 		if readOnly && row.SectionID != nil && row.ParentID == nil {
 			visibleSections[*row.SectionID] = true
@@ -108,16 +106,16 @@ var documentMarkdown = goldmark.New(goldmark.WithExtensions(extension.GFM))
 func documentHTML(content string) string {
 	var out strings.Builder
 	if err := documentMarkdown.Convert([]byte(content), &out); err != nil {
-		// 保存 Markdown 时也要清除旧 HTML，阅读页会回退到转义后的原文。
-		return ""
+		return "<pre>" + html.EscapeString(content) + "</pre>"
 	}
 	return out.String()
 }
 
 // 直达链接与阅读器一样，允许使用当前 Slug 或原始数字 ID。
-func PublicDocumentPage(db *gorm.DB, path, key string) (DocumentPage, error) {
+func PublicDocumentPage(db *gorm.DB, username, path, key string) (DocumentPage, error) {
 	var page DocumentPage
-	q := PublicDocuments(db).Select("documents.*, b.title AS book_title").Where("b.path = ?", path)
+	q := PublicDocuments(db).Select("documents.*, b.title AS book_title").
+		Where("u.username = ? AND b.path = ?", username, path)
 	key = normalizeSlug(key)
 	if id, err := strconv.ParseInt(key, 10, 64); err == nil && id > 0 && strconv.FormatInt(id, 10) == key {
 		q = q.Where("documents.id = ?", id)
@@ -196,7 +194,7 @@ func documentPreview(markdown string) (string, string) {
 
 // 修改目录前先锁同一行手册，避免并发修改导致目录成环或误删新子文档。
 func lockBook(tx *gorm.DB, kind string, id int64) (int64, error) {
-	q := tx.Select("id").Clauses(clause.Locking{Strength: "UPDATE"})
+	q := tx.Select("id").Where("user_id = ?", auth.UserID(tx.Statement.Context)).Clauses(clause.Locking{Strength: "UPDATE"})
 	switch kind {
 	case "document":
 		q = q.Where("id = (SELECT book_id FROM documents WHERE id = ?)", id)
@@ -214,7 +212,7 @@ func validateDocument(title, content string) error {
 	if title == "" {
 		return huma.Error422UnprocessableEntity("请输入文档标题")
 	}
-	if strings.ContainsRune(title, 0) || strings.ContainsRune(content, 0) {
+	if containsNUL(title, content) {
 		return huma.Error422UnprocessableEntity("文档中含有无效的空字符")
 	}
 	return nil
@@ -264,10 +262,12 @@ func appendDocuments(db *gorm.DB, batch ImportDocuments) ([]DocumentSummary, err
 	// 在锁定手册前完成渲染，随后将 Markdown 和 HTML 一起写入。
 	type storedDocument struct {
 		Document
-		HTML string
+		UserID int64
+		HTML   string
 	}
 	docs := make([]storedDocument, len(entries))
 	for i, entry := range entries {
+		docs[i].UserID = auth.UserID(db.Statement.Context)
 		docs[i].Content = entry.Content
 		docs[i].HTML = documentHTML(entry.Content)
 	}
@@ -312,7 +312,8 @@ func appendDocuments(db *gorm.DB, batch ImportDocuments) ([]DocumentSummary, err
 func duplicateDocument(db *gorm.DB, id int64, input DuplicateDocument) (DuplicateResult, error) {
 	var result DuplicateResult
 	var source Document
-	if err := db.Select("title, content, version").Take(&source, id).Error; err != nil {
+	userID := auth.UserID(db.Statement.Context)
+	if err := db.Select("title, content, version").Where("user_id = ?", userID).Take(&source, id).Error; err != nil {
 		return result, err
 	}
 	// 客户端只标记需要换址的资源，去掉标记后必须与已保存的正文完全一致。
@@ -324,7 +325,7 @@ func duplicateDocument(db *gorm.DB, id int64, input DuplicateDocument) (Duplicat
 	if err := db.Raw("SELECT nextval(pg_get_serial_sequence('documents', 'id'))").Scan(&targetID).Error; err != nil {
 		return result, err
 	}
-	content, err := resolveDuplicateAssets(targetID, input.Content)
+	content, err := resolveDuplicateAssets(db, id, targetID, input.Content)
 	if err != nil {
 		return result, err
 	}
@@ -341,16 +342,20 @@ func duplicateDocument(db *gorm.DB, id int64, input DuplicateDocument) (Duplicat
 
 	// 正文渲染期间不占用写锁。锁定后复核版本，并按原文档的最新位置插入同级副本。
 	err = db.Transaction(func(tx *gorm.DB) error {
-		bookID, err := lockBook(tx, "document", id)
+		current, err := lockDocument(tx, id, 0)
 		if err != nil {
-			return err
-		}
-		var current Document
-		if err := tx.Select("parent_id, section_id, version").Clauses(clause.Locking{Strength: "UPDATE"}).Take(&current, id).Error; err != nil {
 			return err
 		}
 		if current.Version != input.Version {
 			return huma.Error409Conflict(changed)
+		}
+		result.Document.Content = content
+		bookID := current.BookID
+		if bookID == 0 {
+			result.DocumentList = DocumentList{Documents: []DocumentSummary{}, Sections: []Section{}}
+			return tx.Raw(`INSERT INTO documents (id, user_id, category_id, title, content, html, visible)
+				VALUES (?, ?, nullif(?::bigint, 0), ?, ?, ?, false)`+returningSummary,
+				targetID, userID, current.CategoryID, title, content, html).Scan(&result.Document.DocumentSummary).Error
 		}
 		order, err := loadOrder(tx, bookID)
 		if err != nil {
@@ -362,20 +367,19 @@ func duplicateDocument(db *gorm.DB, id int64, input DuplicateDocument) (Duplicat
 		if err != nil {
 			return err
 		}
-		result.Document.Content = content
-		if err := tx.Raw(`INSERT INTO documents (id, book_id, parent_id, section_id, title, content, html, visible, position)
-			VALUES (?, ?, ?, ?, ?, ?, ?, false, ?)`+returningSummary,
-			targetID, bookID, current.ParentID, current.SectionID, title, content, html, position).Scan(&result.Document.DocumentSummary).Error; err != nil {
+		if err := tx.Raw(`INSERT INTO documents (id, user_id, book_id, parent_id, section_id, title, content, html, visible, position)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, false, ?)`+returningSummary,
+			targetID, userID, bookID, current.ParentID, current.SectionID, title, content, html, position).Scan(&result.Document.DocumentSummary).Error; err != nil {
 			return err
 		}
-		return listDirectory(tx, bookID, false, &result.DocumentList)
+		return listDirectory(tx, bookID, true, false, &result.DocumentList)
 	})
 	return result, err
 }
 
 var slugPattern = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(-[\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*$`)
 
-const summaryFields = `id, book_id, parent_id, section_id, slug, title, position, version, updated_at, ` + accessFields
+const summaryFields = `id, book_id, category_id, parent_id, section_id, slug, title, position, version, updated_at, ` + accessFields
 const returningSummary = ` RETURNING ` + summaryFields
 
 func normalizeSlug(value string) string {
@@ -383,33 +387,44 @@ func normalizeSlug(value string) string {
 	return norm.NFC.String(cases.Lower(language.Und).String(clean))
 }
 
-func setSlug(db *gorm.DB, id int64, value string) (DocumentSummary, error) {
+func setSlug(db *gorm.DB, id int64, input DocumentSlug) (DocumentSummary, error) {
 	var doc DocumentSummary
-	slug := normalizeSlug(value)
+	slug := normalizeSlug(input.Slug)
 	if slug != "" && (utf8.RuneCountInString(slug) > 80 || !slugPattern.MatchString(slug) || strings.Trim(slug, "0123456789") == "") {
 		return doc, huma.Error422UnprocessableEntity("路径最多 80 字，可用文字、数字和短横线，不能为纯数字")
 	}
-	result := db.Raw(`UPDATE documents SET slug = nullif(?, '') WHERE id = ?`+returningSummary, slug, id).Scan(&doc)
+	userID := auth.UserID(db.Statement.Context)
+	result := db.Raw(`UPDATE documents SET slug = nullif(?, '') WHERE id = ? AND user_id = ? AND book_id = ?`+returningSummary,
+		slug, id, userID, input.ExpectedBookID).Scan(&doc)
+	if result.Error == nil && result.RowsAffected == 0 {
+		if err := db.Select("id").Where("user_id = ?", userID).Take(&Document{}, id).Error; err != nil {
+			return doc, err
+		}
+		return doc, huma.Error409Conflict("文档已移到其他位置，请刷新后重新确认")
+	}
 	var pgErr interface{ SQLState() string }
 	if errors.Is(result.Error, gorm.ErrDuplicatedKey) || (errors.As(result.Error, &pgErr) && pgErr.SQLState() == "23505") {
 		return doc, huma.Error409Conflict("本手册已使用这个文档路径")
 	}
-	return doc, affected(result)
+	return doc, result.Error
 }
 
-func deleteDocument(db *gorm.DB, id int64, cascade bool) error {
+func deleteDocument(db *gorm.DB, id, expectedBookID int64, cascade bool) error {
 	return db.Transaction(func(tx *gorm.DB) error {
-		bookID, err := lockBook(tx, "document", id)
+		doc, err := lockDocument(tx, id, 0)
 		if err != nil {
 			return err
 		}
-		if !cascade {
-			var children int64
-			if err := tx.Model(&Document{}).Where("book_id = ? AND parent_id = ?", bookID, id).Count(&children).Error; err != nil {
+		if doc.BookID != expectedBookID {
+			return huma.Error409Conflict("文档已移到其他位置，请刷新后重新确认")
+		}
+		if !cascade && doc.BookID != 0 {
+			children, err := hasChildren(tx, doc)
+			if err != nil {
 				return err
 			}
-			if children > 0 {
-				return huma.Error409Conflict("文档包含子文档，请确认是否一起删除")
+			if children {
+				return huma.Error409Conflict("文档包含子文档，请刷新目录后确认是否一起删除")
 			}
 		}
 		return affected(tx.Delete(&Document{}, id))

@@ -1,4 +1,5 @@
 import { convertibleImageType, prepareImage, webpName } from './uploadImage.ts'
+import { parseAssetName } from './assetName.ts'
 import { request } from './wiki.ts'
 import type { EditorAsset } from '@dingshaohuax/md-editor'
 
@@ -9,7 +10,7 @@ export const coverInput = {
   error: '请选择 JPG、PNG、WebP、GIF 或 SVG 图片',
   hint: '支持 JPG、PNG、WebP、GIF 和 SVG。SVG 原样保存，每张图片处理后不超过 5 MiB。',
 }
-type Target = number | 'import' | 'book-cover' | 'category-cover' | 'site-icon' | 'site-banner'
+type Target = number | 'import' | 'book-cover' | 'category-cover' | 'site-icon' | 'profile-avatar' | 'profile-banner'
 type Asset = { url: string; size: number; contentType: string }
 
 function uploadType(file: File) {
@@ -135,17 +136,11 @@ function sharedAsset(target: number, file: File, hash: string, signal: AbortSign
 
 // 只接受当前用途的单段资源名。仅为校验解码文件名，保存时保留服务端的原始转义。
 function validAssetURL(target: Target, url: string) {
-  const cover = isCover(target)
   const prefix = `/api/assets/${typeof target === 'number' ? 'doc-' + target : target}/`
   if (typeof url !== 'string' || !url.startsWith(prefix)) return false
-  const match = /^(?:([\w-]+)\.)?[\w-]{22}_\d{8}-\d{6}_([\w.~%-]+)$/.exec(url.slice(prefix.length))
-  if (!match || Boolean(match[1]) !== cover) return false
-  try {
-    const name = decodeURIComponent(match[2])
-    return !!name.trim() && name !== '.' && name !== '..' && !/[/\\\p{Cc}]/u.test(name)
-  } catch {
-    return false
-  }
+  const ref = url.slice(prefix.length)
+  const object = isCover(target) ? /^[1-9]\d*-[A-Z2-7]+\.(.+)$/.exec(ref)?.[1] : ref
+  return !!object && !!parseAssetName(object)
 }
 
 // 站内绝对地址也可能来自别的文档，仍走原有的跨文档引用流程。

@@ -1,4 +1,4 @@
-import type { BookSection, DocumentNode, DocumentPlacement, DocumentSummary } from '../api/wiki'
+import type { Article, Book, BookSection, Category, DocumentNode, DocumentPlacement, DocumentSummary, Library, Permission } from '../api/wiki'
 
 // 分享菜单只有标题和层级，手册目录还带编辑所需的完整文档信息。
 export type Chapter<T> = { id: number; title: string; children: T[] }
@@ -10,6 +10,18 @@ export type Move = {
   id: number; sourceType?: ItemType
   targetId: number; targetType?: ItemType
   placement: DocumentPlacement
+}
+
+export type Placement = { book?: Book; category?: Category; access?: Permission; password?: string }
+
+// 手册和分类的编号可能相同。仅显式选中 0 才能移至未分类，失效的选项不可提交。
+export function resolvePlacement(node: DocumentSummary, catalog: Pick<Library, 'books' | 'categories'> | undefined,
+  value: string, inherited: boolean, access: Permission = 'hidden'): Placement | undefined {
+  if (!catalog || (!node.bookId && value === String(node.categoryId || 0))) return
+  const book = catalog.books.find(item => 'book-' + item.id === value)
+  const category = catalog.categories.find(item => String(item.id) === value)
+  if (book ? book.id === node.bookId : !category && value !== '0') return
+  return { book, category, access: inherited && node.visible ? access : undefined }
 }
 
 // 分组和文档可以同号，折叠、React 和拖拽共用同一标识。
@@ -37,6 +49,11 @@ export function findChapter(documents: DocumentSummary[], key?: string) {
   if (!key) return documents[0]
   const slug = normalizeSlug(key)
   return documents.find(d => String(d.id) === slug || d.slug === slug)
+}
+
+// 移动、权限和 Slug 只更新目录。单篇和整本导出都从草稿取标题和正文。
+export function articleForExport(current?: DocumentSummary, draft?: Article) {
+  return current && draft ? { ...current, title: draft.title, content: draft.content } : draft
 }
 
 // 从根章节到本文，依次检查还未解锁的密码及上级限制。

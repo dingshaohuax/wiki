@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"regexp"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -55,15 +56,24 @@ type cleanupCandidate struct {
 	UploadedAt time.Time `json:"uploadedAt"`
 }
 
+type storageUsage struct {
+	UserID int64 `json:"userId"`
+	Count  int   `json:"count"`
+	Bytes  int64 `json:"bytes"`
+}
+
 type cleanupScan struct {
 	Bucket     string             `json:"bucket"`
 	Total      int                `json:"total"`
 	TotalBytes int64              `json:"totalBytes"`
 	Used       int                `json:"used"`
+	Usage      []storageUsage     `json:"usage" nullable:"false"`
 	Candidates []cleanupCandidate `json:"candidates" nullable:"false"`
+	unused     map[int64][]dogecloud.Asset
 }
 
 var cleanupZone = time.FixedZone("UTC+8", 8*60*60)
+var privateCleanupID = regexp.MustCompile(`^private:[A-Za-z0-9_-]{43}$`)
 
 func nextCleanup(now time.Time) time.Time {
 	y, m, d := now.In(cleanupZone).Date()
@@ -125,11 +135,11 @@ func registerCleanup(admin huma.API, db *gorm.DB, storage *dogecloud.Client) *As
 		if storage == nil {
 			return nil, assetUnavailable()
 		}
-		assets, err := storage.ListAssets(ctx)
+		assets, err := listAssets(ctx, db.WithContext(ctx), storage, nil)
 		if err != nil {
 			return nil, httpError(err)
 		}
-		scan, err := scanAssets(db.WithContext(ctx), assets)
+		scan, err := scanAssets(db.WithContext(ctx), storage, assets)
 		scan.Bucket = storage.Bucket()
 		return &body[cleanupScan]{scan}, httpError(err)
 	})
@@ -142,7 +152,7 @@ func registerCleanup(admin huma.API, db *gorm.DB, storage *dogecloud.Client) *As
 		}
 		seen := make(map[string]bool)
 		for _, name := range in.Body.Names {
-			if !dogecloud.ValidObjectName(name) || seen[name] {
+			if (!dogecloud.ValidObjectName(name) && !privateCleanupID.MatchString(name)) || seen[name] {
 				return nil, huma.Error422UnprocessableEntity("清理文件名无效或重复")
 			}
 			seen[name] = true
@@ -153,19 +163,52 @@ func registerCleanup(admin huma.API, db *gorm.DB, storage *dogecloud.Client) *As
 	return c
 }
 
-func scanAssets(db *gorm.DB, assets []dogecloud.Asset) (cleanupScan, error) {
-	scan := cleanupScan{Total: len(assets), Candidates: []cleanupCandidate{}}
-	used, err := referencedAssets(db, assets)
-	if err != nil {
-		return cleanupScan{}, err
+// 只用数据库中的用户 ID 构造目录，删除时重新列举，不把请求里的文件名交给存储服务。
+func listAssets(ctx context.Context, db *gorm.DB, storage *dogecloud.Client, selection *cleanupSelection) (map[int64][]dogecloud.Asset, error) {
+	var users []int64
+	if err := db.Table("users").Pluck("id", &users).Error; err != nil {
+		return nil, err
 	}
-	for _, file := range assets {
-		scan.TotalBytes += file.Size
-		if used[file.Name] {
-			scan.Used++
-		} else {
-			scan.Candidates = append(scan.Candidates, cleanupCandidate{file.Name, file.Size, file.ModifiedAt})
+	result := make(map[int64][]dogecloud.Asset)
+	for _, id := range users {
+		client := storage.ForUser(id)
+		files, err := client.ListAssets(ctx)
+		if err != nil {
+			return nil, err
 		}
+		if selection != nil {
+			files = slices.DeleteFunc(files, func(file dogecloud.Asset) bool {
+				return !slices.Contains(selection.Names, client.CleanupID(file.Name))
+			})
+		}
+		result[id] = files
+	}
+	return result, nil
+}
+
+func scanAssets(db *gorm.DB, storage *dogecloud.Client, assets map[int64][]dogecloud.Asset) (cleanupScan, error) {
+	scan := cleanupScan{Candidates: []cleanupCandidate{}, unused: make(map[int64][]dogecloud.Asset)}
+	// 上传在保存正文或导入 ZIP 之前完成，给未提交的文件留出保护期。
+	cutoff := time.Now().Add(-24 * time.Hour)
+	for id, files := range assets {
+		used, err := referencedAssets(db, id, files)
+		if err != nil {
+			return cleanupScan{}, err
+		}
+		client := storage.ForUser(id)
+		usage := storageUsage{UserID: id, Count: len(files)}
+		for _, file := range files {
+			usage.Bytes += file.Size
+			if used[file.Name] || file.ModifiedAt.After(cutoff) {
+				scan.Used++
+				continue
+			}
+			scan.unused[id] = append(scan.unused[id], file)
+			scan.Candidates = append(scan.Candidates, cleanupCandidate{client.CleanupID(file.Name), file.Size, file.ModifiedAt})
+		}
+		scan.Total += usage.Count
+		scan.TotalBytes += usage.Bytes
+		scan.Usage = append(scan.Usage, usage)
 	}
 	return scan, nil
 }
@@ -208,21 +251,15 @@ func (c *AssetCleanup) run(ctx context.Context, selection *cleanupSelection) (cl
 }
 
 func cleanAssets(ctx context.Context, tx *gorm.DB, storage *dogecloud.Client, selection *cleanupSelection, run *cleanupRun) error {
-	assets, err := storage.ListAssets(ctx)
+	assets, err := listAssets(ctx, tx, storage, selection)
 	if err != nil {
 		return err
 	}
-	if selection != nil {
-		// 只接受重新从云端列出的选中项，绝不直接将请求中的文件名交给删除接口。
-		assets = slices.DeleteFunc(assets, func(asset dogecloud.Asset) bool {
-			return !slices.Contains(selection.Names, asset.Name)
-		})
-	}
 	// 列举云端文件完成后才锁定引用来源。遇到正在写入的事务直接放弃，读者不受影响。
-	if err := tx.Exec("LOCK TABLE books, categories, documents IN SHARE MODE NOWAIT").Error; err != nil {
+	if err := tx.Exec("LOCK TABLE books, categories, documents, users IN SHARE MODE NOWAIT").Error; err != nil {
 		return huma.Error409Conflict("无法锁定资源引用，可能有内容正在保存，请稍后重试")
 	}
-	scan, err := scanAssets(tx, assets)
+	scan, err := scanAssets(tx, storage, assets)
 	if err != nil {
 		return err
 	}
@@ -235,19 +272,22 @@ func cleanAssets(ctx context.Context, tx *gorm.DB, storage *dogecloud.Client, se
 	}
 	ctx, cancel := context.WithTimeout(tx.Statement.Context, 12*time.Second)
 	defer cancel()
-	for batch := range slices.Chunk(scan.Candidates, dogecloud.MaxDeleteBatch) {
-		names := make([]string, len(batch))
-		for i, file := range batch {
-			names[i] = file.Name
-		}
-		if err := storage.DeleteAssets(ctx, names); err != nil {
-			run.Failed = len(batch)
-			run.Skipped += len(scan.Candidates) - run.Deleted - run.Failed
-			return huma.Error502BadGateway("未能确认多吉云删除结果，请重新扫描后核对")
-		}
-		run.Deleted += len(batch)
-		for _, file := range batch {
-			run.FreedBytes += file.Size
+	for id, files := range scan.unused {
+		client := storage.ForUser(id)
+		for batch := range slices.Chunk(files, dogecloud.MaxDeleteBatch) {
+			names := make([]string, len(batch))
+			for i, file := range batch {
+				names[i] = file.Name
+			}
+			if err := client.DeleteAssets(ctx, names); err != nil {
+				run.Failed = len(batch)
+				run.Skipped += len(scan.Candidates) - run.Deleted - run.Failed
+				return huma.Error502BadGateway("未能确认多吉云删除结果，请重新扫描后核对")
+			}
+			run.Deleted += len(batch)
+			for _, file := range batch {
+				run.FreedBytes += file.Size
+			}
 		}
 	}
 	return nil

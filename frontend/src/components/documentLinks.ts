@@ -127,10 +127,10 @@ export function documentLinks(content: string, { forDuplicate = false } = {}): D
         const url = content.slice(node.from, node.to)
         if (/^https?:\/\//i.test(url)) links.push({ start: node.from, end: node.to, url, autolink: true })
       } else if (!literal && (node.name === 'Link' || node.name === 'Image' || node.name === 'LinkReference')) {
-        // [网址](目标) 的标题本身也可能被识别成 URL。
-        const dest = forDuplicate && node.name === 'Link'
-          ? node.node.getChildren('URL').find(child => child.prevSibling && content[child.prevSibling.from] === '(')
-          : node.node.getChild('URL')
+        // 链接文字和图片替代文本也可能被识别为 URL，内联目标紧跟左括号。
+        const dest = node.name === 'LinkReference'
+          ? node.node.getChild('URL')
+          : node.node.getChildren('URL').find(child => child.prevSibling && content[child.prevSibling.from] === '(')
         const ref = node.node.getChild('LinkLabel')
         const key = ref && label(content.slice(ref.from + 1, ref.to - 1))
         if (dest) {

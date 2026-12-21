@@ -1,58 +1,116 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useProfileColor } from '../components/ReaderTheme'
+import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
 import useInfiniteScroll from 'react-infinite-scroll-hook'
-import { Link, NavLink, useLocation, useNavigate, useParams } from 'react-router'
+import { Link, NavLink, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import {
-  LuArrowLeft, LuBookOpen, LuBookPlus, LuClock3, LuEyeOff, LuFileText, LuFolderPlus, LuFolders,
-  LuLockKeyhole, LuPencil,
+  LuArrowLeft, LuArrowRight, LuBookOpen, LuBookPlus, LuCheck, LuChevronDown, LuClock3, LuEyeOff, LuFilePenLine, LuFilePlus2,
+  LuFileText, LuFolder, LuFolderPlus, LuFolders, LuLockKeyhole, LuPencil, LuShare2,
 } from 'react-icons/lu'
-import { commentConfig, permissionOf, request, type Library as Catalog, type RecentDocument, type Session } from '../api/wiki'
+import { commentConfig, getLibrary, permissionOf, profileBooksURL, request, type Library as Catalog, type RecentDocument, type Session } from '../api/wiki'
+import { bookURL, documentURL, guestbookURL } from '../api/paths'
 import { isSvgCover } from '../api/upload'
 import CatalogDialog, { type Edit } from '../components/CatalogDialog'
 import Comments from '../components/Comments'
 import MarkdownDescription from '../components/MarkdownDescription'
 import { useSite } from '../components/Site'
 import SiteBanner from '../components/SiteBanner'
+import { catalogGroups, type CatalogGroup } from './catalog'
+import { syncDocumentPage } from './documentPage'
+import { untitled } from './useDocument'
 
-export default function Library({ session, search, page, dark }: {
-  session: Session; search: string; page: 'recent' | 'books' | 'guestbook'; dark: boolean
+const filters = [['', '全部'], ['book', '仅手册'], ['document', '仅独立文档']]
+const shortDate = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' })
+
+export default function Library({ username, session, search, page, dark }: {
+  username: string; session: Session; search: string; page: 'recent' | 'books' | 'guestbook'; dark: boolean
 }) {
-  const { admin } = session
+  const catalog = page === 'books'
+  const guestbook = page === 'guestbook'
   const comments = commentConfig(session)
-  const { site } = useSite()
-  const { categoryId } = useParams()
+  const { site, titleSuffix } = useSite()
+  const [params, setParams] = useSearchParams()
+  const kind = filters.find(([value]) => value === params.get('kind'))?.[0] ?? ''
+  const route = useParams()
+  const categoryId = catalog ? (username ? params.get('category') : route.categoryId) : undefined
   const location = useLocation()
   const navigate = useNavigate()
   const from = location.pathname + location.search
-  const booksLink = (id?: number) => (id ? `/category/${id}` : '/books') + (page === 'books' ? location.search : '')
+  const booksLink = (id?: number) => username ? profileBooksURL(username, id, search) + (kind ? '&kind=' + kind : '')
+    : (id ? `/category/${id}` : '/books') + location.search
   const [data, setData] = useState<Catalog>()
   const [error, setError] = useState('')
   const [edit, setEdit] = useState<Edit>()
+  const [creating, setCreating] = useState(false)
   function load() {
     setError('')
-    request<Catalog>('/api/library').then(setData).catch(e => setError(e.message))
+    getLibrary(username, catalog ? 'full' : 'summary').then(setData).catch(e => setError(e.message))
   }
   useEffect(load, [])
+  useProfileColor(data?.profile?.themeColor)
+  useLayoutEffect(() => {
+    if (!username) return
+    document.title = (data?.profile?.nickname || username) + (guestbook ? '的留言板' : '') + titleSuffix
+  }, [username, data?.profile?.nickname, guestbook, titleSuffix])
+  useLayoutEffect(() => {
+    if (username) return () => syncDocumentPage()
+  }, [username])
 
+  const mine = !!session.userId && session.userId === data?.profile?.id
+  const published = page === 'recent'
+  const q = search.trim().toLowerCase()
+  // 最近发布可与主页统计并行请求，统计返回后保留同一份分页状态。
+  const recent = published && <RecentDocuments key={q} username={username} query={q} from={from} mine={mine} />
   if (!data) return error
     ? <div className="notice" role="alert">{error} <button className="btn" onClick={load}>重试</button></div>
-    : <progress className="library-progress" aria-label="正在加载知识库" />
-  const { categories, books } = data
+    : <main className="wrap library"><progress className="library-progress" aria-label="正在加载知识库" />{recent}</main>
+  const { categories, books, standalone, profile, stats } = data
   const active = categories.find(c => c.id === Number(categoryId))
+  const bannerProfile = active ? undefined : profile
   const collection = active ? books.filter(b => b.categoryId === active.id) : books
-  const q = search.trim().toLowerCase()
-  const matches = q ? collection.filter(b => (b.title + '\n' + b.description).toLowerCase().includes(q)) : collection
-  const total = collection.reduce((n, b) => n + b.documentCount, 0)
-  const groups = new Map<number, Catalog['books']>()
-  if (page === 'books' && !active) {
-    for (const c of categories) groups.set(c.id, [])
-    for (const b of matches) groups.get(b.categoryId)?.push(b)
+  const documents = active ? standalone.filter(d => d.categoryId === active.id) : standalone
+  const total = stats?.documents ?? collection.reduce((n, b) => n + b.documentCount, documents.length)
+  const groups = catalog ? catalogGroups({
+    categories: active ? [active] : categories, books: collection, standalone: documents,
+  }, q, kind, mine) : []
+
+  function filter(value: string) {
+    const next = new URLSearchParams(params)
+    if (value) next.set('kind', value)
+    else next.delete('kind')
+    setParams(next, { replace: true, preventScrollReset: true })
+  }
+
+  async function startCreation(kind: 'book' | 'document') {
+    if (creating) return
+    setError('')
+    setCreating(true)
+    try {
+      if (kind === 'book') {
+        // 从主页新建手册时再取分类选项和默认排序。
+        if (!catalog) setData({ ...await getLibrary(username, 'locations'), stats })
+        setEdit({ kind })
+        return
+      }
+      const doc = await request<{ id: number }>('/api/documents', 'POST', {
+        title: untitled, content: '', categoryId: active?.id,
+      })
+      await navigate(`/article/${doc.id}?edit=1`, { state: { from } })
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  function renderStat(icon: ReactNode, count: number, label: string) {
+    return bannerProfile ? <span><b>{count}</b> {label}</span> : <span>{icon}{count} {label}</span>
   }
 
   function renderBook(b: Catalog['books'][number]) {
-    const Title = active ? 'h2' : 'h3'
+    const Title = active || !categories.length ? 'h2' : 'h3'
     const permission = permissionOf(b)
     return <article className="book" key={b.id}>
-      <Link to={`/book/${b.path}`} state={{ from }} className="open-book">
+      <Link to={bookURL(b.username, b.path)} state={{ from }} className="open-book">
         <div className="cover">
           {b.cover && <img alt="" src={b.cover} data-svg={isSvgCover(b.cover)}
             onError={e => { e.currentTarget.hidden = true }} key={b.cover} />}
@@ -62,66 +120,144 @@ export default function Library({ session, search, page, dark }: {
         <div className="book-info">
           <Title className="book-title">{b.title}</Title>
           <p>{b.description}</p>
+          {!profile && !b.categoryId && <span className="book-author">@{b.username}</span>}
         </div>
       </Link>
-      {admin && <button className="icon-btn edit-book" title="编辑手册" aria-label={`编辑手册「${b.title}」`}
+      {mine && <button className="icon-btn edit-book" title="编辑手册" aria-label={`编辑手册「${b.title}」`}
         onClick={() => setEdit({ kind: 'book', item: b })}><LuPencil /></button>}
     </article>
   }
 
+  function renderDocument(d: Catalog['standalone'][number]) {
+    const url = '/article/' + d.id
+    const editURL = url + '?edit=1'
+    return <li key={d.id}>
+      <Link className="open-document" to={d.visible ? url : editURL} state={{ from }}>
+        <LuFileText aria-hidden />
+        <span>{d.title}</span>
+        {!d.visible && <LuEyeOff aria-label="隐藏" title="隐藏" />}
+        {d.passwordProtected && <LuLockKeyhole aria-label="密码访问" title="密码访问" />}
+        {!profile && !d.categoryId && <small>@{d.username}</small>}
+        <time dateTime={d.updatedAt}> {shortDate.format(new Date(d.updatedAt))}</time>
+      </Link>
+      {mine && <Link className="icon-btn" title="编辑文档" aria-label={`编辑文档「${d.title}」`}
+        to={editURL} state={{ from }}><LuPencil /></Link>}
+    </li>
+  }
+
+  function renderGroup({ category: c, books, standalone }: CatalogGroup) {
+    const author = !profile && c && (books[0] || standalone[0])?.username
+    const preview = !active && c && !q && (books.length > 4 || standalone.length > 5)
+    return <section key={c?.id ?? 0} className="book-group">
+      {!active && (c || categories.length > 0) && <header>
+        <h2>
+          {c ? <Link aria-label={`查看分类「${c.name}」`} to={booksLink(c.id)}>{c.name}</Link> : '未分类'}
+          {!!books.length && <span>{books.length} 本</span>}
+          {!!standalone.length && <span>{standalone.length} 篇</span>}
+          {author && <Link className="author" to={'/' + author}>@{author}</Link>}
+          {preview && <Link className="back-link" to={booksLink(c.id)}>查看全部<LuArrowRight /></Link>}
+        </h2>
+        {c && <MarkdownDescription content={c.description} variant="compact" />}
+      </header>}
+      {(preview ? books.slice(0, 4) : books).map(renderBook)}
+      {!!standalone.length && <ul className="standalone-docs" aria-label="独立文档">
+        {(preview ? standalone.slice(0, 5) : standalone).map(renderDocument)}
+      </ul>}
+    </section>
+  }
+
+  const write = () => startCreation('document')
+  const create = mine && <div className="library-create">
+    <button className="btn primary" disabled={creating} onClick={write}><LuFilePenLine />写文档</button>
+    <button className="btn primary" disabled={creating} popoverTarget="library-new" aria-label="新建" title="新建">
+      <LuChevronDown />
+    </button>
+    <div id="library-new" className="reader-menu" popover="auto" role="group" aria-label="新建"
+      onClick={e => e.currentTarget.hidePopover()}>
+      <button onClick={write}><LuFilePlus2 />新建文档</button>
+      <button onClick={() => startCreation('book')}><LuBookPlus />新建手册</button>
+      {!active && <button onClick={() => setEdit({ kind: 'category' })}><LuFolderPlus />新建分类</button>}
+    </div>
+  </div>
   return <main className="wrap library">
-    <SiteBanner title={active?.name ?? site?.title ?? '知识库'} subtitle={active?.description ?? site?.subtitle ?? ''}
-      image={active?.cover ?? site?.banner} category={!!active}>
+    <SiteBanner title={active?.name ?? profile?.nickname ?? site?.name ?? '知识库'}
+      subtitle={active?.description ?? profile?.bio ?? ''}
+      image={active?.cover ?? profile?.banner} category={!!active} profile={bannerProfile}
+      profileAction={username && !categoryId && <ShareProfile username={username} />}>
       <div className="stats">
-        {!active && <span><LuFolders />{categories.length} 个分类</span>}
-        <span><LuBookOpen />{collection.length} 本手册</span>
-        <span><LuFileText />{total} 篇文档</span>
+        {!active && renderStat(<LuFolders />, stats?.categories ?? categories.length, '个分类')}
+        {renderStat(<LuBookOpen />, stats?.books ?? collection.length, '本手册')}
+        {renderStat(<LuFileText />, total, '篇文档')}
       </div>
     </SiteBanner>
     {categoryId ? <nav aria-label="分类导航" className="manage">
-      <Link className="back-link" to={booksLink()}><LuArrowLeft />返回全部手册</Link>
-      {admin && active && <button className="btn" onClick={() => setEdit({ kind: 'category', item: active })}><LuPencil />编辑分类</button>}
+      <Link className="back-link" to={booksLink()}><LuArrowLeft />返回知识库</Link>
+      {mine && active && <button className="btn" onClick={() => setEdit({ kind: 'category', item: active })}><LuPencil />编辑分类</button>}
+      {active && create}
+    </nav> : username ? <nav aria-label="个人主页导航" className="categories">
+      <Link className="tab" aria-current={published ? 'page' : undefined} to={published ? from : '/' + username}>最近发布</Link>
+      <Link className="tab" aria-current={catalog ? 'page' : undefined} to={catalog ? from : profileBooksURL(username)}>知识库</Link>
+      {(comments || guestbook) && <NavLink className="tab" to={guestbookURL(username)}>留言板</NavLink>}
+      {create}
     </nav> : <nav aria-label="知识库导航" className="categories">
+      {!session.userId && <NavLink className="tab" end to="/">首页</NavLink>}
       <NavLink className="tab" to={page === 'recent' ? from : '/recent'}>最近发布</NavLink>
-      <NavLink className="tab" to={booksLink()}>全部手册</NavLink>
-      {(comments || page === 'guestbook') && <NavLink className="tab" to="/guestbook">留言板</NavLink>}
+      <NavLink className="tab" to={page === 'books' ? from : '/books'}>知识库</NavLink>
+      {(comments || guestbook) && <NavLink className="tab" to="/guestbook">留言板</NavLink>}
+      {session.username && <Link className="back-link" to={'/' + session.username}>我的主页<LuArrowRight /></Link>}
     </nav>}
-    {admin && page === 'books' && !categoryId && <div className="manage">
-      <button className="btn" onClick={() => setEdit({ kind: 'category' })}><LuFolderPlus />新建分类</button>
-      <button className="btn primary" disabled={!categories.length} onClick={() => setEdit({ kind: 'book' })}><LuBookPlus />新建手册</button>
+    {catalog && (!categoryId || active) && <div role="group" aria-label="内容类型" className="library-filters">
+      {filters.map(([value, label]) => <button key={value} aria-pressed={kind === value} onClick={() => filter(value)}>{label}</button>)}
     </div>}
     {error && <div className="notice" role="alert">{error} <button className="btn" onClick={load}>重试</button></div>}
-    {page === 'recent' && <RecentDocuments key={q} query={q} from={from} books={books} />}
-    {page === 'guestbook' && (comments
-      ? <Comments {...comments} dark={dark} />
+    {mine && page === 'recent' && !q && !total ? <LibraryStatus icon="document" title="开始写第一篇文档">
+      <button className="btn" disabled={creating} onClick={write}><LuFilePlus2 />新建文档</button>
+    </LibraryStatus> : recent}
+    {guestbook && (comments
+      ? <Comments {...comments} dark={dark} guestbookOwner={profile} />
       : <p className="notice">留言板暂未开放。</p>)}
-    {page === 'books' && <section aria-label="手册" className={active ? 'books' : 'books book-groups'}>
-      {active ? matches.map(renderBook) : categories.map(c => {
-        const group = groups.get(c.id) ?? []
-        if (!group.length && (!admin || q)) return null
-        return <section key={c.id} className="book-group" aria-labelledby={`category-${c.id}`}>
-          <header>
-            <h2 id={`category-${c.id}`}>
-              <Link aria-label={`查看分类「${c.name}」`} to={booksLink(c.id)}>
-                {c.name}
-              </Link>
-              <span>{group.length} 本</span>
-            </h2>
-            <MarkdownDescription content={c.description} variant="compact" />
-          </header>
-          {group.map(renderBook)}
-        </section>
-      })}
-    </section>}
-    {page === 'books' && !matches.length && <LibraryStatus icon={q ? 'search' : 'book'}
-      title={q ? '没有找到匹配的手册' : admin ? '还没有手册' : '暂无可见手册'}>
-      {q ? <p>换个关键词，或在全部手册中搜索。</p> : admin && <p>
-        {categoryId ? '请到「全部手册」新建手册。' : categories.length ? '点击「新建手册」开始整理文档。' : '从新建一个分类开始。'}
-      </p>}
-    </LibraryStatus>}
+    {categoryId && !active ? <LibraryStatus icon="book" title="这个分类暂不可见" />
+      : catalog && <>
+        <section aria-label="知识库" className="books book-groups">{groups.map(renderGroup)}</section>
+        {!groups.some(g => g.books.length || g.standalone.length) && <LibraryStatus
+          icon={q ? 'search' : kind === 'document' ? 'document' : 'book'}
+          title={q ? '没有找到匹配的内容' : kind ? (kind === 'book' ? '暂无手册' : '暂无独立文档') : '暂无手册或独立文档'}>
+          {q ? <p>换个关键词试试。</p> : mine && <p>点击「写文档」开始写作，或展开菜单新建手册。</p>}
+        </LibraryStatus>}
+      </>}
     {edit && <CatalogDialog edit={edit} data={data} selected={active?.id} close={() => setEdit(undefined)}
-      done={id => { setEdit(undefined); void navigate(booksLink(id), { replace: true }); load() }} />}
+      done={id => {
+        setEdit(undefined)
+        void navigate(edit.item ? booksLink(id) : profileBooksURL(username, id), { replace: true })
+        if (catalog) load()
+      }} />}
   </main>
+}
+
+function ShareProfile({ username }: { username: string }) {
+  const [copied, setCopied] = useState<boolean>()
+  const url = location.origin + '/' + username
+  useEffect(() => {
+    if (!copied) return
+    const timer = setTimeout(() => setCopied(undefined), 2400)
+    return () => clearTimeout(timer)
+  }, [copied])
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(url)
+      setCopied(true)
+    } catch {
+      setCopied(false)
+    }
+  }
+  const label = copied ? '主页链接已复制' : '分享主页'
+  return copied === false
+    ? <input className="share-profile" aria-label="请手动复制主页链接" readOnly value={url} autoFocus
+      onFocus={e => e.currentTarget.select()} onBlur={() => setCopied(undefined)} />
+    : <button type="button" className="share-profile" onClick={copy} aria-live="polite" aria-label={label} title={label}>
+      {copied ? <LuCheck aria-hidden /> : <LuShare2 aria-hidden />}
+    </button>
 }
 
 const statusIcons = {
@@ -159,7 +295,9 @@ const publishedTime = new Intl.DateTimeFormat('zh-CN', {
   year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
 })
 
-function RecentDocuments({ query, from, books }: { query: string; from: string; books: Catalog['books'] }) {
+function RecentDocuments({ username, query, from, mine }: {
+  username: string; query: string; from: string; mine: boolean
+}) {
   const [docs, setDocs] = useState<RecentDocument[]>([])
   const [cursor, setCursor] = useState('')
   const [loading, setLoading] = useState(true)
@@ -172,6 +310,7 @@ function RecentDocuments({ query, from, books }: { query: string; from: string; 
     setLoading(true)
     setError('')
     const params = new URLSearchParams()
+    if (username) params.set('username', username)
     if (query) params.set('q', query)
     if (cursor) params.set('cursor', cursor)
     request<{ documents: RecentDocument[]; nextCursor: string }>(`/api/documents/recent?${params}`)
@@ -191,21 +330,27 @@ function RecentDocuments({ query, from, books }: { query: string; from: string; 
     const title = query
       ? (loading ? '正在查找匹配的文档' : '没有找到匹配的文档')
       : (loading ? '正在加载文档' : '暂无公开文档')
-    return <LibraryStatus icon={query ? 'search' : 'document'} title={title} loading={loading} />
+    return <LibraryStatus icon={query ? 'search' : 'document'} title={title} loading={loading}>
+      {mine && !loading && !query && <Link className="btn" to={profileBooksURL(username)}>查看我的知识库</Link>}
+    </LibraryStatus>
   }
   return <>
     <ul className="recent-docs" aria-label="最近发布">
       {docs.map(d => {
-        const date = d.createdAt ?? d.updatedAt
-        const cover = books.find(b => b.path === d.bookPath)?.cover
+        const url = d.bookPath ? documentURL(d.username, d.bookPath, d.slug || d.id) : '/article/' + d.id
+        const cover = d.bookCover
         const image = d.image || cover
         return <li key={d.id}>
-          <Link to={`/book/${d.bookPath}/${encodeURIComponent(d.slug || d.id)}`} state={{ from, chapterId: d.id }}>
+          <Link to={url} state={{ from, chapterId: d.id }}>
             <h2>{d.title}</h2>
             {d.excerpt && <p>{d.excerpt}</p>}
             <div className="post-meta">
-              <span><LuBookOpen />{d.bookTitle}</span>
-              <time dateTime={date}><LuClock3 />{d.createdAt || d.version === 1 ? '发布于' : '更新于'} {publishedTime.format(new Date(date))}</time>
+              <span>
+                {d.categoryName && <><LuFolder title="分类" />{d.categoryName}<span className="meta-separator" aria-hidden>.</span></>}
+                {d.bookPath ? <><LuBookOpen title="手册" />{d.bookTitle}</> : <><LuFileText />独立文档</>}
+              </span>
+              {!username && <span>@{d.username}</span>}
+              <time dateTime={d.createdAt}><LuClock3 />发布于 {publishedTime.format(new Date(d.createdAt))}</time>
             </div>
             {image && <img key={image} src={image} alt="" loading="lazy" referrerPolicy="no-referrer"
               data-svg={image === cover && isSvgCover(image)}

@@ -8,7 +8,8 @@ SELECT NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'wiki_web') AS create_ro
 \endif
 ALTER ROLE wiki_web IN DATABASE :"DBNAME" SET search_path = wiki;
 GRANT USAGE ON SCHEMA wiki TO wiki_web;
-GRANT SELECT, INSERT, UPDATE, DELETE ON wiki.books, wiki.book_sections, wiki.documents, wiki.categories TO wiki_web;
-GRANT SELECT, UPDATE ON wiki.site_settings, wiki.users TO wiki_web;
-GRANT USAGE ON SEQUENCE wiki.books_id_seq, wiki.book_sections_id_seq, wiki.documents_id_seq, wiki.categories_id_seq TO wiki_web;
+GRANT SELECT, INSERT, UPDATE, DELETE ON wiki.books, wiki.book_sections, wiki.documents, wiki.categories, wiki.registration_requests TO wiki_web;
+GRANT SELECT, UPDATE ON wiki.site_settings TO wiki_web;
+GRANT SELECT, INSERT, UPDATE ON wiki.users TO wiki_web;
+GRANT USAGE ON SEQUENCE wiki.books_id_seq, wiki.book_sections_id_seq, wiki.documents_id_seq, wiki.categories_id_seq, wiki.users_id_seq TO wiki_web;
 COMMIT;

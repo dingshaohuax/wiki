@@ -1,4 +1,4 @@
--- Artalk 建表后或切换站点时，由管理员用 psql 执行。站点名在部署时写入策略。
+-- Artalk 建表后、启用个人留言板或切换站点时，由管理员用 psql 执行。
 \set ON_ERROR_STOP on
 \set artalk_site ''
 \getenv artalk_site ARTALK_SITE
@@ -8,14 +8,16 @@ SELECT btrim(:'artalk_site', E' \t\r\n') AS site_name WHERE :'artalk_site' ~ '[^
 BEGIN;
 CREATE OR REPLACE VIEW wiki.comment_pages WITH (security_barrier = true) AS
 WITH RECURSIVE visible(id) AS (
-    SELECT d.id FROM wiki.documents d JOIN wiki.books b ON b.id = d.book_id
-    WHERE b.visible AND b.view_pwd = '' AND d.visible AND d.view_pwd = '' AND d.parent_id IS NULL
+    SELECT d.id FROM wiki.documents d LEFT JOIN wiki.books b ON b.id = d.book_id
+    WHERE (d.book_id IS NULL OR (b.visible AND b.view_pwd = ''))
+      AND d.visible AND d.view_pwd = '' AND d.parent_id IS NULL
     UNION
     SELECT d.id FROM wiki.documents d JOIN visible v ON d.parent_id = v.id
     WHERE d.visible AND d.view_pwd = ''
 )
 SELECT '/doc/' || id AS page_key FROM visible
-UNION ALL SELECT '/guestbook';
+UNION ALL SELECT '/guestbook'
+UNION ALL SELECT '/guestbook/' || id FROM wiki.users;
 GRANT USAGE ON SCHEMA wiki TO wiki_artalk;
 GRANT SELECT ON wiki.comment_pages TO wiki_artalk;
 

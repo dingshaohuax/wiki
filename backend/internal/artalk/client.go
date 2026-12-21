@@ -1,32 +1,68 @@
-// Package artalk 仅供 Wiki 后端管理评论，登录凭证和令牌均不发给浏览器。
+// Package artalk 读取公开互动数据并管理评论，登录凭证和令牌均不发给浏览器。
 package artalk
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/dingshaohuax/wiki/backend/internal/platform/validate"
 )
 
 type Client struct {
-	Site  string
-	base  string
-	login map[string]string
-	mu    sync.Mutex
-	token string
+	Site    string
+	Server  string
+	login   map[string]string
+	mu      sync.Mutex
+	token   string
+	statsMu sync.Mutex
+	stats   map[string]Counts
+	expires time.Time
+}
+
+func (c *Client) CanManage() bool {
+	return c != nil && c.login["password"] != ""
+}
+
+func FromEnv() (*Client, error) {
+	server := strings.TrimSpace(os.Getenv("ARTALK_SERVER"))
+	if server == "" {
+		return nil, nil
+	}
+	u := validate.Origin(server)
+	if u == nil {
+		return nil, errors.New("ARTALK_SERVER 应填写公开的 http(s) 域名和可选端口")
+	}
+	site := cmp.Or(strings.TrimSpace(os.Getenv("ARTALK_SITE")), "Wiki")
+	name := strings.TrimSpace(os.Getenv("ARTALK_ADMIN_NAME"))
+	email := strings.TrimSpace(os.Getenv("ARTALK_ADMIN_EMAIL"))
+	password := os.Getenv("ARTALK_ADMIN_PASSWORD")
+	if name != "" || email != "" || password != "" {
+		if !validate.Email(email) || password == "" {
+			return nil, errors.New("评论管理需要 ARTALK_ADMIN_EMAIL 和 ARTALK_ADMIN_PASSWORD")
+		}
+		if host := u.Hostname(); u.Scheme != "https" && host != "localhost" && host != "127.0.0.1" && host != "::1" {
+			return nil, errors.New("远程评论管理需要 HTTPS")
+		}
+	}
+	return New(u.Scheme+"://"+u.Host, site, name, email, password), nil
 }
 
 func New(server, site, name, email, password string) *Client {
 	return &Client{
-		Site:  site,
-		base:  server + "/api/v2",
-		login: map[string]string{"name": name, "email": email, "password": password},
+		Site:   site,
+		Server: server,
+		login:  map[string]string{"name": name, "email": email, "password": password},
 	}
 }
 
@@ -43,7 +79,7 @@ func (c *Client) request(ctx context.Context, method, path, token string, data, 
 			return err
 		}
 	}
-	req, err := http.NewRequestWithContext(ctx, method, c.base+path, &body)
+	req, err := http.NewRequestWithContext(ctx, method, c.Server+"/api/v2"+path, &body)
 	if err != nil {
 		return err
 	}

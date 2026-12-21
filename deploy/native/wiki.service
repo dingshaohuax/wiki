@@ -12,6 +12,7 @@ Environment=WIKI_AUTO_MIGRATE=false WIKI_TRUST_PROXY=true COOKIE_SECURE=true
 EnvironmentFile=/opt/wiki/.env
 ExecStart=/opt/wiki/wiki
 ExecStartPost=/usr/bin/curl -fsS --noproxy "*" --retry-connrefused --retry 5 --retry-delay 1 --max-time 5 -o /dev/null http://${HTTP_HOST}:${HTTP_PORT}/api/library
+ExecStartPost=/usr/bin/curl -fsS --noproxy "*" --max-time 5 -o /dev/null http://${HTTP_HOST}:${HTTP_PORT}/api/session
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true

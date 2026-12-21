@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react'
 import { request } from '../api/wiki'
 
 type Props = {
-  email?: string; usernameOnly?: boolean; hidden?: boolean; busy: boolean
-  code: string; onChange: (code: string) => void; onError: (error: string) => void
+  email?: string; applying?: boolean; setupToken?: string; hidden?: boolean; busy: boolean
+  code: string; onChange: (code: string) => void; onError: (error: string, status?: number) => void
 }
 
-export default function CodeField({ email, usernameOnly, hidden, busy, code, onChange, onError }: Props) {
+export default function CodeField({ email, applying, setupToken, hidden, busy, code, onChange, onError }: Props) {
   const [wait, setWait] = useState(0)
   const [sending, setSending] = useState(false)
   useEffect(() => {
@@ -20,11 +20,12 @@ export default function CodeField({ email, usernameOnly, hidden, busy, code, onC
     onError('')
     onChange('')
     try {
-      if (email !== undefined) await request('/api/auth/code', 'POST', { email: email.trim() })
-      else await request(usernameOnly ? '/api/auth/password/code?usernameOnly=true' : '/api/auth/password/code', 'POST')
+      if (setupToken !== undefined) await request('/api/auth/setup/code', 'POST', { token: setupToken, email: email?.trim() })
+      else if (email !== undefined) await request(applying ? '/api/auth/apply/code' : '/api/auth/code', 'POST', { email: email.trim() })
+      else await request('/api/auth/password/code', 'POST')
       setWait(60)
     } catch (e) {
-      onError((e as Error).message)
+      onError((e as Error).message, (e as { status?: number }).status)
     } finally {
       setSending(false)
     }
@@ -38,7 +39,7 @@ export default function CodeField({ email, usernameOnly, hidden, busy, code, onC
     <button className="btn" type="button" onClick={e => {
       if (email === undefined || e.currentTarget.form?.reportValidity()) void send()
     }} disabled={busy || sending || wait > 0 || email?.trim() === ''}>
-      {wait ? `${wait}s 后重发` : '获取验证码'}
+      {sending ? '发送中…' : wait ? `${wait}s 后重发` : '获取验证码'}
     </button>
   </div>
 }

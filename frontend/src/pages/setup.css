@@ -1,0 +1,36 @@
+.setup {
+  --playground-primary: #087f71;
+  --accent: #087f71;
+  --playground-hover: color-mix(in srgb, var(--accent) 8%, var(--playground-surface));
+  display: grid; place-items: center; min-height: 100svh; padding: 24px 16px;
+  background: color-mix(in srgb, var(--accent) 4%, var(--playground-surface));
+  font-size: 14px; line-height: 1.6;
+}
+html[data-vizel-theme="dark"] .setup { --accent: #64d5bb }
+.setup section {
+  width: min(100%, 460px); min-width: 0; overflow: hidden;
+  border: 1px solid var(--line); border-radius: 18px;
+  background: var(--playground-surface); box-shadow: 0 16px 54px #16353710;
+}
+.setup .brand {
+  height: clamp(92px, 25vw, 116px); padding-inline: clamp(20px, 6vw, 36px) 42%;
+  background: #ecf6f1 url(/covers/sea.svg) right center / cover no-repeat;
+  color: #163f40; font-size: 24px;
+}
+.setup-body { padding: clamp(22px, 6vw, 36px) }
+.setup h1 { font-size: 24px; font-weight: 650; line-height: 1.4 }
+.setup p { color: var(--muted); overflow-wrap: anywhere }
+.setup-body > p { margin-top: 10px }
+.setup [role=alert] { color: var(--playground-danger-text) }
+.setup a { color: var(--accent); text-decoration: underline; text-underline-offset: .2em }
+.setup form, .setup label { display: flex; flex-direction: column }
+.setup form { gap: 18px; margin-top: 24px }
+.setup label { font-weight: 550; gap: 7px }
+.setup input {
+  width: 100%; min-width: 0; padding: 0 12px; font-size: 16px; font-weight: 400;
+  border: 1px solid var(--playground-control-border); border-radius: 9px; background: var(--playground-surface);
+}
+.setup input:focus { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent) }
+.setup input, .setup .btn { height: 44px }
+.setup .code-field .btn { color: var(--accent); padding-inline: 10px }
+.setup .primary { margin-top: 6px; height: 46px; font-size: 16px; font-weight: 550 }

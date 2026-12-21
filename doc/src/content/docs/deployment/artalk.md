@@ -1,5 +1,5 @@
 ---
-title: Artalk 评论服务
+title: 用 Docker 接入 Artalk
 description: 用 Docker 接入 Artalk，验证评论可见性，重建容器或切换评论站点。
 ---
 
@@ -10,7 +10,7 @@ Artalk 为 Wiki 提供[评论、点赞和留言板](../../guide/comments/)。本
 先保持评论域名的代理关闭。在服务器的 root 终端中，按[首次接入手册](https://github.com/dingshaohuax/wiki/blob/main/deploy/artalk/README.md#首次接入)完成以下步骤。
 
 1. 把安装包的 `deploy/artalk/` 内容放到 `/opt/artalk/`。从[环境变量模板](https://github.com/dingshaohuax/wiki/blob/main/deploy/artalk/.env.example)创建 `.env`，[填写站点名和两个域名](#核对两个域名)，设置数据库密码和独立的 `ATK_APP_KEY`。对照 [compose.yml](https://github.com/dingshaohuax/wiki/blob/main/deploy/artalk/compose.yml) 核对数据库和代理所在的 Docker 网络。
-2. 确认 Wiki 与 Artalk 使用同一个 PostgreSQL 数据库。只有首次创建 `artalk` schema 时才执行 [init.sql](https://github.com/dingshaohuax/wiki/blob/main/deploy/artalk/init.sql)，已有库保留原角色和密码。
+2. 在 Wiki 使用的 PostgreSQL 数据库中执行一次 [init.sql](https://github.com/dingshaohuax/wiki/blob/main/deploy/artalk/init.sql)，创建 `artalk` schema 并为 `wiki_artalk` 账号授权。
 3. 在 `/opt/artalk` 执行 `docker compose config -q && docker compose up -d wiki-artalk`。确认建表成功后，运行 `docker compose exec wiki-artalk artalk admin` 创建独立的评论管理员。
 4. [设置评论权限](https://github.com/dingshaohuax/wiki/blob/main/deploy/artalk/README.md#4-设置评论权限)，确认 `atk_pages`、`atk_comments` 均启用强制行级安全，且两条策略中的站点名一致。再把评论域名的 [HTTPS 代理](https://github.com/dingshaohuax/wiki/blob/main/deploy/artalk/README.md#5-配置-nginx-ui) 指向 `wiki-artalk:23366`。
 5. 配好 Wiki 的评论地址和站点名，执行 `systemctl restart wiki`。只在 Artalk 后台管理评论时，Wiki 的 `ARTALK_ADMIN_*` 留空即可。
@@ -30,11 +30,9 @@ ARTALK_SERVER=https://comments.example.com
 ARTALK_SITE="Wiki"
 ```
 
-旧版 `compose.yml` 若在 `environment` 里直接指定了站点名或域名，请在该处修改。它会覆盖 `.env` 的同名值。
-
 ## 验证评论权限
 
-在 Wiki 的 `/api/session` 核对 `artalkServer` 和 `artalkSite`，打开 `/guestbook` 发表一条测试留言。再用一篇公开的子文档测试评论，替换下方的域名、站点名和文档 ID。
+在 Wiki 的 `/api/session` 核对 `artalkServer` 和 `artalkSite`。以访客身份在 `/guestbook` 和 `/guestbook/用户名` 分别发表不同的测试留言，刷新后确认每条留言只出现在对应的留言板。再用一篇公开的子文档测试评论，替换下方的域名、站点名和文档 ID。
 
 ```bash
 curl -sSG https://comments.example.com/api/v2/comments \

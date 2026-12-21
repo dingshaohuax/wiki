@@ -1,0 +1,29 @@
+.members {
+  max-width: 1100px; padding-block: 30px 68px; font-size: 14px; line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.members h1 { font-size: clamp(24px, 4vw, 28px); font-weight: 650; margin: 16px 0 5px }
+.members :is(p, dt, time) { color: var(--muted) }
+.members [role=alert] { color: var(--playground-danger-text) }
+.members [role] { margin-top: 16px }
+.members ul, .review section { padding: 0; border: 1px solid var(--line); border-radius: 15px; margin: 24px 0 }
+.members li {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto 5em; align-items: center;
+  column-gap: 24px; padding: 16px clamp(14px, 3vw, 24px);
+}
+.members li + li { border-top: 1px solid var(--line) }
+.members li strong { font-weight: 600; font-size: 16px }
+.members li span { font-size: 13px; color: var(--muted); margin-left: 12px }
+.members time { font-size: 13px }
+.review { max-width: 520px; padding-top: clamp(24px, 10vh, 100px) }
+.review section { padding: clamp(18px, 5vw, 32px) }
+.review h1 { margin-top: 0 }
+.review dl { margin: 20px 0; padding-block: 16px; border-block: 1px solid var(--line) }
+.review dd { margin: 4px 0 0; white-space: pre-wrap; font-size: 16px }
+.review dt + dd + dt, .review .back-link { margin-top: 16px }
+.review footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px }
+@media (max-width: 580px) {
+  .members li { grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px }
+  .members time { grid-column: 1 }
+  .members li button { grid-area: 1 / 2 / 3 }
+}

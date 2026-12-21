@@ -34,6 +34,11 @@
 .cleanup-history p:first-of-type { font-size: 13px; margin-bottom: 3px }
 .cleanup-summary { margin: 20px 0 24px; padding-bottom: 20px; border-bottom: 1px solid var(--line) }
 .cleanup-summary p { color: var(--ink) }
+.cleanup-usage { margin-top: 12px; font-size: 13px }
+.cleanup-usage summary { cursor: pointer; color: var(--accent) }
+.cleanup-usage ul { margin: 8px 0 0; padding: 0; max-height: 240px; overflow: auto }
+.cleanup-usage li { display: grid; grid-template-columns: 1fr auto 6em; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line) }
+.cleanup-usage strong { text-align: right; font-weight: 600 }
 .cleanup-bar { display: flex; gap: 2px; height: 9px; margin: 12px 0; border-radius: 5px; overflow: hidden; background: var(--soft) }
 .cleanup-legend { display: flex; flex-wrap: wrap; gap: 6px 20px; color: var(--muted); font-size: 13px }
 .cleanup-legend span::before { content: ''; display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px }
@@ -60,13 +65,6 @@
 .cleanup-settings p { font-size: 13px; margin-top: 10px }
 .cleanup-settings .cleanup-time { margin-top: 18px; font-size: 15px; color: var(--ink) }
 .cleanup-toggle label { cursor: pointer }
-.cleanup-toggle input[type=checkbox] {
-  appearance: none; flex: none; width: 40px; height: 23px; padding: 3px;
-  background: color-mix(in srgb, var(--ink) 31%, var(--playground-surface)); border-radius: 15px;
-}
-.cleanup-toggle input::after { content: ''; display: block; width: 17px; height: 17px; border-radius: 50%; background: white }
-.cleanup-toggle input:checked { background: var(--playground-primary) }
-.cleanup-toggle input:checked::after { transform: translateX(17px) }
 .cleanup-settings .cleanup-next { color: var(--accent) }
 .cleanup-confirm ul {
   margin: 12px 0; padding: 10px 14px 10px 30px; border-radius: 8px;

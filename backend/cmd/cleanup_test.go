@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -26,10 +25,12 @@ type cleanupStore struct {
 func (s *cleanupStore) RoundTrip(req *http.Request) (*http.Response, error) {
 	response := `{"code":200}`
 	switch {
-	case req.Method == "GET" && req.URL.Query().Get("prefix") == "wiki/assets/":
+	case req.Method == "GET" && strings.HasSuffix(req.URL.Query().Get("prefix"), "/assets/"):
 		files := []string{}
 		for key, data := range s.assetStore {
-			files = append(files, fmt.Sprintf(`{"key":%q,"fsize":%d}`, key, len(data)))
+			if strings.HasPrefix(key, req.URL.Query().Get("prefix")) {
+				files = append(files, fmt.Sprintf(`{"key":%q,"fsize":%d}`, key, len(data)))
+			}
 		}
 		response = `{"code":200,"data":{"files":[` + strings.Join(files, ",") + `]}}`
 	case req.Method == "POST" && req.URL.Path == "/oss/file/delete.json":
@@ -88,11 +89,11 @@ func checkCleanup(t *testing.T, db *gorm.DB, cookie *http.Cookie,
 	t.Helper()
 	const path = "admin/cleanup"
 	const old = assetHash + "_20000101-000000_"
-	const doc, book, category, cached = old + "私密图.png", old + "封面.png", old + "旧封面.png", old + "缓存.png"
+	const doc, book, category, cached = old + "私密图.png", old + "手册封面.png", old + "分类封面.png", old + "缓存.png"
 	const abandoned, reused, other = old + "失效附件.pdf", "QxztaRaiohoVbjhwGv5Vuw_20000101-000000_复用.png", old + "未选择.png"
-	store := &cleanupStore{assetStore: assetStore{"wiki/assets/README": "ignore", "other/" + abandoned: "ignore"}}
+	store := &cleanupStore{assetStore: assetStore{"users/1/assets/README": "ignore", "other/" + abandoned: "ignore"}}
 	for _, name := range []string{doc, book, category, cached, abandoned, reused, other} {
-		store.assetStore["wiki/assets/"+name] = "file"
+		store.assetStore["users/1/assets/"+name] = "file"
 	}
 	previous := http.DefaultTransport
 	defer func() { http.DefaultTransport = previous }()
@@ -115,9 +116,9 @@ func checkCleanup(t *testing.T, db *gorm.DB, cookie *http.Cookie,
 		}
 	}
 	exec(`UPDATE documents SET visible = false, view_pwd = 'protected', content = ?, html = ? WHERE id = 1`,
-		"![](/api/assets/doc-42/"+dogecloud.EscapeName(doc)+")", "<img src='/wiki/assets/"+dogecloud.EscapeName(cached)+"'>")
-	exec(`UPDATE books SET cover = ? WHERE id = 1`, "/api/assets/book-cover/ABC."+dogecloud.EscapeName(book))
-	exec(`UPDATE categories SET cover = ? WHERE id = 1`, "/api/assets/category-cover/ABC."+base64.RawURLEncoding.EncodeToString([]byte(category)))
+		"![](/api/assets/doc-42/"+dogecloud.EscapeName(doc)+")", "<img src='/users/1/assets/"+dogecloud.EscapeName(cached)+"'>")
+	exec(`UPDATE books SET cover = ? WHERE id = 1`, "/api/assets/book-cover/1-ABC."+dogecloud.EscapeName(book))
+	exec(`UPDATE categories SET cover = ? WHERE id = 1`, "/api/assets/category-cover/1-ABC."+dogecloud.EscapeName(category))
 	get := func() string { return request("GET", path, "", cookie, 200).Body.String() }
 	checkEnabled := func(want bool) {
 		t.Helper()
@@ -134,7 +135,7 @@ func checkCleanup(t *testing.T, db *gorm.DB, cookie *http.Cookie,
 		t.Fatal(err)
 	}
 	checkEnabled(false)
-	request("PUT", "site-settings", `{"name":"站点","brand":"导航","title":"新标题","subtitle":"","icon":"","banner":""}`, cookie, 200)
+	request("PUT", "site-settings", `{"name":"站点","brand":"导航","icon":"","allowRegistration":false,"requireApproval":true}`, cookie, 200)
 	checkEnabled(false)
 	request("PUT", path, `{"enabled":true,"bucket":"wiki","time":"04:30"}`, cookie, 422)
 	request("PUT", path, `{"enabled":true}`, cookie, 409)
@@ -149,10 +150,10 @@ func checkCleanup(t *testing.T, db *gorm.DB, cookie *http.Cookie,
 	}
 	res := request("POST", path+"/scan", "", cookie, 200)
 	if json.Unmarshal(res.Body.Bytes(), &scan) != nil || scan.Bucket != "wiki" || scan.Total != 9 || scan.TotalBytes != 36 ||
-		scan.Used != 4 || len(scan.Candidates) != 5 || len(store.deleted) != 0 {
+		scan.Used != 6 || len(scan.Candidates) != 3 || len(store.deleted) != 0 {
 		t.Fatalf("扫描结果错误：%s", res.Body)
 	}
-	for _, name := range []string{recent, later, abandoned, reused, other} {
+	for _, name := range []string{abandoned, reused, other} {
 		if !slices.Contains(scan.Candidates, struct{ Name string }{name}) {
 			t.Fatalf("扫描应列出未引用的对象 %q", name)
 		}
@@ -166,7 +167,7 @@ func checkCleanup(t *testing.T, db *gorm.DB, cookie *http.Cookie,
 		request("POST", path+"/run", `{"bucket":"wiki","names":`+string(names)+`}`, cookie, 422)
 	}
 	request("POST", path+"/run", fmt.Sprintf(`{"bucket":"different","names":[%q]}`, abandoned), cookie, 409)
-	// 预览后只查重命中的旧文件和刚上传的文件仍可删除，已保存到正文的新引用必须跳过。
+	// 查重命中的旧文件仍可删除，刚上传的文件和已保存到正文的新引用必须跳过。
 	hit := request("GET", "documents/import/assets?hash=QxztaRaiohoVbjhwGv5Vuw", "", cookie, 200)
 	if !strings.Contains(hit.Body.String(), "/api/assets/import/"+dogecloud.EscapeName(reused)) {
 		t.Fatalf("旧文件未命中查重：%s", hit.Body)
@@ -174,11 +175,11 @@ func checkCleanup(t *testing.T, db *gorm.DB, cookie *http.Cookie,
 	exec(`UPDATE documents SET content = ? WHERE id = 2`, "![](/api/assets/doc-2/"+dogecloud.EscapeName(later)+")")
 	names, _ := json.Marshal([]string{abandoned, doc, book, category, cached, recent, reused, later, old + "missing.png"})
 	res = request("POST", path+"/run", `{"bucket":"wiki","names":`+string(names)+`}`, cookie, 200)
-	want := []string{"wiki/assets/" + abandoned, "wiki/assets/" + recent, "wiki/assets/" + reused}
+	want := []string{"users/1/assets/" + abandoned, "users/1/assets/" + reused}
 	slices.Sort(want)
 	slices.Sort(store.deleted)
-	if !slices.Equal(store.deleted, want) || !strings.Contains(res.Body.String(), `"skipped":6`) ||
-		!strings.Contains(get(), `"freedBytes":12`) || !strings.Contains(get(), `"deleted":3`) {
+	if !slices.Equal(store.deleted, want) || !strings.Contains(res.Body.String(), `"skipped":7`) ||
+		!strings.Contains(get(), `"freedBytes":8`) || !strings.Contains(get(), `"deleted":2`) {
 		t.Fatalf("实际删除 %v，返回 %s", store.deleted, res.Body)
 	}
 	store.fail = true

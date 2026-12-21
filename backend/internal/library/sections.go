@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/dingshaohuax/wiki/backend/internal/auth"
 	"gorm.io/gorm"
 )
 
@@ -17,14 +18,14 @@ type NewSection struct {
 	SectionTitle
 }
 
-func registerSections(admin huma.API, db *gorm.DB) {
-	huma.Post(admin, "/api/sections", func(ctx context.Context, in *body[NewSection]) (*body[Section], error) {
+func registerSections(member huma.API, db *gorm.DB) {
+	huma.Post(member, "/api/sections", func(ctx context.Context, in *body[NewSection]) (*body[Section], error) {
 		return saveSection(db.WithContext(ctx), 0, in.Body.BookID, in.Body.Title)
 	}, created)
-	huma.Put(admin, "/api/sections/{id}", func(ctx context.Context, in *update[SectionTitle]) (*body[Section], error) {
+	huma.Put(member, "/api/sections/{id}", func(ctx context.Context, in *update[SectionTitle]) (*body[Section], error) {
 		return saveSection(db.WithContext(ctx), in.ID, 0, in.Body.Title)
 	})
-	huma.Delete(admin, "/api/sections/{id}", func(ctx context.Context, in *itemID) (*struct{}, error) {
+	huma.Delete(member, "/api/sections/{id}", func(ctx context.Context, in *itemID) (*struct{}, error) {
 		err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			if _, err := lockBook(tx, "section", in.ID); err != nil {
 				return err
@@ -35,7 +36,7 @@ func registerSections(admin huma.API, db *gorm.DB) {
 		return nil, httpError(err)
 	})
 	for _, kind := range []string{"document", "section"} {
-		huma.Put(admin, "/api/"+kind+"s/{id}/move", func(ctx context.Context, in *update[MoveDocument]) (*body[DocumentList], error) {
+		huma.Put(member, "/api/"+kind+"s/{id}/move", func(ctx context.Context, in *update[MoveDocument]) (*body[DocumentList], error) {
 			list, err := moveEntry(db.WithContext(ctx), kind, in.ID, in.Body)
 			return &body[DocumentList]{list}, httpError(err)
 		})
@@ -49,7 +50,7 @@ func saveSection(db *gorm.DB, id, bookID int64, title string) (*body[Section], e
 	}
 	var out body[Section]
 	if id != 0 {
-		result := db.Raw("UPDATE book_sections SET title = ? WHERE id = ? RETURNING id, book_id, title, position", title, id).Scan(&out.Body)
+		result := db.Raw("UPDATE book_sections SET title = ? WHERE id = ? AND "+ownedBook+" RETURNING id, book_id, title, position", title, id, auth.UserID(db.Statement.Context)).Scan(&out.Body)
 		return &out, affected(result)
 	}
 	err := db.Transaction(func(tx *gorm.DB) error {

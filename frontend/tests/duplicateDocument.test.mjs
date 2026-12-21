@@ -4,9 +4,10 @@ import { documentLinks } from '../src/components/documentLinks.ts'
 import { duplicateContent } from '../src/components/duplicateDocument.ts'
 
 const origin = 'https://wiki.example.test'
-const path = '/api/assets/doc-21/'
-const image = path + 'VcZND81vnV98goCThX4_3w_20261215-234501_%E7%A4%BA%E4%BE%8B%20%23%2B%25.webp'
-const attachment = '/api/assets/doc-7/file.pdf'
+const object = 'VcZND81vnV98goCThX4_3w_20261215-234501_'
+const path = '/api/assets/doc-21/' + object
+const image = path + '%E7%A4%BA%E4%BE%8B%20%23%2B%25.webp'
+const attachment = '/api/assets/doc-7/' + object + 'file.pdf'
 const mark = url => '\0' + url + '\0'
 const duplicate = raw => duplicateContent(raw, origin)
 
@@ -53,7 +54,7 @@ test('只统计保留原址的媒体、附件及本站其他资源，普通站�
     '<audio src="//cdn.example.test/song.mp3"></audio>',
     '<video src="v.mp4"></video>',
     '[讲义](https://example.test/notes.pdf "attachment")',
-    '![封面](/api/assets/book-cover/id.image.webp) ![图标](data:image/png;base64,YQ==)',
+    `![封面](/api/assets/book-cover/1-ABC.${object}image.webp) ![图标](data:image/png;base64,YQ==)`,
     '![预览][图] [查看][图] [下载][附件] [友情链接][网站]',
     '',
     '[图]: https://example.test/preview.png',
@@ -79,8 +80,10 @@ test('跳过示例代码、注释和未使用的定义，不在普通文本中�
 
 test('发现非法站内地址或已有空字符时停止创建，避免悄悄保留源文档依赖', () => {
   const invalid = [
-    'doc-0/a.png', 'doc-01/a.png', 'doc-9223372036854775808/a.png', 'doc-21/', 'doc-21/a/b',
-    'doc-21/a%2Fb', 'doc-21/%5C', 'doc-21/%00', 'doc-21/f%zz', 'doc-21/%2e%2e/a.png', 'doc-21/..',
+    'doc-21/' + Buffer.from(object + 'a.png').toString('base64url'),
+    ...['0', '01', '9223372036854775808'].map(id => `doc-${id}/${object}a.png`),
+    'doc-21/', 'doc-21/a.png', 'doc-21/%2e%2e/a.png', 'doc-21/..',
+    ...['a/b', 'a%2Fb', '%5C', '%00', 'f%zz'].map(name => 'doc-21/' + object + name),
   ]
   for (const suffix of invalid) {
     const raw = `![图](${image}) [无法复制](/api/assets/${suffix})`

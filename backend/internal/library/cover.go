@@ -21,7 +21,7 @@ func validateCoverImage(data []byte) (string, error) {
 	}
 	raw := bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
 	if bytes.HasPrefix(bytes.TrimLeft(raw, " \r\n\t"), []byte("<")) {
-		if !validCoverSVG(raw) {
+		if !validSVG(raw) {
 			return "", huma.Error422UnprocessableEntity("请选择有效的 SVG 图片")
 		}
 		return "image/svg+xml", nil
@@ -40,7 +40,7 @@ func validateCoverImage(data []byte) (string, error) {
 }
 
 // 只检查 XML 是否有且仅有一个 svg 根元素，保留导出工具写入的声明、元数据和图形内容。
-func validCoverSVG(data []byte) bool {
+func validSVG(data []byte) bool {
 	decoder := xml.NewDecoder(bytes.NewReader(data))
 	found := false
 	for {

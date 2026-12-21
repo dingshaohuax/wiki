@@ -74,7 +74,7 @@ func checkPermissions(t *testing.T, tx *gorm.DB, handler http.Handler, admin *ht
 	// 上级密码保护所有下级正文和附件，公开目录仍保留标题。
 	for _, response := range []*httptest.ResponseRecorder{
 		request("PUT", parent, protect, admin, 200),
-		request("GET", "books/public", "", nil, 200),
+		request("GET", "books/public?username=owner", "", nil, 200),
 		request("GET", "documents/2", "", admin, 200),
 	} {
 		body := response.Body.String()
@@ -85,7 +85,7 @@ func checkPermissions(t *testing.T, tx *gorm.DB, handler http.Handler, admin *ht
 			t.Fatalf("设置后未返回密码访问状态：%s", body)
 		}
 	}
-	checkChapters("books/public", nil, 1, 2, 3, 4)
+	checkChapters("books/public?username=owner", nil, 1, 2, 3, 4)
 	checkChapters("documents/recent", nil, 1)
 	for _, path := range []string{"documents/2", "documents/4?readonly=false"} {
 		if strings.Contains(request("GET", path, "", nil, 403).Body.String(), "私密正文") {
@@ -111,7 +111,8 @@ func checkPermissions(t *testing.T, tx *gorm.DB, handler http.Handler, admin *ht
 	checkArticle(false, nil, chapter)
 	request("GET", asset, "", chapter, 503) // 已通过权限检查，测试环境未配置文件服务。
 	checkChapters("documents/recent", chapter, 1)
-	req := httptest.NewRequest("GET", "/book/public/4", nil)
+	req := httptest.NewRequest("GET", "/owner/public/4", nil)
+	req.SetPathValue("username", "owner")
 	req.SetPathValue("path", "public")
 	req.SetPathValue("id", "4")
 	req.AddCookie(chapter)
@@ -124,11 +125,11 @@ func checkPermissions(t *testing.T, tx *gorm.DB, handler http.Handler, admin *ht
 	// 编辑手册基本信息不能清除密码。手册与章节的凭据不能互相替代。
 	request("PUT", book, `{"permission":"password","password":"book-secret"}`, admin, 200)
 	request("PUT", "books/1", `{"categoryId":1,"path":"public","title":"手册","cover":"","description":"","position":0}`, admin, 200)
-	request("PUT", "books/1", `{"categoryId":1,"path":"public","title":"手册","cover":"","description":"","position":0,"visible":true}`, admin, 200)
+	request("PUT", "books/1", `{"categoryId":1,"path":"public","title":"手册","cover":"","description":"","position":0,"visible":true}`, admin, 422)
 	if err := tx.Raw("SELECT visible FROM books WHERE id = 1").Scan(&visible).Error; err != nil || visible {
-		t.Fatalf("编辑手册不应让旧服务公开密码手册：%v", err)
+		t.Fatalf("编辑手册不应公开密码手册：%v", err)
 	}
-	res := request("GET", "books/public", "", chapter, 200)
+	res := request("GET", "books/public?username=owner", "", chapter, 200)
 	var manual struct {
 		Book      struct{ PasswordProtected bool }
 		Locked    bool
@@ -144,7 +145,7 @@ func checkPermissions(t *testing.T, tx *gorm.DB, handler http.Handler, admin *ht
 	forged := *chapter
 	forged.Name = handbook.Name
 	request("GET", "documents/1", "", &forged, 403)
-	checkChapters("books/public", handbook, 1, 2, 3, 4)
+	checkChapters("books/public?username=owner", handbook, 1, 2, 3, 4)
 	request("GET", "documents/1", "", handbook, 200)
 	request("GET", "documents/4", "", handbook, 403)
 	req = httptest.NewRequest("GET", "/api/documents/4", nil)
@@ -176,7 +177,7 @@ func checkPermissions(t *testing.T, tx *gorm.DB, handler http.Handler, admin *ht
 	request("PUT", book, `{"permission":"hidden"}`, admin, 200)
 	request("GET", "articles/4", "", admin, 404)
 	request("GET", "articles/4", "", handbook, 404)
-	request("GET", "books/public", "", handbook, 404)
+	request("GET", "books/public?username=owner", "", handbook, 404)
 	request("GET", "documents/1", "", handbook, 404)
 	request("PUT", book, public, admin, 200)
 	request("GET", "documents/4", "", nil, 403)
@@ -201,13 +202,13 @@ func checkPermissions(t *testing.T, tx *gorm.DB, handler http.Handler, admin *ht
 func checkArticleMenu(t *testing.T, tx *gorm.DB, admin *http.Cookie, request wikiRequest) {
 	t.Helper()
 	// 从非顶层的 3 分享。同级按位置排序，隐藏和另设密码的分支下各有公开文档。
-	if err := tx.Exec(`INSERT INTO documents(id, book_id, parent_id, position, title, content, visible) VALUES
-		(5, 1, 4, 1, '加密分支下级', '', true),
-		(6, 1, 3, 3, '修改方案', '其他正文', true),
-		(7, 1, 3, 2, '问题确定', '', true),
-		(8, 1, 6, 1, '方案详情', '详情正文', true),
-		(9, 1, 3, 4, '隐藏分支', '', false),
-		(10, 1, 9, 1, '隐藏分支下级', '', true)`).Error; err != nil {
+	if err := tx.Exec(`INSERT INTO documents(id, user_id, book_id, parent_id, position, title, content, visible) VALUES
+		(5, 1, 1, 4, 1, '加密分支下级', '', true),
+		(6, 1, 1, 3, 3, '修改方案', '其他正文', true),
+		(7, 1, 1, 3, 2, '问题确定', '', true),
+		(8, 1, 1, 6, 1, '方案详情', '详情正文', true),
+		(9, 1, 1, 3, 4, '隐藏分支', '', false),
+		(10, 1, 1, 9, 1, '隐藏分支下级', '', true)`).Error; err != nil {
 		t.Fatal(err)
 	}
 	const protect = `{"permission":"password","password":"secret"}`

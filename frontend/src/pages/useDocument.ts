@@ -64,10 +64,11 @@ export default function useDocument(onSaved: (article: Article) => void) {
   }
 
   async function flush(manual = false) {
-    // 手动保存也为旧文档生成 HTML。正在进行的保存已经包含完整正文。
-    const refreshHTML = manual && !pending.current
-    if (pending.current && !await pending.current) return false
-    if (!draft.current || (!refreshHTML && !changed(draft.current, confirmed.current))) return true
+    const inFlight = pending.current
+    if (inFlight && !await inFlight) return false
+    if (!draft.current) return true
+    // 手动保存会核对服务端版本。刚完成的保存已核对过，无需重复提交。
+    if ((!manual || inFlight) && !changed(draft.current, confirmed.current)) return true
     if (failure?.needsRefresh) return false
     if (!pending.current) pending.current = write(draft.current, manual)
     return pending.current

@@ -13,8 +13,8 @@ import (
 const pageHead = `<link rel="icon" href="{{if and .Site .Site.Icon}}{{.Site.Icon}}{{else}}/logo.svg{{end}}">
     <title>{{.Title}}{{if .Site}} · {{.Site.Name}}{{end}}</title>
     {{with .Site}}<script id="site-settings" type="application/json">{{.}}</script>{{end}}
-    {{with .Article}}<meta name="description" content="{{.Description}}">
-    <link rel="canonical" href="{{.Canonical}}">{{end}}`
+    {{with .Description}}<meta name="description" content="{{.}}">{{end}}
+    {{with .Canonical}}<link rel="canonical" href="{{.}}">{{end}}`
 
 type pageTemplate struct {
 	tmpl        *template.Template
@@ -22,9 +22,12 @@ type pageTemplate struct {
 }
 
 type pageData struct {
-	Title   string
-	Site    *library.SiteSettings
-	Article *articleData
+	Title       string
+	Description string
+	Canonical   string
+	Site        *library.SiteSettings
+	Article     *articleData
+	Landing     template.HTML
 }
 
 func parsePage(index []byte) pageTemplate {
@@ -34,6 +37,7 @@ func parsePage(index []byte) pageTemplate {
 	interactive := ok && strings.Contains(after, "</body>")
 	if interactive {
 		before = strings.Replace(before, `<link rel="icon" href="/logo.svg" />`, "", 1)
+		after = strings.Replace(after, `<div id="root">`, `<div id="root">{{.Landing}}`, 1)
 		// 只有可启动阅读器的公开文档页才在解析正文前暂时隐藏快照。
 		before = strings.Replace(before, "<html", `<html{{if .Article}} data-initial-article{{end}}`, 1)
 	} else {

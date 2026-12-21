@@ -113,6 +113,9 @@ func TestExternalAssetMediaType(t *testing.T) {
 	}{
 		{"image", "application/octet-stream", png, "image/png"},
 		{"image", "image/svg+xml", `<svg xmlns="http://www.w3.org/2000/svg"/>`, "image/svg+xml"},
+		{"image", "image/svg+xml", "\xef\xbb\xbf<?xml version=\"1.0\"?><svg/><!-- end -->", "image/svg+xml"},
+		{"image", "image/svg+xml", "<svg/><svg/>", ""},
+		{"image", "image/svg+xml", "<svg/>text", ""},
 		{"audio", "audio/mpeg", "ID3audio", "audio/mpeg"},
 		{"audio", "application/ogg", "OggS\x00audio", "audio/ogg"},
 		{"audio", "application/octet-stream", "\x1a\x45\xdf\xa3audio", "audio/webm"},

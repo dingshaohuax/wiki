@@ -22,6 +22,15 @@ test('按原文位置替换图片、外层链接、附件和文档地址，保�
     "- [下一章](asset-3 '继续')")
 })
 
+test('链接文字或图片替代文本是网址时，只改写实际目标', () => {
+  const text = (page, image, next, chapter) => `[https://example.org](${page}) [![https://example.org/logo](${image})](${next})\n` +
+    `[https://example.org/book][手册]\n\n[手册]: ${chapter}`
+  const urls = ['index.md', 'logo.png', 'next.md', 'chapter.md']
+  const raw = text(...urls)
+  assert.equal(rewrite(raw, urls), text('asset-0', 'asset-1', 'asset-2', 'asset-3'))
+  assert.deepEqual(documentLinks(raw, { forDuplicate: true }), documentLinks(raw))
+})
+
 test('只替换用到的第一条引用定义，支持共享、折叠和简写引用', () => {
   const text = (a, b, c) => [
     '[A b]: <' + a + '> "标题"',

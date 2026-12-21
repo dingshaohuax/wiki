@@ -4,16 +4,22 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import ReaderSkeleton from './src/components/ReaderSkeleton.tsx'
 
+import Landing from './src/pages/Landing.tsx'
+
+const landing = renderToStaticMarkup(createElement(Landing, {}))
 const skeleton = renderToStaticMarkup(createElement(ReaderSkeleton))
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, command }) => {
   const env = loadEnv(mode, '..', ['HTTP_PORT', 'UI_PORT', 'ARTALK_SERVER'])
   const backend = `http://localhost:${env.HTTP_PORT || '18081'}`
+  const page = { target: backend, changeOrigin: false }
   const proxy: Record<string, string | ProxyOptions> = {
-    '/api': backend,
+    '^/api(?:/|\\?|$)': backend,
     '/doc/': backend,
-    // 只代理文档页，保留浏览器的 Host。Go 从 /index.html 取得热更新脚本。
-    '^/(?:book/[^/?]+|article)/[^/?]+(?:\\?|$)': { target: backend, changeOrigin: false },
+    // 保留页面请求的 Host。Go 从 /index.html 取得热更新脚本。
+    '^/article/[^/?]+(?:\\?|$)': page,
+    '^/guestbook/[^/?]+(?:\\?|$)': page,
+    '^/(?!(?:account|admin|api|artalk|article|assets|book|books|category|covers|doc|guestbook|mine|recent|review|src)(?:/|\\?|$))[a-z][a-z0-9-]{0,30}[a-z0-9](?:/[a-z0-9-]+(?:/[^/?]+)?)?(?:\\?|$)': page,
   }
   if (env.ARTALK_SERVER) {
     proxy['/artalk/'] = {
@@ -27,9 +33,15 @@ export default defineConfig(({ mode }) => {
   }
   return {
     plugins: [react(), {
-      name: 'reader-skeleton',
+      name: 'static-pages',
+      buildStart() {
+        if (command === 'build') this.emitFile({ type: 'asset', fileName: 'landing.html', source: landing })
+      },
       // 入口模块下载期间也显示同一套骨架，React 挂载时直接接替。
-      transformIndexHtml(html) {
+      transformIndexHtml(html, ctx) {
+        if (ctx.server && ctx.originalUrl?.split('?')[0] === '/') {
+          html = html.replace('<div id="root">', root => root + landing)
+        }
         return html.replace('<!--reader-skeleton-->', skeleton)
       },
     }],

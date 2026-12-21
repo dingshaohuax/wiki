@@ -3,7 +3,6 @@ package library
 import (
 	"context"
 	"crypto/rand"
-	"encoding/base64"
 	"fmt"
 	"html"
 	"net/http"
@@ -26,54 +25,48 @@ const (
 	categoryCover = "category-cover"
 	bookCover     = "book-cover"
 	siteIcon      = "site-icon"
-	siteBanner    = "site-banner"
+	profileAvatar = "profile-avatar"
+	profileBanner = "profile-banner"
 )
 
 func isCover(scope string) bool {
-	return scope == categoryCover || scope == bookCover || scope == siteIcon || scope == siteBanner
+	return scope == categoryCover || scope == bookCover || scope == siteIcon ||
+		scope == profileAvatar || scope == profileBanner
 }
 
-// 同一对象只存一份。各文档引用自己的链接，封面在创建手册之前还没有 ID，
-// 给每次选用分配独立地址，防止另一份公开手册继续使用同图时旧地址也能访问。
 func assetLink(scope, name string) string {
-	if isCover(scope) {
-		name = rand.Text() + "." + name
-	}
 	return assetPrefix + scope + "/" + dogecloud.EscapeName(name)
 }
 
-// ref 是 Go 路由已解码的一个路径段。仅在读取之前保存的引用时兼容旧格式。
-func objectName(scope, ref string) (string, bool) {
-	if isCover(scope) {
-		id, name, ok := strings.Cut(ref, ".")
-		if !ok || id == "" || strings.Trim(id, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") != "" {
-			return "", false
-		}
-		ref = name
-	}
-	if dogecloud.ValidObjectName(ref) {
-		return ref, true
-	}
-	if len(ref) > base64.RawURLEncoding.EncodedLen(dogecloud.MaxObjectNameBytes) || strings.ContainsAny(ref, "\r\n") {
-		return "", false
-	}
-	raw, err := base64.RawURLEncoding.Strict().DecodeString(ref)
-	name := string(raw)
-	return name, err == nil && dogecloud.ValidObjectName(name)
+// 上传封面时分类或手册可能尚未创建。每次选用分配独立地址。
+func coverLink(scope, name string, userID int64) string {
+	token := strconv.FormatInt(userID, 10) + "-" + rand.Text()
+	return assetLink(scope, token+"."+name)
 }
 
-func linkedObject(scope, encoded string) (string, bool) {
+func splitCover(ref string) (int64, string) {
+	token, name, ok := strings.Cut(ref, ".")
+	raw, token, scoped := strings.Cut(token, "-")
+	userID, err := strconv.ParseInt(raw, 10, 64)
+	if !scoped || err != nil || userID <= 0 || raw != strconv.FormatInt(userID, 10) {
+		return 0, ""
+	}
+	if !ok || token == "" || strings.Trim(token, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") != "" {
+		return 0, ""
+	}
+	return userID, name
+}
+
+func linkedObject(encoded string) (string, bool) {
 	ref, err := url.PathUnescape(encoded)
-	if err != nil || dogecloud.EscapeName(ref) != encoded {
-		return "", false
-	}
-	return objectName(scope, ref)
+	return ref, err == nil && dogecloud.ValidObjectName(ref) && dogecloud.EscapeName(ref) == encoded
 }
 
-func validCover(cover, scope string) bool {
+func validCover(cover, scope string, userID int64) bool {
 	if ref, ok := strings.CutPrefix(cover, assetPrefix+scope+"/"); ok {
-		_, valid := linkedObject(scope, ref)
-		return valid
+		owner, encoded := splitCover(ref)
+		_, valid := linkedObject(encoded)
+		return owner == userID && valid
 	}
 	return validExternalURL(cover)
 }
@@ -96,7 +89,7 @@ type copyResult struct {
 	MissingCount int         `json:"missingCount"`
 }
 
-func registerAssets(api, admin huma.API, db *gorm.DB, storage *dogecloud.Client) {
+func registerAssets(api, member huma.API, db *gorm.DB, storage *dogecloud.Client) {
 	type lookupAsset struct {
 		Target       string `path:"target"`
 		Hash         string `query:"hash" required:"true" maxLength:"22"`
@@ -122,7 +115,7 @@ func registerAssets(api, admin huma.API, db *gorm.DB, storage *dogecloud.Client)
 			if asset.Size > dogecloud.MaxCoverSize {
 				return nil, huma.Error413RequestEntityTooLarge("封面图片不能超过 5 MiB")
 			}
-			data, err := storage.ReadCover(ctx, asset.Name)
+			data, err := storage.ForUser(auth.UserID(ctx)).ReadCover(ctx, asset.Name)
 			if err != nil {
 				return nil, err
 			}
@@ -134,15 +127,22 @@ func registerAssets(api, admin huma.API, db *gorm.DB, storage *dogecloud.Client)
 		out := &assetResult{CacheControl: "no-store"}
 		out.Body.Asset = asset
 		if asset.Name != "" {
-			out.Body.URL = assetLink(scope, asset.Name)
+			if isCover(scope) {
+				out.Body.URL = coverLink(scope, asset.Name, auth.UserID(ctx))
+			} else {
+				out.Body.URL = assetLink(scope, asset.Name)
+			}
 		}
 		return out, nil
 	}
 	documentScope := func(ctx context.Context, id int64) (string, error) {
-		err := db.WithContext(ctx).Select("id").Take(&Document{}, id).Error
+		owned, err := ownsDocument(db.WithContext(ctx), auth.UserID(ctx), id)
+		if err == nil && !owned {
+			err = gorm.ErrRecordNotFound
+		}
 		return "doc-" + strconv.FormatInt(id, 10), httpError(err)
 	}
-	huma.Post(admin, "/api/documents/{id}/assets/external", func(ctx context.Context, in *update[externalAsset]) (*assetResult, error) {
+	huma.Post(member, "/api/documents/{id}/assets/external", func(ctx context.Context, in *update[externalAsset]) (*assetResult, error) {
 		if storage == nil {
 			return nil, assetUnavailable()
 		}
@@ -154,7 +154,7 @@ func registerAssets(api, admin huma.API, db *gorm.DB, storage *dogecloud.Client)
 		if err != nil {
 			return nil, err
 		}
-		asset, err := storage.Upload(ctx, file.name, file.mediaType, "", file.data)
+		asset, err := storage.ForUser(auth.UserID(ctx)).Upload(ctx, file.name, file.mediaType, "", file.data)
 		if err != nil {
 			return nil, err
 		}
@@ -167,6 +167,9 @@ func registerAssets(api, admin huma.API, db *gorm.DB, storage *dogecloud.Client)
 			route, limit = assetPrefix+"{target}", dogecloud.MaxCoverSize
 		}
 		scopeFor := func(ctx context.Context, target string) (string, error) {
+			if covers && target == siteIcon && !auth.IsAdmin(ctx) {
+				return "", huma.Error403Forbidden("仅管理员可以修改站点图片")
+			}
 			if storage == nil {
 				return "", assetUnavailable()
 			}
@@ -186,23 +189,24 @@ func registerAssets(api, admin huma.API, db *gorm.DB, storage *dogecloud.Client)
 			}
 			return documentScope(ctx, id)
 		}
-		huma.Get(admin, route, func(ctx context.Context, in *lookupAsset) (*assetResult, error) {
+		huma.Get(member, route, func(ctx context.Context, in *lookupAsset) (*assetResult, error) {
 			scope, err := scopeFor(ctx, in.Target)
 			if err != nil {
 				return nil, err
 			}
 			var asset dogecloud.Asset
+			files := storage.ForUser(auth.UserID(ctx))
 			if scope == "import" && in.OriginalHash != "" {
-				asset, err = storage.FindExported(ctx, in.Hash, in.OriginalHash)
+				asset, err = files.FindExported(ctx, in.Hash, in.OriginalHash)
 			} else {
-				asset, err = storage.Find(ctx, in.Hash)
+				asset, err = files.Find(ctx, in.Hash)
 			}
 			if err != nil {
 				return nil, err
 			}
 			return result(ctx, scope, asset)
 		})
-		huma.Post(admin, route, func(ctx context.Context, in *uploadAsset) (*assetResult, error) {
+		huma.Post(member, route, func(ctx context.Context, in *uploadAsset) (*assetResult, error) {
 			scope, err := scopeFor(ctx, in.Target)
 			if err != nil {
 				return nil, err
@@ -213,7 +217,7 @@ func registerAssets(api, admin huma.API, db *gorm.DB, storage *dogecloud.Client)
 					return nil, err
 				}
 			}
-			asset, err := storage.Upload(ctx, in.Filename, in.ContentType, in.SourceHash, in.RawBody)
+			asset, err := storage.ForUser(auth.UserID(ctx)).Upload(ctx, in.Filename, in.ContentType, in.SourceHash, in.RawBody)
 			if err != nil {
 				return nil, err
 			}
@@ -228,7 +232,7 @@ func registerAssets(api, admin huma.API, db *gorm.DB, storage *dogecloud.Client)
 	type copyAssets struct {
 		URLs []string `json:"urls" nullable:"false" minItems:"1" maxItems:"100"`
 	}
-	huma.Post(admin, "/api/documents/{id}/assets/copy", func(ctx context.Context, in *update[copyAssets]) (*body[copyResult], error) {
+	huma.Post(member, "/api/documents/{id}/assets/copy", func(ctx context.Context, in *update[copyAssets]) (*body[copyResult], error) {
 		result, err := copyAssetLinks(ctx, db, storage, in.ID, in.Body.URLs)
 		return &body[copyResult]{result}, httpError(err)
 	})
@@ -237,18 +241,26 @@ func registerAssets(api, admin huma.API, db *gorm.DB, storage *dogecloud.Client)
 		Scope string `path:"scope"`
 		Ref   string `path:"ref"`
 	}
-	authorizedName := func(ctx context.Context, in *readAsset) (string, error) {
-		name, valid := objectName(in.Scope, in.Ref)
-		if !valid {
-			return "", huma.Error404NotFound("资源不存在")
+	authorizedFile := func(ctx context.Context, in *readAsset) (*dogecloud.Client, string, error) {
+		name := in.Ref
+		var owner int64
+		if isCover(in.Scope) {
+			owner, name = splitCover(name)
 		}
-		if err := authorizeAsset(db.WithContext(ctx), in.Scope, in.Ref, auth.IsAdmin(ctx)); err != nil {
-			return "", err
+		if !dogecloud.ValidObjectName(name) {
+			return nil, "", huma.Error404NotFound("资源不存在")
+		}
+		owner, err := authorizeAsset(db.WithContext(ctx), in.Scope, in.Ref, owner)
+		if err != nil {
+			return nil, "", err
+		}
+		if owner <= 0 {
+			return nil, "", huma.Error404NotFound("资源不存在")
 		}
 		if storage == nil {
-			return "", assetUnavailable()
+			return nil, "", assetUnavailable()
 		}
-		return name, nil
+		return storage.ForUser(owner), name, nil
 	}
 	type redirect struct {
 		Location       string `header:"Location"`
@@ -256,11 +268,11 @@ func registerAssets(api, admin huma.API, db *gorm.DB, storage *dogecloud.Client)
 		ReferrerPolicy string `header:"Referrer-Policy"`
 	}
 	huma.Get(api, assetPrefix+"{scope}/{ref}", func(ctx context.Context, in *readAsset) (*redirect, error) {
-		name, err := authorizedName(ctx, in)
+		files, name, err := authorizedFile(ctx, in)
 		if err != nil {
 			return nil, err
 		}
-		location, err := storage.SignedURL(name)
+		location, err := files.SignedURL(name)
 		if err != nil {
 			return nil, err
 		}
@@ -276,11 +288,11 @@ func registerAssets(api, admin huma.API, db *gorm.DB, storage *dogecloud.Client)
 		Body               []byte `contentType:"application/octet-stream"`
 	}
 	huma.Get(api, assetPrefix+"{scope}/{ref}/download", func(ctx context.Context, in *readAsset) (*download, error) {
-		name, err := authorizedName(ctx, in)
+		files, name, err := authorizedFile(ctx, in)
 		if err != nil {
 			return nil, err
 		}
-		data, err := storage.ReadAsset(ctx, name)
+		data, err := files.ReadAsset(ctx, name)
 		if err != nil {
 			return nil, err
 		}
@@ -330,35 +342,54 @@ var assetEscapes = regexp.MustCompile(`\\([/_.~%:-])`)
 
 // 只改写编辑器标记的地址，保留代码示例、锚点和下载后缀。
 // 创建副本时不查询云端，缺图由阅读器在加载失败时显示占位。
-func resolveDuplicateAssets(targetID int64, content string) (string, error) {
+func resolveDuplicateAssets(db *gorm.DB, sourceID, targetID int64, content string) (string, error) {
 	if !strings.ContainsRune(content, 0) {
 		return content, nil
 	}
-	scope := "doc-" + strconv.FormatInt(targetID, 10)
-	var out strings.Builder
-	for {
-		before, rest, marked := strings.Cut(content, "\x00")
-		out.WriteString(before)
-		if !marked {
-			break
-		}
-		link, tail, closed := strings.Cut(rest, "\x00")
+	type reference struct {
+		index int
+		name  string
+	}
+	parts := strings.Split(content, "\x00")
+	refs := make(map[int64][]reference)
+	var sources []int64
+	for i := 1; i < len(parts); i += 2 {
+		link := parts[i]
 		u, err := url.Parse(html.UnescapeString(assetEscapes.ReplaceAllString(link, "$1")))
-		if !closed || err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
+		if i+1 == len(parts) || err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
 			(u.Scheme != "" && u.Scheme != "http" && u.Scheme != "https") {
 			return "", huma.Error422UnprocessableEntity("站内资源地址无效，请修正后再创建副本")
 		}
 		path, local := strings.CutPrefix(u.EscapedPath(), assetPrefix)
 		from, encoded, _ := strings.Cut(path, "/")
-		_, document := assetDocumentID(from)
-		name, valid := linkedObject(from, encoded)
+		id, document := assetDocumentID(from)
+		name, valid := linkedObject(encoded)
 		if !local || !document || !valid {
 			return "", huma.Error422UnprocessableEntity(fmt.Sprintf("无法识别站内资源「%.120s」，请修正后再创建副本", link))
 		}
-		out.WriteString(assetLink(scope, name))
-		content = tail
+		if id != sourceID && refs[id] == nil {
+			sources = append(sources, id)
+		}
+		refs[id] = append(refs[id], reference{i, name})
 	}
-	return out.String(), nil
+	// 他人文档的引用保留原址。已删除的来源仍可从本人目录恢复同名文件。
+	if len(sources) > 0 {
+		var foreign []int64
+		if err := db.Table("documents").Where("id IN ? AND user_id <> ?", sources, auth.UserID(db.Statement.Context)).
+			Pluck("id", &foreign).Error; err != nil {
+			return "", err
+		}
+		for _, id := range foreign {
+			delete(refs, id)
+		}
+	}
+	scope := "doc-" + strconv.FormatInt(targetID, 10)
+	for _, links := range refs {
+		for _, ref := range links {
+			parts[ref.index] = assetLink(scope, ref.name)
+		}
+	}
+	return strings.Join(parts, ""), nil
 }
 
 // 预检不写入目标正文、不签名，也不复制云端对象。
@@ -377,7 +408,7 @@ func copyAssetLinks(ctx context.Context, db *gorm.DB, storage *dogecloud.Client,
 		if !ok || id == target {
 			continue
 		}
-		name, valid := linkedObject(from, encoded)
+		name, valid := linkedObject(encoded)
 		if !valid {
 			continue
 		}
@@ -402,9 +433,9 @@ func copyAssetLinks(ctx context.Context, db *gorm.DB, storage *dogecloud.Client,
 		     WHEN refs.pos <> '-1' AND documents.content !~ refs.pattern THEN 'removed'
 		     ELSE '' END AS source_state
 		FROM (VALUES ?) AS refs(doc_id, pos, pattern)
-		LEFT JOIN documents ON documents.id = refs.doc_id::bigint
+		LEFT JOIN documents ON documents.id = refs.doc_id::bigint AND documents.user_id = ?
 		LEFT JOIN books b ON b.id = documents.book_id
-		ORDER BY refs.pos::int`, values).Scan(&rows).Error
+		ORDER BY refs.pos::int`, values, auth.UserID(ctx)).Scan(&rows).Error
 	if err != nil {
 		return copyResult{}, err
 	}
@@ -420,7 +451,7 @@ func copyAssetLinks(ctx context.Context, db *gorm.DB, storage *dogecloud.Client,
 		}
 	}
 	if storage != nil && len(cloud) > 0 {
-		checkCloudAssets(ctx, storage, cloud, 10*time.Second)
+		checkCloudAssets(ctx, storage.ForUser(auth.UserID(ctx)), cloud, 10*time.Second)
 	}
 
 	result := copyResult{Assets: make([]assetCopy, 0, len(rows)-1)}
@@ -451,52 +482,81 @@ func copyAssetLinks(ctx context.Context, db *gorm.DB, storage *dogecloud.Client,
 	return result, nil
 }
 
-// 只为当前仍在引用该链接且读者有权查看的内容签发下载地址。管理员可以预览未保存的文件。
-func authorizeAsset(db *gorm.DB, scope, ref string, admin bool) error {
+// 仅作者可预览未保存的文件。访客（包括访问别人的管理员）须通过来源和引用检查。
+func authorizeAsset(db *gorm.DB, scope, ref string, owner int64) (int64, error) {
 	link := assetPrefix + scope + "/" + dogecloud.EscapeName(ref)
-	if admin {
-		if _, ok := assetDocumentID(scope); !ok && !isCover(scope) {
-			return huma.Error404NotFound("资源不存在")
-		}
-		return nil
-	}
+	ctx := db.Statement.Context
+	userID := auth.UserID(ctx)
 	switch scope {
-	case siteIcon, siteBanner:
+	case siteIcon:
+		if owner != 1 {
+			break
+		}
+		if auth.IsAdmin(ctx) {
+			return owner, nil
+		}
 		settings, err := LoadSiteSettings(db)
 		if err != nil {
-			return httpError(err)
+			return 0, httpError(err)
 		}
-		if scope == siteIcon && settings.Icon == link || scope == siteBanner && settings.Banner == link {
-			return nil
+		if settings.Icon == link {
+			return owner, nil
+		}
+	case profileAvatar, profileBanner:
+		if userID == owner {
+			return owner, nil
+		}
+		profile, err := loadUserProfile(db, owner)
+		if err != nil {
+			return 0, httpError(err)
+		}
+		if scope == profileAvatar && profile.Avatar == link || scope == profileBanner && profile.Banner == link {
+			return owner, nil
 		}
 	case categoryCover:
+		if userID == owner {
+			return owner, nil
+		}
 		var found int
-		return affected(db.Model(&Category{}).Where("cover = ?", link).Select("1").Limit(1).Scan(&found))
+		return owner, affected(db.Model(&Category{}).Where("user_id = ? AND cover = ? AND "+listedCategory, owner, link).
+			Select("1").Limit(1).Scan(&found))
 	case bookCover:
+		if userID == owner {
+			return owner, nil
+		}
 		var books []struct {
 			ID      int64
 			ViewPwd string
 		}
-		if err := db.Model(&Book{}).Select("id, view_pwd").Where("cover = ? AND "+listed, link).Find(&books).Error; err != nil {
-			return httpError(err)
+		if err := db.Model(&Book{}).Select("id, view_pwd").Where("user_id = ? AND cover = ? AND "+listed, owner, link).Find(&books).Error; err != nil {
+			return 0, httpError(err)
 		}
 		for _, book := range books {
-			if canRead(db.Statement.Context, "books", book.ID, book.ViewPwd) {
-				return nil
+			if canRead(ctx, "books", book.ID, book.ViewPwd) {
+				return owner, nil
 			}
 		}
 	default:
 		id, ok := assetDocumentID(scope)
 		if !ok {
-			return huma.Error404NotFound("资源不存在")
+			break
+		}
+		if userID > 0 {
+			owned, err := ownsDocument(db, userID, id)
+			if err != nil {
+				return 0, httpError(err)
+			}
+			if owned {
+				return userID, nil
+			}
 		}
 		doc, err := loadGuardedDocument(db.Where("documents.content ~ ?", assetPattern(link)), id, false)
 		if err != nil {
-			return httpError(err)
+			return 0, httpError(err)
 		}
-		if doc.canRead(db.Statement.Context, false) {
-			return nil
+		if doc.canRead(ctx, false) {
+			return doc.UserID, nil
 		}
 	}
-	return huma.Error404NotFound("资源不存在")
+	return 0, huma.Error404NotFound("资源不存在")
 }

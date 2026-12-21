@@ -1,6 +1,6 @@
 ---
 title: Markdown 和 ZIP 导入导出
-description: 导入单个 Markdown 文件，或用 ZIP 在手册之间迁移章节、插图与附件。
+description: 导入单个 Markdown 文件，或用 ZIP 批量导入和导出章节、插图与附件。
 ---
 
 只需要一篇文字时，选 UTF-8 编码的 `.md` 或 `.markdown` 文件。需要保留目录结构、本地图片或附件时，把文档和资源放进同一个 ZIP。

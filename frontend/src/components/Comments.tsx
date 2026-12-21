@@ -1,7 +1,8 @@
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import type { default as Artalk, CommentData, Editor } from 'artalk'
-import { commentDraftKey, request, type Article } from '../api/wiki'
+import { commentDraftKey, request, type Article, type Profile } from '../api/wiki'
+import { guestbookURL } from '../api/paths'
 import Dialog from './Dialog'
 
 const moods = ['漫游', '看海', '追风', '听雨', '潜水', '晒太阳', '发呆', '探险', '散步', '赶海', '听风', '赏月']
@@ -25,7 +26,7 @@ function CommentDialog({ action, done, close }: {
   const [error, setError] = useState('')
   const input = useRef<HTMLTextAreaElement>(null)
   const cancel = useRef<HTMLButtonElement>(null)
-  const label = comment.page_key === '/guestbook' ? '留言' : '评论'
+  const label = comment.page_key.startsWith('/doc/') ? '评论' : '留言'
 
   async function submit() {
     setBusy(true)
@@ -56,8 +57,9 @@ function CommentDialog({ action, done, close }: {
   </Dialog>
 }
 
-export default function Comments({ server, site, dark, article, voteButton, canManage }: {
-  server: string; site: string; dark: boolean; article?: Article; voteButton?: RefObject<HTMLButtonElement | null>; canManage?: boolean
+export default function Comments({ server, site, userId, dark, article, guestbookOwner, voteButton, canManage }: {
+  server: string; site: string; userId: number; dark: boolean; article?: Article; voteButton?: RefObject<HTMLButtonElement | null>; canManage?: boolean
+  guestbookOwner?: Pick<Profile, 'id' | 'username'>
 }) {
   const root = useRef<HTMLDivElement>(null)
   const instance = useRef<Artalk | null>(null)
@@ -66,8 +68,8 @@ export default function Comments({ server, site, dark, article, voteButton, canM
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [listReady, setListReady] = useState(false)
-  const pageKey = article ? '/doc/' + article.id : '/guestbook'
-  const pageTitle = article?.title ?? '留言板'
+  const pageKey = article ? '/doc/' + article.id : guestbookURL(guestbookOwner?.id)
+  const pageTitle = article?.title ?? (guestbookOwner ? `@${guestbookOwner.username} 的留言板` : '全站留言板')
   const currentDark = useEffectEvent(() => dark)
 
   useEffect(() => {
@@ -76,14 +78,15 @@ export default function Comments({ server, site, dark, article, voteButton, canM
     async function load() {
       const [{ default: Artalk }] = await Promise.all([import('artalk'), import('artalk/Artalk.css')])
       if (!active || !root.current) return
-      const draftKey = commentDraftKey(server, site, pageKey)
+      const draftKey = commentDraftKey(server, site, pageKey, userId)
       const draft = localStorage.getItem(draftKey) || ''
       const widget = Artalk.init({
         el: root.current, server: import.meta.env.DEV ? location.origin + '/artalk' : server,
         site, pageKey, pageTitle, locale: 'zh-CN',
         darkMode: currentDark(), pvAdd: false, pageVote: !!vote, uaBadge: false,
         avatarURLBuilder: () => '/covers/sea.svg',
-        placeholder: article ? '对这篇文档有什么想法？' + (canManage ? '' : '评论发出后无法修改，请仔细检查再发表。') : '写下你的留言…',
+        placeholder: article ? '对这篇文档有什么想法？' + (canManage ? '' : '评论发出后无法修改，请仔细检查再发表。')
+          : guestbookOwner ? `给 @${guestbookOwner.username} 公开留言…` : '给本站公开留言…',
         sendBtn: article ? '发表评论' : '发表留言',
         beforeSubmit(editor, next) {
           if (editor.getState() === 'edit') return next()
@@ -160,11 +163,11 @@ export default function Comments({ server, site, dark, article, voteButton, canM
       instance.current?.destroy()
       instance.current = null
     }
-  }, [server, site, pageKey, pageTitle, attempt, voteButton, canManage])
+  }, [server, site, pageKey, userId, pageTitle, attempt, voteButton, canManage])
 
   useEffect(() => { instance.current?.setDarkMode(dark) }, [dark])
 
-  return <section className="wiki-comments" aria-label={article ? '文档评论' : '公开留言'}>
+  return <section className="wiki-comments" aria-label={article ? '文档评论' : pageTitle}>
     {!listReady && !failed && <progress className="library-progress" aria-label={article ? '正在加载评论' : '正在加载留言'} />}
     <div ref={root} />
     {ui && createPortal(

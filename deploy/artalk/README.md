@@ -1,10 +1,10 @@
 # Artalk 评论服务（Docker）
 
-[重建容器](#重建容器) · [切换评论站点](#切换评论站点) · [首次接入](#首次接入) · [评论策略](#4-设置评论权限) · [Nginx UI](#5-配置-nginx-ui) · [排查问题](#常见问题)
+[首次接入](#首次接入) · [评论策略](#4-设置评论权限) · [Nginx UI](#5-配置-nginx-ui) · [重建容器](#重建容器) · [切换评论站点](#切换评论站点) · [排查问题](#常见问题)
 
 Wiki 由宿主机的 `wiki.service` 运行。Artalk、PostgreSQL 和 Nginx UI 运行在 Docker 里。以下示例使用当前站点的域名，服务器命令在 root 的 Bash 中执行。GitHub Actions 只发布 Wiki。
 
-**先确认你用的配置文件。** 已有服务器的 `compose.yml` 如果在 `environment` 里直接写了站点名和域名，就在那里修改，同名的 `.env` 值会被覆盖。下表按仓库的[新模板](compose.yml)列出配置位置。
+按 [Compose 模板](compose.yml) 和[环境变量示例](.env.example)填写配置。Wiki、Artalk 和数据库策略使用相同的评论站点名。
 
 | 配置位置 | 示例 | 用途 |
 | --- | --- | --- |
@@ -15,40 +15,9 @@ Wiki 由宿主机的 `wiki.service` 运行。Artalk、PostgreSQL 和 Nginx UI �
 | `/opt/artalk/.env` | `ATK_DB_NAME=wiki` | PostgreSQL 数据库名。改站点名时保持不动 |
 | 数据库 `wiki` | 两条 `wiki_visible` 策略中的 `site_name = 'Wiki'` | 限制 Artalk 读写本站公开文档和留言板的评论 |
 
-已有服务器可以保留原来的 `compose.yml`。换用新模板前，先对照[环境变量示例](.env.example)把原来的 `ATK_SITE_DEFAULT`、`ATK_SITE_URL` 和 `ATK_TRUSTED_DOMAINS` 补到 `/opt/artalk/.env`，保留原密码和密钥。
-
-## 重建容器
-
-适用于 **只删了容器，原数据库和 `/opt/artalk` 都还在**。先确认 `compose.yml`、`.env` 和 `data/` 都在。无需重跑初始化 SQL，也不用重建管理员。
-
-若整个目录丢失，先从备份恢复配置和数据，缺失的模板按[首次接入](#首次接入)补齐。已有库跳过建库授权。若也清空了 `artalk.atk_users`，还需要[重新创建管理员](#3-启动并创建管理员)。
-
-```bash
-cd /opt/artalk
-docker compose config -q && docker compose up -d --force-recreate wiki-artalk
-docker compose ps
-docker compose logs --tail=50 wiki-artalk
-```
-
-看到 `wiki-artalk` 为 `Up` 后，检查 `curl -fsS https://comments.dingshaohua.com/api/v2/version`，再打开 Wiki 的 `/guestbook`。容器只显示 `23366/tcp` 属于正常情况，Nginx UI 走 Docker 内网。
-
-- 只改 Artalk 配置，用 `docker compose config -q && docker compose up -d wiki-artalk`。单独执行 `restart` 不会重新加载容器环境变量。
-- 只改 Wiki 配置，用 `systemctl restart wiki`。只改知识库后台的显示名称，两边都不用重启。
-- 改配置前备份 `/opt/wiki/.env`、`/opt/artalk/` 和 PostgreSQL 的 `wiki` 整库。评论在库里的 `artalk` schema，单独备份 `data/` 无法恢复评论。
-
-## 切换评论站点
-
-仅在需要换一组评论时操作。**改默认站点名不会迁移历史评论。** 若原来使用 `Wiki Comments`，改回 `Wiki` 后，Artalk 后台仍可能列出两个站点。需要保留原评论时，先核对原站点和数据。
-
-以下以切回 `Wiki` 为例。站点名区分大小写，带空格时保留引号。
-
-1. 在 `/opt/wiki/.env` 设置 `ARTALK_SITE="Wiki"`，在 Artalk 实际生效的配置中设置 `ATK_SITE_DEFAULT="Wiki"`。站点 URL、数据库名和账号都不用改。
-2. 准备好最新版 [visibility.sql](visibility.sql)。在 `/opt/artalk` 执行 `docker compose config -q && docker compose stop wiki-artalk` 暂停评论。按[设置评论权限](#4-设置评论权限)把两条策略切到同一个名字。即使评论表为空，旧策略仍会限制新站点写入。
-3. 策略验证通过后，在 `/opt/artalk` 执行 `docker compose up -d wiki-artalk && systemctl restart wiki`。按[上线验收](../README.md#上线验收)核对 `artalkSite` 并测试留言。支持 `ARTALK_SITE` 的版本不用重新编译。
-
 ## 首次接入
 
-前提是 Wiki 已经[建表](../README.md#初始化数据库)，PostgreSQL 和 Nginx UI 容器已运行。首次安装先不要对外开放评论代理，完成权限设置后再开放。
+请先完成 Wiki [数据库初始化](../README.md#初始化数据库)，确认 PostgreSQL 和 Nginx UI 容器已运行。建议在[初始化站长](../README.md#初始化站长)后接入评论。完成权限设置后再对外开放评论代理。
 
 ### 1. 放好文件和配置
 
@@ -88,8 +57,9 @@ SELECT current_database(), to_regnamespace('artalk') AS artalk_schema,
        to_regclass('wiki.documents') AS wiki_docs;
 ```
 
-- `wiki_docs` 为 `NULL` 时先检查连接的库和 Wiki 表。已有 `artalk` 和 `wiki_artalk` 时，沿用原密码，直接到第 3 步。只缺角色时先核对原来的表所有者和权限。
-- 仅在 **没有 `artalk` schema** 时执行下方命令。输入刚才填入 `.env` 的数据库密码。已有同名角色会保留原密码。脚本为它设置 `search_path=artalk`，业务表由 Artalk 启动时创建。
+确认 `wiki_docs` 指向 `wiki.documents`，且 `artalk_schema` 和 `artalk_role` 都为 `NULL`。若有同名对象，请先核对其用途及权限。
+
+输入上一步在 `.env` 填写的数据库密码。脚本创建独立的 `artalk` schema 和 `wiki_artalk` 角色，设置 `search_path=artalk`。业务表由 Artalk 启动时创建。
 
 ```bash
 cd /opt/artalk
@@ -112,7 +82,7 @@ docker compose ps
 docker compose logs --tail=50 wiki-artalk
 ```
 
-确认没有数据库连接或建表错误。首次创建管理员时，在交互式终端执行以下命令，按提示输入昵称、邮箱和密码。已有管理员可跳过。镜像里的 [artalk 命令](https://github.com/ArtalkJS/Artalk/blob/v2.10.1/scripts/docker-artalk-runner.sh)会使用容器挂载的配置。
+确认没有数据库连接或建表错误。在交互式终端执行以下命令，按提示输入昵称、邮箱和密码，创建独立的 Artalk 管理员。此账号与 Wiki 站长分开。镜像里的 [artalk 命令](https://github.com/ArtalkJS/Artalk/blob/v2.10.1/scripts/docker-artalk-runner.sh)会使用容器挂载的配置。
 
 ```bash
 docker compose exec wiki-artalk artalk admin
@@ -120,7 +90,7 @@ docker compose exec wiki-artalk artalk admin
 
 ### 4. 设置评论权限
 
-首次建表完成后、切换站点时或重建过评论表后执行。将最新版 [visibility.sql](visibility.sql) 放在 `/opt/artalk` 下。旧文件若缺少 `\getenv artalk_site ARTALK_SITE`，请先更新它。下方命令使用 PostgreSQL 管理账号，需把 `Wiki` 换成实际站点名，`psql` 不会读取 Wiki 的 `.env`。
+Artalk 建表完成后，使用 PostgreSQL 管理账号执行 [visibility.sql](visibility.sql)。将下方的 `Wiki` 换成实际站点名，`psql` 不会读取 Wiki 的 `.env`。
 
 ```bash
 cd /opt/artalk
@@ -175,11 +145,38 @@ ARTALK_SITE="Wiki"
 
 执行 `systemctl restart wiki`，按[上线验收](../README.md#上线验收)验证。以后要关闭 Wiki 的评论入口，清空 `ARTALK_SERVER` 并重启 Wiki。
 
+## 重建容器
+
+适用于 **只删了容器，原数据库和 `/opt/artalk` 都还在**。先确认 `compose.yml`、`.env` 和 `data/` 都在。无需重跑初始化 SQL，也不用重建管理员。
+
+若整个目录丢失，请先从备份恢复配置和数据，缺失的模板按[首次接入](#首次接入)补齐。
+
+```bash
+cd /opt/artalk
+docker compose config -q && docker compose up -d --force-recreate wiki-artalk
+docker compose ps
+docker compose logs --tail=50 wiki-artalk
+```
+
+看到 `wiki-artalk` 为 `Up` 后，检查 `curl -fsS https://comments.dingshaohua.com/api/v2/version`，再打开 Wiki 的 `/guestbook`。容器只显示 `23366/tcp` 属于正常情况，Nginx UI 走 Docker 内网。
+
+- 只改 Artalk 配置，用 `docker compose config -q && docker compose up -d wiki-artalk`。单独执行 `restart` 不会重新加载容器环境变量。
+- 只改 Wiki 配置，用 `systemctl restart wiki`。只改知识库后台的显示名称，两边都不用重启。
+- 改配置前备份 `/opt/wiki/.env`、`/opt/artalk/` 和 PostgreSQL 的 `wiki` 整库。评论在库里的 `artalk` schema，单独备份 `data/` 无法恢复评论。
+
+## 切换评论站点
+
+仅在需要换一组评论时操作。**更改站点名后，原有评论仍归属原站点。** 以下以 `Wiki` 为例，名称区分大小写，带空格时保留引号。
+
+1. 在 `/opt/wiki/.env` 设置 `ARTALK_SITE="Wiki"`，在 Artalk 实际生效的配置中设置 `ATK_SITE_DEFAULT="Wiki"`。站点 URL、数据库名和账号都不用改。
+2. 准备好 [visibility.sql](visibility.sql)。在 `/opt/artalk` 执行 `docker compose config -q && docker compose stop wiki-artalk` 暂停评论。按[设置评论权限](#4-设置评论权限)把两条策略切到同一个名字。
+3. 策略验证通过后，在 `/opt/artalk` 执行 `docker compose up -d wiki-artalk && systemctl restart wiki`。按[上线验收](../README.md#上线验收)核对 `artalkSite` 并测试留言。
+
 ## 常见问题
 
 | 现象 | 先检查 |
 | --- | --- |
-| 评论域名返回 502 | 确认 `nginx-ui` 与 `wiki-artalk` 都在 `nginx_default`。检查上游是否仍为旧的 `zhiyu-artalk` 或容器自己的 `127.0.0.1` |
+| 评论域名返回 502 | 确认 `nginx-ui` 与 `wiki-artalk` 都在 `nginx_default`。检查上游是否为 `wiki-artalk:23366` |
 | 容器反复重启，提示密码错误 | 查 `docker compose logs --tail=50 wiki-artalk`。确认 `ATK_DB_PASSWORD` 对应 `wiki_artalk`。删容器或清空表不会重置数据库角色密码 |
 | Wiki 没有评论区 | 看 `/api/session` 中的 `artalkServer` 和 `artalkSite`。测试无访问密码的公开文档或 `/guestbook` |
 | “评论暂时无法加载”或发不出去 | 先查[留言接口和跨域响应头](../README.md#上线验收)，再核对站点名、两条策略和 `SELECT page_key FROM wiki.comment_pages;` 中的 `/guestbook`、`/doc/{文档 ID}` |

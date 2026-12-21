@@ -15,6 +15,7 @@ export default function CatalogDialog({ edit, data, selected, close, done }: {
   const item = edit.item
   const label = category ? '分类' : '手册'
   const name = category ? edit.item?.name : book?.title
+  const prefix = `/${data.profile!.username}/`
   const url = `/api/${category ? 'categories' : 'books'}${item ? '/' + item.id : ''}`
   const nameInput = useRef<HTMLInputElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -26,7 +27,8 @@ export default function CatalogDialog({ edit, data, selected, close, done }: {
   const [busy, setBusy] = useState(false)
   const [confirmName, setConfirmName] = useState<string>()
   const deleting = confirmName !== undefined
-  const blocked = category && data.books.some(b => b.categoryId === item?.id)
+  const blocked = category && item && (data.books.some(b => b.categoryId === item.id)
+    || data.standalone.some(d => d.categoryId === item.id))
 
   useEffect(() => () => upload.current?.abort(), [])
   useEffect(() => {
@@ -46,7 +48,7 @@ export default function CatalogDialog({ edit, data, selected, close, done }: {
     try {
       if (deleting) {
         if (confirmName !== name) throw new Error('名称不匹配')
-        await request(url, 'DELETE')
+        await request(book ? `${url}?expectedDocumentCount=${book.documentCount}` : url, 'DELETE')
         done(category ? 0 : selected ?? 0)
       } else {
         const fields = new FormData(nameInput.current!.form!)
@@ -63,6 +65,7 @@ export default function CatalogDialog({ edit, data, selected, close, done }: {
         const common = { description: text('description'), cover: coverUrl }
         const body = category ? { ...common, name: text('name') } : {
           ...common, title: text('name'), categoryId: Number(text('category')),
+          visible: item ? undefined : text('access') === 'public',
           position: Number(text('position')), path: text('path'),
         }
         const result = await request<Category | Book>(url, item ? 'PUT' : 'POST', body)
@@ -81,15 +84,15 @@ export default function CatalogDialog({ edit, data, selected, close, done }: {
     className={deleting ? 'modal deleting' : category ? 'modal' : 'modal book-form'}
     confirmLabel={deleting ? '确认删除' : '保存'} confirmDisabled={deleting && confirmName !== name}
     headerStart={item && !deleting && <button type="button" className="md-editor-dialog-button danger"
-      aria-label="删除" title={blocked ? '需要先移走分类下的手册' : '删除' + label} disabled={busy || blocked}
+      aria-label="删除" title={blocked ? '需要先移走分类下的手册和独立文档' : '删除' + label} disabled={busy || blocked}
       onClick={() => { setError(''); setConfirmName('') }}><LuTrash2 aria-hidden /></button>}>
     {!deleting ? <>
       <label>{category ? '名称' : '手册名称'}<input ref={nameInput} required name="name" maxLength={category ? 80 : 120} defaultValue={name} /></label>
       {!category && <>
         <CategorySelect categories={data.categories} defaultValue={book?.categoryId ?? selected} />
-        <label>访问路径<span className="path-field"><span>/book/</span>
+        <label>访问路径<span className="path-field"><span title={prefix}>{prefix}</span>
           <input required name="path" pattern="[a-z0-9]+(-[a-z0-9]+)*" maxLength={80} defaultValue={book?.path}
-            placeholder="vue-guide" title="/book/ 后填写小写英文字母、数字，可用短横线分隔" />
+            placeholder="vue-guide" title="填写小写英文字母、数字，可用短横线分隔" />
         </span></label>
       </>}
       <label><span className="description-label" id="description-label">简介</span>
@@ -119,6 +122,10 @@ export default function CatalogDialog({ edit, data, selected, close, done }: {
           <LuUpload />{preview ? '更换' : '上传'}
         </button>
       </div>
+      {!category && !item && <label>访问权限<select name="access" defaultValue="public">
+        <option value="public">公开，所有人可阅读</option>
+        <option value="hidden">隐藏，仅自己可见</option>
+      </select></label>}
       {!category && <label>排序<input type="number" min={-2147483648} max={2147483647} required
         name="position" defaultValue={book?.position ?? Math.min(2147483647, (data.books.at(-1)?.position ?? 0) + 1)} /></label>}
     </> : <label>输入「{name}」确认删除{label}{book ? `及其中 ${book.documentCount} 篇文档` : ''}。此操作无法撤销。

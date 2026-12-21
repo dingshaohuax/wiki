@@ -1,3 +1,4 @@
+import { parseAssetName } from '../api/assetName.ts'
 import { documentLinks, linkSuffix, type AssetKind } from './documentLinks.ts'
 
 export type { AssetKind }
@@ -9,7 +10,7 @@ export function documentAssetSource(src: string, documentId: number, origin: str
     const url = new URL(src, origin)
     if (url.origin !== origin || url.username || url.password) return null
     const match = /^\/api\/assets\/doc-([1-9]\d*)\/([\w.~%-]+)$/.exec(url.pathname)
-    if (!match || match[1] === String(documentId) || /[/\\\p{Cc}]/u.test(decodeURIComponent(match[2]))) return null
+    if (!match || match[1] === String(documentId) || !parseAssetName(match[2])) return null
     return url.pathname
   } catch {
     return null

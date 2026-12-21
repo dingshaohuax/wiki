@@ -76,7 +76,7 @@ func checkImportAssets(t *testing.T, cookie *http.Cookie,
 	checkHTML(child.ID, `href="`+back+`"`)
 	request("GET", firstPath+image, "", nil, 302)
 	request("GET", childPath+pdf+"/download", "", nil, 200)
-	request("PUT", fmt.Sprintf("documents/%d/visibility", child.ID), `{"visible":false}`, cookie, 200)
+	request("PUT", fmt.Sprintf("documents/%d/permission", child.ID), `{"permission":"hidden"}`, cookie, 200)
 	request("GET", childPath+pdf+"/download", "", nil, 404)
 	if got := request("GET", firstPath+pdf+"/download", "", nil, 200); got.Body.String() != data {
 		t.Fatal("隐藏子文档后首页应仍能下载相同附件")
@@ -92,10 +92,10 @@ func checkImportAssets(t *testing.T, cookie *http.Cookie,
 	request("GET", fmt.Sprintf("documents/%d", out.Documents[0].ID), "", nil, 404)
 
 	// 第二篇含非法序号，第一篇也不能写入。普通导入同样不能接受空字符。
-	before := request("GET", "books/public", "", cookie, 200).Body.String()
+	before := request("GET", "books/public?username=owner", "", cookie, 200).Body.String()
 	request("POST", "documents/import", strings.Replace(body, `/article/\u00000\u0000`, `/article/\u00002\u0000`, 1), cookie, 422)
 	request("POST", "documents/import", strings.Replace(body, `"resolveLinks":true`, `"resolveLinks":false`, 1), cookie, 422)
-	if request("GET", "books/public", "", cookie, 200).Body.String() != before {
+	if request("GET", "books/public?username=owner", "", cookie, 200).Body.String() != before {
 		t.Fatal("无效的批内链接导致部分文档写入")
 	}
 }
