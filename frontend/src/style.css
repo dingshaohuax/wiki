@@ -71,19 +71,21 @@ button, a { -webkit-tap-highlight-color: transparent }
 :is(.account-avatar, .profile-avatar) img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover }
 :is(.account-avatar, .profile-avatar) img:not([hidden]) + * { display: none }
 .topbar .reader-tools > button.login { width: auto; color: var(--accent); white-space: nowrap }
-.landing-header { border-bottom: 0 }
+.landing-header { --landing-icon-size: 21px; border-bottom: 0 }
 .landing-header .wrap.topbar { --reader-header: 80px; width: min(calc(100% - 9vw), 1320px); gap: 18px }
 .landing-header .wrap.topbar .brand { font-weight: 720; gap: 10px; font-size: 26px; max-width: none }
-.landing-github { display: flex; align-items: center; min-height: 36px; font-size: 21px; color: var(--playground-nav-text) }
+.landing-github { display: flex; align-items: center; min-height: 36px; font-size: var(--landing-icon-size); color: var(--playground-nav-text) }
 .landing-github:hover { color: var(--accent) }
 .landing-header .wrap.topbar .reader-tools > button { color: var(--ink) }
+.landing-header .reader-tools > .account-avatar { background: transparent }
+.landing-header .account-avatar :is(img, svg) { width: var(--landing-icon-size); height: var(--landing-icon-size) }
 .landing-header .wrap.topbar .reader-tools > button.login {
   margin-left: 12px; padding-inline: 21px; border-radius: 9px; font-weight: 550; background: #087f71; color: white;
 }
 @media (max-width: 640px) {
   .landing-header .wrap.topbar { --reader-header: 64px; gap: 8px }
   .landing-header .wrap.topbar .brand { font-size: 21px; gap: 7px }
-  .landing-github { font-size: 18px }
+  .landing-header { --landing-icon-size: 18px }
   .landing-header .wrap.topbar .reader-tools > button.login { margin-left: 4px; padding-inline: 12px }
 }
 @media (max-width: 380px) {
