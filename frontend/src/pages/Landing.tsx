@@ -10,7 +10,7 @@ export function LandingHero({ preview }: { preview?: boolean }) {
 }
 
 export default function Landing() {
-  return <main className="landing">
+  return <main className="wrap landing">
     <LandingHero />
     <section className="landing-writing">
       <div>
