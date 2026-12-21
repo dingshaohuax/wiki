@@ -433,16 +433,16 @@ dialog.modal::backdrop { background: #15293155; backdrop-filter: blur(3px) }
   width: min(540px, 100vw - 24px); max-height: calc(100dvh - 24px);
   padding: 20px 24px;
 }
-.book-form form { --label-gap: 16px; gap: 14px }
+.book-form form { --label-width: 2em; --label-gap: 16px; gap: 14px }
 form:has(.cover-field) label, .cover-selected {
-  display: grid; grid-template-columns: 4em minmax(0, 1fr); gap: var(--label-gap, 12px); align-items: center;
+  display: grid; grid-template-columns: var(--label-width, 4em) minmax(0, 1fr); gap: var(--label-gap, 12px); align-items: center;
 }
 .description-label { align-self: start; padding-top: 10px }
 .description-label ~ small { grid-column: 2; margin-top: -6px; font-weight: 400 }
 .modal .path-field { display: flex; padding: 0 }
 .path-field span {
-  display: flex; align-items: center; padding: 0 10px; white-space: nowrap; color: var(--muted);
-  max-width: 55%; overflow: hidden; text-overflow: ellipsis;
+  flex: 0 0 max(100% / 3, 8.5em); max-width: 55%; padding: 9px 10px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted);
   border-right: 1px solid var(--line); border-radius: 7px 0 0 7px; background: color-mix(in srgb, var(--ink) 4%, transparent);
 }
 .modal .path-field input { border: 0; padding-left: 10px }
