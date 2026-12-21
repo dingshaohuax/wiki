@@ -61,7 +61,8 @@ func checkAdminSetup(t *testing.T, db *gorm.DB, demo bool, origin string) {
 		t.Fatal(err)
 	}
 	if demo {
-		if err := db.Exec("INSERT INTO users (id, is_admin, username, email) VALUES (1, true, 'owner', '')").Error; err != nil {
+		if err := db.Exec(`INSERT INTO users (id, is_admin, username, email) VALUES (1, true, 'owner', '');
+			INSERT INTO books (user_id, path, title) VALUES (1, 'guide', '示例手册')`).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -104,15 +105,15 @@ func checkAdminSetup(t *testing.T, db *gorm.DB, demo bool, origin string) {
 	t.Setenv("AUTH_LOG_CODE", "false")
 	start(false, false)
 	request("POST", "auth/setup/code", address+"}", nil, 403)
-	request("POST", "auth/setup", address+`,"code":"000000"}`, nil, 403)
+	request("POST", "auth/setup", address+`,"username":"editor","code":"000000"}`, nil, 403)
 
 	t.Setenv("AUTH_LOG_CODE", "true")
 	type attempt struct {
-		handler              http.Handler
-		address, email, body string
-		res                  *httptest.ResponseRecorder
+		handler                        http.Handler
+		address, username, email, body string
+		res                            *httptest.ResponseRecorder
 	}
-	prepare := func(email string) *attempt {
+	prepare := func(username, email string) *attempt {
 		t.Helper()
 		token := start(true, false)
 		addr := `{"email":"` + email + `","token":"` + token + `"`
@@ -123,23 +124,30 @@ func checkAdminSetup(t *testing.T, db *gorm.DB, demo bool, origin string) {
 		}
 		code := m[1]
 		request("POST", "auth/login", `{"email":"`+email+`","code":"`+code+`"}`, nil, 401)
-		body := func(code string) string { return addr + `,"code":"` + code + `"}` }
+		body := func(name, code string) string { return addr + `,"username":"` + name + `","code":"` + code + `"}` }
+		// 三项必填。用户名不合法时，修正后可以继续使用已收到的验证码。
+		request("POST", "auth/setup", addr+`,"code":"`+code+`"}`, nil, 422)
+		request("POST", "auth/setup", addr+`,"username":"`+username+`"}`, nil, 422)
+		request("POST", "auth/setup", strings.Replace(body(username, code), `"email":"`+email+`",`, "", 1), nil, 422)
+		for _, invalid := range []string{"", "  ", "admin", "a", "BadName", "1st", "end-", strings.Repeat("a", 33)} {
+			request("POST", "auth/setup", body(invalid, code), nil, 422)
+		}
 		wrong := "000000"
 		if code == wrong {
 			wrong = "000001"
 		}
-		request("POST", "auth/setup", body(wrong), nil, 401)
-		request("POST", "auth/setup", strings.Replace(body(code), email, "other@example.com", 1), nil, 401)
-		return &attempt{handler: handler, address: addr + "}", email: email, body: body(code)}
+		request("POST", "auth/setup", body(username, wrong), nil, 401)
+		request("POST", "auth/setup", strings.Replace(body(username, code), email, "other@example.com", 1), nil, 401)
+		return &attempt{handler: handler, address: addr + "}", username: username, email: email, body: body(username, code)}
 	}
-	first := prepare("first@example.com")
-	second := prepare("second@example.com")
+	first := prepare("editor-1", "first@example.com")
+	second := prepare("writer-2", "second@example.com")
 	request("POST", "auth/setup/code", first.address, nil, 403)
 	request("POST", "auth/setup", first.body, nil, 403)
 	request("POST", "auth/apply/code", `{"email":"guest@example.com"}`, nil, 403)
 	request("GET", "admin/users", "", nil, 401)
 
-	// 两个实例各有自己的有效链接和验证码。同一站点只能绑定一个邮箱。
+	// 两个实例各有自己的有效链接和验证码。只有一组用户名和邮箱可以成功绑定。
 	var wg sync.WaitGroup
 	for _, a := range []*attempt{first, second} {
 		wg.Go(func() {
@@ -158,7 +166,14 @@ func checkAdminSetup(t *testing.T, db *gorm.DB, demo bool, origin string) {
 	}
 	handler = first.handler
 	cookie := sessionCookie(t, first.res)
-	checkSession(cookie, false, true)
+	state := checkSession(cookie, false, true)
+	if !bytes.Contains(state, []byte(`"username":"`+first.username+`"`)) {
+		t.Fatal("登录会话未使用初始化时填写的用户名")
+	}
+	if demo {
+		request("GET", "books/guide?username="+first.username, "", cookie, 200)
+		request("GET", "library?username=owner", "", nil, 404)
+	}
 	users := request("GET", "admin/users", "", cookie, 200).Body.String()
 	if !strings.Contains(users, first.email) || strings.Contains(users, second.email) {
 		t.Fatal("站长邮箱与成功初始化的账号不符")
@@ -168,7 +183,7 @@ func checkAdminSetup(t *testing.T, db *gorm.DB, demo bool, origin string) {
 	start(false, true)
 	request("POST", "auth/setup", second.body, nil, 409)
 	var ok bool
-	if err := db.Raw("SELECT EXISTS(SELECT FROM users WHERE id = 1 AND is_admin AND email = ? AND username = 'owner')", first.email).Scan(&ok).Error; err != nil || !ok {
+	if err := db.Raw("SELECT EXISTS(SELECT FROM users WHERE id = 1 AND is_admin AND email = ? AND username = ?)", first.email, first.username).Scan(&ok).Error; err != nil || !ok {
 		t.Fatalf("初始化或重启后站长信息错误，错误 %v", err)
 	}
 }

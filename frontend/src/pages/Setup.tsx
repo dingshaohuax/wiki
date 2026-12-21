@@ -1,6 +1,6 @@
 import { useLayoutEffect, useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router'
-import { request, type Session } from '../api/wiki'
+import { request, usernamePattern, type Session } from '../api/wiki'
 import CodeField from '../components/CodeField'
 import { SiteBrand, useSite } from '../components/Site'
 import './setup.css'
@@ -41,17 +41,19 @@ function SetupGuide() {
 }
 
 function SetupForm({ token }: { token: string }) {
+  const [username, setUsername] = useState('')
   const [email, setEmail] = useState('')
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<{ message: string; status?: number }>()
+  const ready = !!username.trim() && !!email.trim() && code.length === 6 && !busy
 
   async function submit() {
-    if (busy || !email.trim() || code.length !== 6) return
+    if (!ready) return
     setBusy(true)
     setError(undefined)
     try {
-      await request('/api/auth/setup', 'POST', { token, email: email.trim(), code })
+      await request('/api/auth/setup', 'POST', { token, username: username.trim(), email: email.trim(), code })
       location.replace('/')
     } catch (e) {
       setError(e as Error)
@@ -62,8 +64,17 @@ function SetupForm({ token }: { token: string }) {
   if (error?.status === 403) return <><p role="alert">{error.message}</p><SetupGuide /></>
   if (error?.status === 409) return <p role="status">{error.message} <a href="/">返回首页</a></p>
   return <>
-    <p>验证邮箱后即可登录并管理你的知识库。</p>
+    <p>以下三项均为必填。用户名会出现在个人主页和手册地址中。</p>
     <form onSubmit={e => { e.preventDefault(); void submit() }}>
+      <label>用户名
+        <input name="username" required maxLength={32} pattern={usernamePattern} autoComplete="username"
+          autoCapitalize="none" spellCheck={false} aria-describedby="username-hint" disabled={busy}
+          placeholder="输入用户名" value={username} onChange={e => {
+            setUsername(e.target.value)
+            setError(undefined)
+          }} />
+      </label>
+      <small id="username-hint">2–32 位小写字母或数字，以字母开头，中间可用连字符。</small>
       <label>邮箱
         <input type="email" name="email" required maxLength={254} autoComplete="email" disabled={busy}
           placeholder="输入邮箱地址" value={email} onChange={e => {
@@ -75,7 +86,7 @@ function SetupForm({ token }: { token: string }) {
       <CodeField key={email.trim().toLowerCase()} setupToken={token} email={email} busy={busy} code={code}
         onChange={setCode} onError={(message, status) => setError({ message, status })} />
       {error?.message && <p role="alert">{error.message} {error.status === 503 && <a href="/">返回首页</a>}</p>}
-      <button className="btn primary" disabled={busy || !email.trim() || code.length !== 6}>
+      <button className="btn primary" disabled={!ready}>
         {busy ? '初始化中…' : '完成初始化'}
       </button>
     </form>

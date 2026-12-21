@@ -1,6 +1,6 @@
 ---
 title: 本地运行
-description: 配置 PostgreSQL，启动 Wiki，用邮箱和验证码创建站长账号并写下第一篇文档。
+description: 配置 PostgreSQL，启动 Wiki，填写用户名、邮箱和验证码创建站长账号并写下第一篇文档。
 ---
 
 要把 Wiki 装到服务器上，请直接看[首次部署 Wiki](../deployment/)，可以跳过本页。
@@ -40,11 +40,11 @@ AUTH_LOG_CODE=true
 task dev
 ```
 
-**新站首次启动**时，首页会提示先初始化站长。只有拿到后端终端里的链接才能创建站长账号。
+**新站启用验证码后**，首页会提示先初始化站长。只有拿到后端终端里的链接才能创建站长账号。用户名、邮箱和 6 位验证码均为必填。
 
 1. 找到「站长初始化链接」，复制完整的 `/admin/setup#…`，包括 `#` 后的内容，接到 `http://localhost:5174` 后打开。如果终端已显示完整网址，直接打开即可。
-2. 填写邮箱，点击「获取验证码」，从后端终端读取 6 位验证码。
-3. 输入验证码，点击「完成初始化」。Wiki 会自动登录并返回首页。新站的站长用户名默认为 `owner`，可在「个人设置」→「基本资料」[修改用户名、昵称和头像](../guide/account/#设置个人主页)。
+2. [选择用户名](../guide/account/#选择用户名)，例如 `chen-notes`。填写邮箱，点击「获取验证码」，从后端终端读取 6 位验证码。
+3. 输入验证码，点击「完成初始化」。Wiki 会自动登录并返回首页。点头像 →「个人设置」→「基本资料」可[修改用户名、昵称和头像](../guide/account/#设置个人主页)。
 
 初始化链接自服务启动起 30 分钟内有效，完成后立即失效。请勿分享链接或终端截图。若链接过期，重新运行 `task dev`，使用最新链接并重新获取验证码。
 
@@ -60,7 +60,10 @@ task dev
 psql -X -v ON_ERROR_STOP=1 -d wiki -f demo.sql
 ```
 
-[示例脚本](https://github.com/dingshaohuax/wiki/blob/main/demo.sql)包含 5 个分类、8 本手册和 17 篇文档，检测到已有内容时会取消导入。导入后打开站长主页查看示例，按上面的配置访问 [http://localhost:5174/owner](http://localhost:5174/owner) 即可。
+[示例脚本](https://github.com/dingshaohuax/wiki/blob/main/demo.sql)包含 5 个分类、8 本手册和 17 篇文档，检测到已有内容时会取消导入。
+
+- **先导入示例**时，脚本会用 `owner` 作为临时用户名。初始化前可在 [http://localhost:5174/owner](http://localhost:5174/owner) 只读浏览。完成初始化后，示例内容仍归站长所有，主页地址改用你填写的用户名。
+- **先初始化站长**时，导入示例会保留你的用户名。例如填写了 `chen-notes`，导入后访问 [http://localhost:5174/chen-notes](http://localhost:5174/chen-notes) 即可。
 
 <details>
 <summary>目录分组在数据库中如何保存？</summary>

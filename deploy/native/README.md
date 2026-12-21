@@ -247,7 +247,7 @@ systemctl enable --now certbot.timer
 certbot renew --cert-name zhiyu --dry-run
 ```
 
-已配置 SMTP 时，先用服务器日志中的一次性链接[初始化 Wiki 站长](../README.md#初始化站长)，只需填写邮箱和验证码。再按[上线验收](../README.md#上线验收)检查两个域名。继续使用本篇已设置的 `WIKI_HOST`、`COMMENTS_HOST` 和 `ARTALK_SITE`。
+已配置 SMTP 时，先用服务器日志中的一次性链接[初始化 Wiki 站长](../README.md#初始化站长)，填写用户名、邮箱和 6 位验证码。自动登录后按[上线验收](../README.md#上线验收)检查两个域名。继续使用本篇已设置的 `WIKI_HOST`、`COMMENTS_HOST` 和 `ARTALK_SITE`。
 
 ## 备份与恢复
 

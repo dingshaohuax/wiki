@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { request, type Session } from '../api/wiki'
+import { request, usernamePattern, type Session } from '../api/wiki'
 import CodeField from './CodeField'
 import Dialog from './Dialog'
 
@@ -74,7 +74,7 @@ export default function AuthDialog({ session, close }: { session: Session; close
       {session.allowRegistration && <button type="button" disabled={busy} aria-pressed={applying} onClick={() => switchMode('apply')}>注册</button>}
     </div>}
     {(passwordMode || applying) && <label>用户名<input ref={loginInput} name="username" autoComplete="username" autoCapitalize="none"
-      required spellCheck={false} maxLength={32} pattern={applying ? /[a-z][a-z0-9\-]{0,30}[a-z0-9]/.source : undefined}
+      required spellCheck={false} maxLength={32} pattern={applying ? usernamePattern : undefined}
       aria-describedby={applying ? 'username-hint' : undefined}
       value={username} onChange={e => setUsername(e.target.value)} placeholder="输入用户名" /></label>}
     {applying && <small id="username-hint">

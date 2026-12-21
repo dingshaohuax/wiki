@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { createServer } from 'vite'
 
-test('只有待初始化站点的完整入口展示邮箱与验证码，凭证不写入页面', async t => {
+test('站长初始化仅要求用户名、邮箱和验证码，凭证不写入页面', async t => {
   const vite = await createServer({
     root: import.meta.dirname + '/..', configFile: false,
     server: { middlewareMode: true, hmr: false, watch: null },
@@ -21,7 +21,11 @@ test('只有待初始化站点的完整入口展示邮箱与验证码，凭证�
 
   const link = '/admin/setup#test-secret'
   const form = render(link, true)
-  assert.deepEqual([...form.matchAll(/<input\b[^>]*?name="([^"]+)"/g)].map(m => m[1]), ['email', 'code'])
+  const fields = [...form.matchAll(/<input\b[^>]*>/g)].map(m => m[0])
+  assert.deepEqual(fields.map(field => field.match(/name="([^"]+)"/)?.[1]), ['username', 'email', 'code'])
+  for (const field of fields) assert.match(field, /\brequired\b/)
+  assert.match(fields[0], /value=""/)
+  assert.match(fields[0], /maxLength="32"/i)
   assert.doesNotMatch(form, /test-secret/)
   for (const url of ['/', '/#test-secret', '/admin/setup']) {
     assert.match(render(url, true), /启动日志/)
