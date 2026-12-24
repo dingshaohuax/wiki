@@ -514,10 +514,10 @@ html:not([data-reader-booting]) #root:has(~ #initial-article) .reader-shell {
 }
 textarea.reader-title { field-sizing: content; resize: none; background: transparent; }
 textarea.reader-title:focus { box-shadow: 0 1px var(--accent); }
-.reader-meta { font-size: 13px; color: var(--muted); margin: 12px 0 4px; padding-inline: var(--md-editor-padding-inline); flex-wrap: wrap; }
+.reader-meta { font-size: 13px; color: var(--muted); margin: 12px 0 4px; padding-inline: var(--md-editor-padding-inline); white-space: nowrap; }
 .reader-meta > span, .reader-meta > button { margin-left: 6px; }
 .reader-standalone .reader-meta { min-height: 34px; margin-block: .5rem; }
-.reader-document-actions { flex-wrap: nowrap; align-items: stretch; gap: 4px; }
+.reader-document-actions { align-items: stretch; gap: 4px; }
 .reader-document-actions > button {
   display: flex; align-items: center; gap: 6px;
   padding-inline: 8px; margin: 0; white-space: nowrap; border-radius: 6px;
@@ -672,6 +672,7 @@ textarea.reader-title:focus { box-shadow: 0 1px var(--accent); }
   .reader-tools > .reader-mobile-outline { margin-inline: 0; }
   .reader-header .topbar { padding-inline: 6px; }
   .reader-meta { column-gap: 5px; }
+  .reader-meta:not(.reader-document-actions) { font-size: 12px; }
   .reader-meta > span, .reader-meta > button { margin-left: 0; }
 }
 

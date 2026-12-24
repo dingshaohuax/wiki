@@ -5,7 +5,6 @@ import type { Article } from '../api/wiki'
 import { enableAssetCopy } from '../components/assetCopy'
 import { OutlineProgress } from '../components/ReaderOutline'
 import { waitForPreviews, watchImageErrors } from './documentPage'
-import { untitled } from './useDocument'
 
 export type RichEditor = Parameters<typeof scrollToAnchor>[0]
 
@@ -93,17 +92,14 @@ export function MobileOutline({ open, onToggle, heading, compact }: {
   </button>
 }
 
-export function ReaderHeading({ article, voteButton }: { article: Article; voteButton?: RefObject<HTMLButtonElement | null> }) {
-  return <>
-    <h1 className="reader-title">{article.title.trim() || untitled}</h1>
-    <div className="reader-meta">
-      <LuClock3 />更新于 {new Date(article.updatedAt).toLocaleDateString('zh-CN')}
-      <span>{article.content.replace(/\s/g, '').length} 字</span>
-      {voteButton && <button ref={voteButton} type="button" className="artalk-page-vote-up" hidden>
-        <LuThumbsUp aria-hidden="true" />
-        <span className="like">点赞</span><span className="liked">已赞</span>
-        <span className="artalk-page-vote-up-count" aria-live="polite" />
-      </button>}
-    </div>
-  </>
+export function ReaderMeta({ article, voteButton }: { article: Article; voteButton?: RefObject<HTMLButtonElement | null> }) {
+  return <div className="reader-meta">
+    <LuClock3 />更新于 {new Date(article.updatedAt).toLocaleDateString('zh-CN')}
+    <span>{article.content.replace(/\s/g, '').length} 字</span>
+    {voteButton && <button ref={voteButton} type="button" className="artalk-page-vote-up" hidden>
+      <LuThumbsUp aria-hidden="true" />
+      <span className="like">点赞</span><span className="liked">已赞</span>
+      <span className="artalk-page-vote-up-count" aria-live="polite" />
+    </button>}
+  </div>
 }

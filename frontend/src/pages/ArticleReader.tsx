@@ -11,7 +11,8 @@ import { StandaloneTools } from '../components/ReaderTools'
 import { useSite } from '../components/Site'
 import { articleTarget, articleTree, type ArticleMenuItem } from './articleMenu'
 import { finishReaderBoot, syncDocumentPage } from './documentPage'
-import { MobileChapters, MobileOutline, ReaderHeading, useReaderNavigation } from './readerNavigation'
+import { MobileChapters, MobileOutline, ReaderMeta, useReaderNavigation } from './readerNavigation'
+import { untitled } from './useDocument'
 
 const Reader = lazy(() => import('./Reader'))
 
@@ -127,7 +128,8 @@ export default function ArticleReader({ id, root, appearance, session }: Props) 
     <article className="reader-paper" data-md-editor-layout="readonly" aria-busy={pending} inert={!!panel}>
       {pending && <DocumentSkeleton />}
       {article && <div key={article.id} className="reader-document" data-pending={pending || undefined} inert={pending}>
-        <ReaderHeading article={article} voteButton={comments ? voteButton : undefined} />
+        <h1 className="reader-title">{article.title.trim() || untitled}</h1>
+        <ReaderMeta article={article} voteButton={comments ? voteButton : undefined} />
         <div className="reader-body">
           <Editor theme={appearance} defaultValue={article.content} editable={false} scrollMode="page"
             onCreate={({ editor }) => { connectEditor(editor) }}

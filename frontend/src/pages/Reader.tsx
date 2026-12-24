@@ -28,7 +28,7 @@ import ReaderTools, { type Mode } from '../components/ReaderTools'
 import type { SourceEditorHandle } from '../components/source'
 import useDocument, { untitled } from './useDocument'
 import ReaderOutline from '../components/ReaderOutline'
-import { ReaderHeading, MobileChapters, MobileOutline, useReaderNavigation, type RichEditor } from './readerNavigation'
+import { ReaderMeta, MobileChapters, MobileOutline, useReaderNavigation, type RichEditor } from './readerNavigation'
 import ReaderSkeleton, { DocumentSkeleton } from '../components/ReaderSkeleton'
 import { useSite } from '../components/Site'
 
@@ -941,8 +941,8 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
               e.preventDefault()
               if (source) sourceInput.current?.focus()
               else instance.current?.commands.focus('start')
-            }} /> : <ReaderHeading article={article} voteButton={showComments ? voteButton : undefined} />}
-          {standalone && current && editing && <div className="reader-meta reader-document-actions">
+            }} /> : <h1 className="reader-title">{name}</h1>}
+          {standalone && current && editing ? <div className="reader-meta reader-document-actions">
             <button type="button" aria-haspopup="dialog" title="移动文档"
               onClick={() => finishInput(() => void prepareDocument(current, 'placement'))}>
               <LuFolder /><span>{categoryName || '未分类'}</span><LuChevronDown />
@@ -957,7 +957,7 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
               <hr />
               <button className="danger" onClick={() => ask({ type: 'delete', node: current })}><LuTrash2 />删除文档</button>
             </div>
-          </div>}
+          </div> : <ReaderMeta article={article} voteButton={showComments ? voteButton : undefined} />}
           <div className="reader-body" hidden={source} data-empty={editing && !article.content}
             onCompositionStart={compositionStart} onCompositionEnd={() => {
               const editor = instance.current
