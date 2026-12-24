@@ -11,7 +11,11 @@ tasks:
 
   dev:
     desc: 启动 Vite 和 Go
-    deps: [api, ui]
+    failfast: true
+    deps:
+      - api
+      - task: ui
+        vars: {WAIT_FOR_API: 'true'}
 
   api:
     dir: backend
@@ -24,6 +28,7 @@ tasks:
     dir: frontend
     dotenv: ['../.env']
     cmds:
+      - '{{if .WAIT_FOR_API}}node scripts/wait-for-api.mjs{{end}}'
       - pnpm dev
 
   web:
