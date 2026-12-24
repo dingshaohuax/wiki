@@ -319,16 +319,12 @@ html[data-vizel-theme="dark"] .stats b { color: var(--ink) }
 }
 .book-access { display: inline-flex; align-items: center; gap: 4px; left: 10px; right: auto; border-radius: 6px; font-size: 12px; padding: 5px 7px }
 .book-info { position: relative; padding: 12px 19px }
+.book-info:has(p:empty:last-child) { padding-block: 0 }
 .book-title {
   margin: 0;
+  position: absolute; inset: auto 0 100%; padding-inline: inherit; padding-block: 1.6em 3%;
   font-size: 18px; font-weight: 630; letter-spacing: -.015em; line-height: 1.4;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-/* SVG 的标题放在图下，避免文字和渐变遮住图形。 */
-.cover:has(img[data-svg="true"]) + .book-info p:not(:empty) { margin-top: 4px }
-.cover:not(:has(img[data-svg="true"])) + .book-info:has(p:empty:last-child) { padding-block: 0 }
-.cover:not(.skeleton, :has(img[data-svg="true"])) + .book-info .book-title {
-  position: absolute; inset: auto 0 100%; padding-inline: inherit; padding-block: 1.6em 3%;
   color: white; background: linear-gradient(transparent, #0b2129bd);
   -webkit-text-stroke: 1.5px #0b212980; paint-order: stroke fill; text-shadow: 0 1px 3px #0006;
 }
@@ -432,10 +428,8 @@ html[data-vizel-theme="dark"] .stats b { color: var(--ink) }
 .books[aria-busy] .book-group:nth-child(2) .compact .skeleton { width: min(95%, 22em) }
 .books[aria-busy] .cover { border-radius: 0 }
 .books[aria-busy] .book-info { container-type: inline-size }
-.books[aria-busy] .book-title { margin-bottom: 4px }
-.books[aria-busy] .book-title .skeleton { width: min(54%, 4em) }
 .books[aria-busy] .book-info p .skeleton { width: min(68%, 6em) }
-.books[aria-busy] .book-title + p .skeleton:first-child { width: 94% }
+.books[aria-busy] .book-info p .skeleton:has(+ .skeleton) { width: 94% }
 .books[aria-busy] .book-info p .skeleton + .skeleton { display: none }
 @container (width < 16rem) {
   .books[aria-busy] .book-info p .skeleton + .skeleton { display: inline-block }

@@ -35,8 +35,7 @@ function checkCatalog(html, category = false) {
   assert.equal((html.match(/class="book-group"/g) ?? []).length, groups)
   assert.equal((html.match(/class="markdown-description compact"/g) ?? []).length, category ? 0 : groups)
   assert.equal((html.match(/class="standalone-docs"/g) ?? []).length, groups)
-  assert.equal((html.match(/class="cover skeleton"/g) ?? []).length, 2)
-  assert.ok(html.includes('class="book-title"><span class="skeleton"'))
+  assert.equal((html.match(/class="cover skeleton"><\/div><div class="book-info"><p>/g) ?? []).length, 2)
   if (!category) assert.equal((html.match(/<header><h2><b class="skeleton"/g) ?? []).length, groups)
 }
 

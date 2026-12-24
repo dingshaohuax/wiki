@@ -44,12 +44,11 @@ export function RecentSkeleton({ searching = false, showAuthor = false }: { sear
   </div>
 }
 
-function BookSkeleton({ title }: { title: boolean }) {
+function BookSkeleton({ longDescription = false }: { longDescription?: boolean }) {
   return <div className="book">
     <div className="cover skeleton" />
     <div className="book-info">
-      {title && <div className="book-title"><span className="skeleton" /></div>}
-      <p><span className="skeleton" />{title && <span className="skeleton" />}</p>
+      <p><span className="skeleton" />{longDescription && <span className="skeleton" />}</p>
     </div>
   </div>
 }
@@ -61,8 +60,8 @@ export function CatalogSkeleton({ category = false }: { category?: boolean }) {
         <h2><b className="skeleton" /><span className="skeleton" /></h2>
         <div className="markdown-description compact"><span className="skeleton" /></div>
       </header>}
-      <BookSkeleton title={i === 0} />
-      {category && <BookSkeleton title={false} />}
+      <BookSkeleton longDescription={i === 0} />
+      {category && <BookSkeleton />}
       <ul className="standalone-docs">
         {[46, 32, 40].map(width => <li key={width}>
           <div className="open-document">
