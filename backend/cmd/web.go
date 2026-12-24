@@ -15,7 +15,7 @@ import (
 //go:embed all:dist
 var assets embed.FS
 
-func registerWeb(mux *http.ServeMux, db *gorm.DB) {
+func registerWeb(mux *http.ServeMux, db *gorm.DB, guestbookEnabled bool) {
 	files, err := fs.Sub(assets, "dist")
 	if err != nil {
 		panic(err)
@@ -29,7 +29,7 @@ func registerWeb(mux *http.ServeMux, db *gorm.DB) {
 		return siteSettings(db.WithContext(r.Context()))
 	})
 	static := http.FileServerFS(files)
-	registerReaderRoutes(mux, page.documentHandler(db), static)
+	registerReaderRoutes(mux, page.documentHandler(db, guestbookEnabled), static)
 	mux.Handle("GET /", static)
 }
 

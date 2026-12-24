@@ -6,6 +6,8 @@ import { request, type Profile } from '../api/wiki'
 import { colors, useProfileColor, type Mode } from '../components/ReaderTheme'
 import SettingsNav from '../components/SettingsNav'
 import SiteBanner from '../components/SiteBanner'
+import MarkdownDescription from '../components/MarkdownDescription'
+import { syncProfilePreview } from './profilePreview'
 import { ImageField, preview, type Picture } from './Settings'
 
 type Draft = Pick<Profile, 'username' | 'nickname' | 'bio' | 'themeColor'> & { avatar: Picture; banner: Picture }
@@ -84,6 +86,7 @@ export default function ProfileSettings({ mode, onModeChange, onSaved }: {
         avatar: await picture(avatar, 'profile-avatar'),
         banner: await picture(banner, 'profile-banner'),
       }, controller.signal)
+      syncProfilePreview(profile.username, saved)
       if (saved.username !== profile.username && state?.from) {
         const oldPath = new RegExp('^/(guestbook/)?' + profile.username + '(?=[/?#]|$)')
         const from = state.from.replace(oldPath, '/$1' + saved.username)
@@ -174,7 +177,7 @@ export default function ProfileSettings({ mode, onModeChange, onSaved }: {
         <aside>
           <h2><LuEye />主页预览</h2>
           <div className="settings-preview" inert>
-            <SiteBanner title={form.nickname} subtitle={form.bio} image={preview(form.banner)}
+            <SiteBanner title={form.nickname} subtitle={<MarkdownDescription content={form.bio} variant="banner" />} image={preview(form.banner)}
               profile={{ avatar: preview(form.avatar) }} />
           </div>
           {candidate === undefined

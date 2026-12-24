@@ -16,7 +16,7 @@ import (
 	"gorm.io/gorm"
 )
 
-func registerWeb(mux *http.ServeMux, db *gorm.DB) {
+func registerWeb(mux *http.ServeMux, db *gorm.DB, guestbookEnabled bool) {
 	mux.Handle("GET /{$}", http.RedirectHandler("/api/docs", http.StatusFound))
 	// 仅取本机 Vite 已处理的入口，不转发 Cookie，也不根据请求 Host 访问其他站点。
 	indexURL := "http://" + net.JoinHostPort("localhost", cmp.Or(os.Getenv("UI_PORT"), "5174")) + "/index.html"
@@ -48,7 +48,7 @@ func registerWeb(mux *http.ServeMux, db *gorm.DB) {
 		mu.Lock()
 		defer mu.Unlock()
 		if handler == nil || !bytes.Equal(index, previous) {
-			handler = documentHandler(db, index)
+			handler = parsePage(index).documentHandler(db, guestbookEnabled)
 			previous = index
 		}
 		return handler

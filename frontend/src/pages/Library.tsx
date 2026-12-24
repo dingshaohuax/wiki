@@ -3,24 +3,27 @@ import { useEffect, useLayoutEffect, useState, type MouseEvent, type ReactNode }
 import useInfiniteScroll from 'react-infinite-scroll-hook'
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router'
 import {
-  LuArrowLeft, LuArrowRight, LuBookOpen, LuBookPlus, LuCheck, LuChevronDown, LuClock3, LuEyeOff, LuFilePenLine, LuFilePlus2,
-  LuFileText, LuFolder, LuFolderPlus, LuFolders, LuLockKeyhole, LuPencil, LuShare2,
+  LuArrowLeft, LuArrowRight, LuBookOpen, LuBookPlus, LuClock3, LuEyeOff, LuFilePlus2,
+  LuFileText, LuFolder, LuFolderPlus, LuFolders, LuLockKeyhole, LuPencil,
 } from 'react-icons/lu'
 import { commentConfig, getLibrary, libraryRevision, permissionOf, profileBooksURL, request, type Library as Catalog, type Session } from '../api/wiki'
-import { bookURL, documentURL, guestbookURL } from '../api/paths'
+import { bookURL, documentURL } from '../api/paths'
 import { isSvgCover } from '../api/upload'
 import CatalogDialog, { type Edit } from '../components/CatalogDialog'
 import Comments from '../components/Comments'
-import { CatalogSkeleton, LibraryContentSkeleton, LibraryHeaderSkeleton, RecentSkeleton, type LibraryPage } from '../components/LibrarySkeleton'
+import { catalogKind, LibraryCreate, LibraryFilters } from '../components/LibraryControls'
+import { CatalogSkeleton, LibraryContentSkeleton, LibraryNavSkeleton, pendingBanner, RecentSkeleton, type LibraryPage } from '../components/LibrarySkeleton'
 import MarkdownDescription from '../components/MarkdownDescription'
+import ProfileNav from '../components/ProfileNav'
+import ShareProfile from '../components/ShareProfile'
 import { useSite } from '../components/Site'
 import SiteBanner from '../components/SiteBanner'
 import { catalogGroups, type CatalogGroup } from './catalog'
 import { syncDocumentPage } from './documentPage'
 import { cachedLibrary, forgetLibrary, isFresh, loadRecent, rememberLibrary } from './libraryCache'
+import { readProfilePreview, syncProfilePreview } from './profilePreview'
 import { untitled } from './useDocument'
 
-const filters = [['', '全部'], ['book', '仅手册'], ['document', '仅独立文档']]
 const shortDate = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' })
 
 export default function Library({ username, session, search, page, categoryId, dark }: {
@@ -30,14 +33,15 @@ export default function Library({ username, session, search, page, categoryId, d
   const guestbook = page === 'guestbook'
   const comments = commentConfig(session)
   const { site, titleSuffix } = useSite()
-  const [params, setParams] = useSearchParams()
-  const kind = filters.find(([value]) => value === params.get('kind'))?.[0] ?? ''
+  const [params] = useSearchParams()
+  const kind = catalogKind(params)
   const location = useLocation()
   const navigate = useNavigate()
   const from = location.pathname + location.search
   const booksLink = (id?: number) => username ? profileBooksURL(username, id, search) + (kind ? '&kind=' + kind : '')
     : (id ? `/category/${id}` : '/books') + location.search
   const [data, setData] = useState(() => cachedLibrary(session, username)?.catalog)
+  const [preview, setPreview] = useState(() => data ? undefined : readProfilePreview(username))
   const [loadError, setLoadError] = useState('')
   const [creationError, setCreationError] = useState('')
   const [edit, setEdit] = useState<Edit & { locations?: Catalog }>()
@@ -56,12 +60,15 @@ export default function Library({ username, session, search, page, categoryId, d
     getLibrary(username, view, controller.signal).then(result => {
       if (controller.signal.aborted) return
       const next = { ...result, view, revision, loadedAt: Date.now() }
+      syncProfilePreview(username, result.profile)
       rememberLibrary(session, username, { catalog: next })
       setData(next)
     }).catch(e => {
       if (controller.signal.aborted) return
       if (e.status === 401 || e.status === 403 || e.status === 404) {
         forgetLibrary(session, username)
+        syncProfilePreview(username)
+        setPreview(undefined)
         setData(undefined)
       }
       setLoadError(e.message)
@@ -70,28 +77,45 @@ export default function Library({ username, session, search, page, categoryId, d
   }, [session, username, page, categoryId, view, attempt])
   useEffect(() => { setCreationError('') }, [page, attempt])
   useProfileColor(data?.profile?.themeColor)
+  const nickname = data ? data.profile?.nickname : preview?.nickname
   useLayoutEffect(() => {
     if (!username) return
-    document.title = (data?.profile?.nickname || username) + (guestbook ? '的留言板' : '') + titleSuffix
-  }, [username, data?.profile?.nickname, guestbook, titleSuffix])
+    document.title = (nickname || username) + (guestbook ? '的留言板' : '') + titleSuffix
+  }, [username, nickname, guestbook, titleSuffix])
   useLayoutEffect(() => {
     if (username) return () => syncDocumentPage()
   }, [username, guestbook])
 
-  const mine = !!session.userId && session.userId === data?.profile?.id
+  // 个人主页根目录可直接按真实会话创建文档。分类页需等目录确认目标分类。
+  const mine = !!session.userId && (data ? session.userId === data.profile?.id : !!username && session.username === username)
+  const active = data?.categories.find(c => c.id === Number(categoryId))
+  const hasCatalog = data?.view === 'full'
+  const write = () => startCreation('document')
+  const create = mine && (!categoryId || active) && <LibraryCreate busy={creating} write={write}>
+    <div id="library-new" className="reader-menu" popover="auto" role="group" aria-label="新建"
+      onClick={e => e.currentTarget.hidePopover()}>
+      <button onClick={write}><LuFilePlus2 />新建文档</button>
+      <button disabled={!data} onClick={() => startCreation('book')}><LuBookPlus />新建手册</button>
+      {!active && <button disabled={!data} onClick={() => setEdit({ kind: 'category' })}><LuFolderPlus />新建分类</button>}
+    </div>
+  </LibraryCreate>
   const published = page === 'recent'
   const q = search.trim().toLowerCase()
   // 「最近」列表可与主页统计并行请求，统计返回后保留同一份分页状态。
   const recent = published && <RecentDocuments key={q} session={session} username={username} query={q} from={from} mine={mine} pendingProfile={!data} />
   const error = loadError || creationError
   const failure = error && <div className="notice" role="alert">{error} <button className="btn" onClick={reload}>重试</button></div>
-  if (!data) return failure || <main className="wrap library">
-    <LibraryHeaderSkeleton profile={!!username && !categoryId} category={!!categoryId} />
-    {recent || <LibraryContentSkeleton page={page} />}
+  if (!data && loadError) return failure
+  if (!data) return <main className="wrap library">
+    {pendingBanner({ profile: !!username && !categoryId, username, preview,
+      description: preview && <MarkdownDescription content={preview.bio} variant="banner" /> })}
+    {username && !categoryId
+      ? <ProfileNav username={username} page={page} from={from} guestbook={!!comments} onSwitch={switchTab}>{create}</ProfileNav>
+      : <LibraryNavSkeleton category={!!categoryId} />}
+    {failure}
+    {recent || <LibraryContentSkeleton page={page} category={!!categoryId} />}
   </main>
-  const hasCatalog = data.view === 'full'
   const { categories, books, standalone, profile, stats } = data
-  const active = categories.find(c => c.id === Number(categoryId))
   const bannerProfile = active ? undefined : profile
   const collection = active ? books.filter(b => b.categoryId === active.id) : books
   const documents = active ? standalone.filter(d => d.categoryId === active.id) : standalone
@@ -99,13 +123,6 @@ export default function Library({ username, session, search, page, categoryId, d
   const groups = catalog && hasCatalog ? catalogGroups({
     categories: active ? [active] : categories, books: collection, standalone: documents,
   }, q, kind, mine) : []
-
-  function filter(value: string) {
-    const next = new URLSearchParams(params)
-    if (value) next.set('kind', value)
-    else next.delete('kind')
-    setParams(next, { replace: true, preventScrollReset: true })
-  }
 
   // 目标栏目或加载占位可能不足一屏，至少保留点击时可见的高度，避免浏览器把滚动位置截到页顶。
   function switchTab(event: MouseEvent<HTMLAnchorElement>) {
@@ -203,23 +220,10 @@ export default function Library({ username, session, search, page, categoryId, d
     </section>
   }
 
-  const write = () => startCreation('document')
-  const create = mine && <div className="library-create">
-    <button className="btn primary" disabled={creating} onClick={write}><LuFilePenLine />写文档</button>
-    <button className="btn primary" disabled={creating} popoverTarget="library-new" aria-label="新建" title="新建">
-      <LuChevronDown />
-    </button>
-    <div id="library-new" className="reader-menu" popover="auto" role="group" aria-label="新建"
-      onClick={e => e.currentTarget.hidePopover()}>
-      <button onClick={write}><LuFilePlus2 />新建文档</button>
-      <button onClick={() => startCreation('book')}><LuBookPlus />新建手册</button>
-      {!active && <button onClick={() => setEdit({ kind: 'category' })}><LuFolderPlus />新建分类</button>}
-    </div>
-  </div>
   return <main className="wrap library" style={{ minHeight: categoryId ? undefined : tabMinHeight }}>
     <SiteBanner title={active?.name ?? profile?.nickname ?? site?.name ?? '知识库'}
-      subtitle={active?.description ?? profile?.bio ?? ''}
-      image={active?.cover ?? profile?.banner} category={!!active} profile={bannerProfile}
+      subtitle={<MarkdownDescription content={active?.description ?? profile?.bio ?? ''} variant="banner" />}
+      image={active?.cover ?? profile?.banner} category={active && (isSvgCover(active.cover) ? 'svg' : 'image')} profile={bannerProfile}
       profileAction={username && !categoryId && <ShareProfile username={username} />}>
       <div className="stats">
         {!active && renderStat(<LuFolders />, stats?.categories ?? categories.length, '个分类')}
@@ -231,21 +235,16 @@ export default function Library({ username, session, search, page, categoryId, d
       <Link className="back-link" to={booksLink()}><LuArrowLeft />返回知识库</Link>
       {mine && active && <button className="btn" onClick={() => setEdit({ kind: 'category', item: active })}><LuPencil />编辑分类</button>}
       {active && create}
-    </nav> : username ? <nav aria-label="个人主页导航" className="categories">
-      <Link {...tab} aria-current={published ? 'page' : undefined} to={published ? from : '/' + username}>最近</Link>
-      <Link {...tab} aria-current={catalog ? 'page' : undefined} to={catalog ? from : profileBooksURL(username)}>知识库</Link>
-      {(comments || guestbook) && <NavLink {...tab} to={guestbookURL(username)}>留言板</NavLink>}
+    </nav> : username ? <ProfileNav username={username} page={page} from={from} guestbook={!!comments} onSwitch={switchTab}>
       {create}
-    </nav> : <nav aria-label="知识库导航" className="categories">
+    </ProfileNav> : <nav aria-label="知识库导航" className="categories">
       {!session.userId && <NavLink className="tab" end to="/">首页</NavLink>}
       <NavLink {...tab} to={page === 'recent' ? from : '/recent'}>最近</NavLink>
       <NavLink {...tab} to={page === 'books' ? from : '/books'}>知识库</NavLink>
       {(comments || guestbook) && <NavLink {...tab} to="/guestbook">留言板</NavLink>}
       {session.username && <Link className="back-link" to={'/' + session.username}>我的主页<LuArrowRight /></Link>}
     </nav>}
-    {catalog && (!categoryId || active) && <div role="group" aria-label="内容类型" className="library-filters">
-      {filters.map(([value, label]) => <button key={value} aria-pressed={kind === value} onClick={() => filter(value)}>{label}</button>)}
-    </div>}
+    {catalog && (!categoryId || active) && <LibraryFilters />}
     {failure}
     {mine && page === 'recent' && !q && !total ? <LibraryStatus icon="document" title="开始写第一篇文档">
       <button className="btn" disabled={creating} onClick={write}><LuFilePlus2 />新建文档</button>
@@ -253,7 +252,7 @@ export default function Library({ username, session, search, page, categoryId, d
     {guestbook && (comments
       ? <Comments {...comments} dark={dark} guestbookOwner={profile} />
       : <p className="notice">留言板暂未开放。</p>)}
-    {catalog && !hasCatalog ? !loadError && <CatalogSkeleton />
+    {catalog && !hasCatalog ? !loadError && <CatalogSkeleton category={!!categoryId} />
       : categoryId && !active ? <LibraryStatus icon="book" title="这个分类暂不可见" />
       : catalog && <>
         <section aria-label="知识库" className="books book-groups">{groups.map(renderGroup)}</section>
@@ -270,32 +269,6 @@ export default function Library({ username, session, search, page, categoryId, d
         if (view === 'full') reload()
       }} />}
   </main>
-}
-
-function ShareProfile({ username }: { username: string }) {
-  const [copied, setCopied] = useState<boolean>()
-  const url = location.origin + '/' + username
-  useEffect(() => {
-    if (!copied) return
-    const timer = setTimeout(() => setCopied(undefined), 2400)
-    return () => clearTimeout(timer)
-  }, [copied])
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(url)
-      setCopied(true)
-    } catch {
-      setCopied(false)
-    }
-  }
-  const label = copied ? '主页链接已复制' : '分享主页'
-  return copied === false
-    ? <input className="share-profile" aria-label="请手动复制主页链接" readOnly value={url} autoFocus
-      onFocus={e => e.currentTarget.select()} onBlur={() => setCopied(undefined)} />
-    : <button type="button" className="share-profile" onClick={copy} aria-live="polite" aria-label={label} title={label}>
-      {copied ? <LuCheck aria-hidden /> : <LuShare2 aria-hidden />}
-    </button>
 }
 
 const statusIcons = {
@@ -373,7 +346,7 @@ function RecentDocuments({ session, username, query, from, mine, pendingProfile 
   }, [session, username, query, list, pending, loading])
 
   if (!docs.length && !error) {
-    if (pendingProfile || (!list && loading)) return <RecentSkeleton searching={!!query} />
+    if (pendingProfile || (!list && loading)) return <RecentSkeleton searching={!!query} showAuthor={!username} />
     return <LibraryStatus icon={query ? 'search' : 'document'} title={query ? '没有找到匹配的文档' : '暂无公开文档'}>
       {mine && !query && <Link className="btn" to={profileBooksURL(username)}>查看我的知识库</Link>}
     </LibraryStatus>

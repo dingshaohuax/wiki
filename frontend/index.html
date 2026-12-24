@@ -37,7 +37,10 @@
           <div class="wrap topbar">
             <span class="brand"><span class="skeleton"></span></span>
             <span class="search"></span>
-            <div class="reader-tools"><span class="account-avatar"></span><span class="account-avatar"></span></div>
+            <div class="reader-tools">
+              <span class="account-avatar"></span>
+              <button type="button" class="account-avatar" id="initial-account" inert></button>
+            </div>
           </div>
         </div>
         <!--profile-skeleton-->
@@ -45,14 +48,124 @@
     </div>
     <script>
       {
-        // 单段路径中，只有作者主页由服务端输出 canonical。
+        // 作者页各栏目共用横幅，按当前地址选择导航和列表占位。
         const params = new URLSearchParams(location.search)
-        if (/^\/[^/]+$/.test(location.pathname) && document.querySelector('link[rel="canonical"]') &&
-            !params.has('category') && params.get('view') !== 'books') {
+        const author = /^\/(guestbook\/)?([a-z][a-z0-9-]{0,30}[a-z0-9])$/.exec(location.pathname)
+        if (author && document.querySelector('link[rel="canonical"]') && (author[1] || !params.has('category'))) {
+          const username = author[2]
+          const view = author[1] ? 'guestbook' : params.get('view') === 'books' ? 'books' : 'recent'
+          const embedded = document.getElementById('profile-data')
           const profile = document.getElementById('initial-profile')
+          if (view === 'guestbook') profile.content.querySelector('.search').remove()
+          const links = { recent: '/' + username, books: '/' + username + '?view=books', guestbook: '/guestbook/' + username }
+          for (const link of profile.content.querySelectorAll('a[data-view]')) {
+            const tab = link.dataset.view
+            if (tab === 'guestbook' && view !== tab && embedded?.dataset.guestbook === 'false') {
+              link.remove()
+              continue
+            }
+            link.href = tab === view && tab !== 'guestbook' ? location.pathname + location.search : links[tab]
+            if (tab === view) link.setAttribute('aria-current', 'page')
+          }
+          for (const list of profile.content.querySelectorAll('template[data-view]')) {
+            if (list.dataset.view === view) list.replaceWith(list.content)
+            else list.remove()
+          }
+          if (view === 'books') {
+            const filters = Array.from(profile.content.querySelectorAll('.library-filters button'))
+            const selected = filters.find(button => button.value === params.get('kind')) || filters[0]
+            for (const button of filters) button.setAttribute('aria-pressed', String(button === selected))
+          }
+          const create = profile.content.getElementById('initial-create')
+          try {
+            if (localStorage.getItem('wiki:home-action') === 'member' &&
+                localStorage.getItem('wiki:account-username') === username) create.replaceWith(create.content)
+          } catch { /* 等待会话确认 */ }
           profile.replaceWith(profile.content)
+          try {
+            const data = embedded ? JSON.parse(embedded.textContent)
+              : JSON.parse(localStorage.getItem('wiki:profile-previews') || '[]').find(item => item.username === username)
+            if (data?.username === username && typeof data.nickname === 'string' && data.nickname.trim() &&
+                typeof data.bio === 'string' && typeof data.avatar === 'string' && typeof data.banner === 'string' &&
+                (!data.avatar || /^(https?:\/\/|\/api\/assets\/profile-avatar\/)/i.test(data.avatar)) &&
+                (!data.banner || /^(https?:\/\/|\/api\/assets\/profile-banner\/)/i.test(data.banner))) {
+              const hero = document.querySelector('.library .hero')
+              const avatar = hero.querySelector('.profile-avatar')
+              const title = document.createElement('h1')
+              title.textContent = title.title = data.nickname
+              hero.querySelector('.profile-title .skeleton').replaceWith(title)
+              const bio = hero.querySelector('.markdown-description')
+              if (data.bio) bio.textContent = data.bio
+              else bio.remove()
+              avatar.classList.remove('skeleton')
+              const initial = document.createElement('span')
+              initial.textContent = Array.from(data.nickname.trim())[0]
+              avatar.append(initial)
+              function picture(src, parent, className) {
+                const image = new Image()
+                image.alt = ''
+                image.className = className
+                image.referrerPolicy = 'no-referrer'
+                image.onerror = () => { image.hidden = true }
+                image.src = src
+                parent.prepend(image)
+              }
+              if (data.avatar) picture(data.avatar, avatar, '')
+              if (data.banner) {
+                hero.classList.add('custom', 'site-banner')
+                picture(data.banner, hero, 'hero-image')
+              }
+            }
+          } catch { /* 保留原有骨架 */ }
         }
       }
+      // 预显入口或头像，等待会话确认后再启用操作。
+      try {
+        const action = localStorage.getItem('wiki:home-action')
+        const home = document.querySelector('.landing-header .login')
+        const account = document.getElementById('initial-account')
+        if (action === 'hidden') {
+          home?.remove()
+          account?.remove()
+        } else if (home && action === 'member') {
+          home.textContent = '进入我的'
+        } else if (account && action === 'member') {
+          const avatar = localStorage.getItem('wiki:account-avatar')
+          if (avatar && /^(https?:\/\/|\/api\/assets\/profile-avatar\/)/i.test(avatar)) {
+            const image = new Image()
+            image.alt = ''
+            image.referrerPolicy = 'no-referrer'
+            image.onerror = () => image.remove()
+            image.src = avatar
+            account.append(image)
+          }
+        } else if (account) {
+          account.className = 'login'
+          account.textContent = '登录'
+        }
+      } catch { /* 首次访问显示立即使用 */ }
+      // 在 React 接管前同步填充首页，服务端随页面返回的配置优先。
+      try {
+        const embedded = document.getElementById('site-settings')
+        const data = JSON.parse(embedded?.textContent || localStorage.getItem('wiki:site-brand') || 'null')
+        if (data && typeof data.brand === 'string' && data.brand.trim() &&
+            typeof data.name === 'string' && data.name.trim() && typeof data.icon === 'string' &&
+            (!data.icon || /^(https?:\/\/|\/api\/assets\/site-icon\/)/i.test(data.icon))) {
+          const { name, brand, icon } = data
+          const logo = document.querySelector('.landing-header .brand img')
+          const label = document.querySelector('.landing-header .brand span')
+          if (label && label.textContent !== brand) label.textContent = label.title = brand
+          if (logo && icon && logo.getAttribute('src') !== icon) {
+            logo.onerror = () => { logo.onerror = null; logo.src = '/logo.svg' }
+            logo.src = icon
+          }
+          if (!embedded) {
+            window.wikiSiteBrand = { name, brand, icon }
+            if (icon) document.querySelector('link[rel=icon]').href = icon
+            document.title = label ? '首页 · ' + name : name
+          }
+        }
+      } catch { /* 无缓存或本地存储不可用时保留默认标识 */ }
     </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>

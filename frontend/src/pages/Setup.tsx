@@ -1,6 +1,7 @@
 import { useLayoutEffect, useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router'
 import { request, usernamePattern, type Session } from '../api/wiki'
+import { rememberHomeAction } from '../api/homeAction'
 import CodeField from '../components/CodeField'
 import { SiteBrand, useSite } from '../components/Site'
 import './setup.css'
@@ -54,6 +55,7 @@ function SetupForm({ token }: { token: string }) {
     setError(undefined)
     try {
       await request('/api/auth/setup', 'POST', { token, username: username.trim(), email: email.trim(), code })
+      rememberHomeAction('member')
       location.replace('/')
     } catch (e) {
       setError(e as Error)

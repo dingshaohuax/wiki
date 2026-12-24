@@ -42,7 +42,7 @@ func TestWebRoutes(t *testing.T) {
 		}
 	}
 	mux = http.NewServeMux()
-	registerWeb(mux, nil)
+	registerWeb(mux, nil, false)
 	for _, path := range []string{"/assets/missing.js", "/api/missing", "/book/vue/1", "/mine", "/admin/missing", "/covers/missing", "/src/app.tsx", "/person/a/b/c"} {
 		response := httptest.NewRecorder()
 		mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))

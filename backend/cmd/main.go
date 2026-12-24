@@ -71,6 +71,6 @@ func newHandler(db *gorm.DB, admin *auth.Auth, comments *artalk.Client) (http.Ha
 	}
 	admin.Register(api, settings)
 	cleanup := library.Register(api, db, comments)
-	registerWeb(mux, db)
+	registerWeb(mux, db, comments != nil)
 	return http.NewCrossOriginProtection().Handler(admin.Middleware(mux)), cleanup
 }

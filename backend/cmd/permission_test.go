@@ -117,7 +117,7 @@ func checkPermissions(t *testing.T, tx *gorm.DB, handler http.Handler, admin *ht
 	req.SetPathValue("id", "4")
 	req.AddCookie(chapter)
 	html := httptest.NewRecorder()
-	documentHandler(tx, []byte("<html><head><title>Wiki</title></head><body></body></html>"))(html, req)
+	parsePage([]byte("<html><head><title>Wiki</title></head><body></body></html>")).documentHandler(tx, false)(html, req)
 	if strings.Contains(html.Body.String(), "私密正文") || strings.Contains(html.Body.String(), "initial-document") {
 		t.Fatal("密码访问的文档不应输出 HTML 快照或首屏 JSON")
 	}

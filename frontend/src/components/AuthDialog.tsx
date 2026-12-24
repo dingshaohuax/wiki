@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { request, usernamePattern, type Session } from '../api/wiki'
+import { rememberHomeAction } from '../api/homeAction'
 import CodeField from './CodeField'
 import Dialog from './Dialog'
 
@@ -34,6 +35,7 @@ export default function AuthDialog({ session, close }: { session: Session; close
     try {
       if (session.userId) {
         await request('/api/auth/logout', 'POST')
+        rememberHomeAction('guest')
         return location.replace('/')
       }
       if (applying) {
@@ -46,6 +48,7 @@ export default function AuthDialog({ session, close }: { session: Session; close
       } else {
         await request('/api/auth/login', 'POST', { email: email.trim(), code })
       }
+      rememberHomeAction('member')
       location.reload()
     } catch (e) {
       setError((e as Error).message)

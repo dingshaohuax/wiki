@@ -5,9 +5,9 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import LibrarySkeleton from './src/components/LibrarySkeleton.tsx'
 import ReaderSkeleton from './src/components/ReaderSkeleton.tsx'
 
-import Landing from './src/pages/Landing.tsx'
+import { InitialLanding } from './src/pages/Landing.tsx'
 
-const landing = renderToStaticMarkup(createElement(Landing, {}))
+const landing = renderToStaticMarkup(createElement(InitialLanding))
 const skeleton = renderToStaticMarkup(createElement(ReaderSkeleton))
 const profile = renderToStaticMarkup(createElement(LibrarySkeleton, { page: 'recent', profile: true, category: false }))
 

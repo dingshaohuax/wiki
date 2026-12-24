@@ -1,5 +1,3 @@
-/* 静态首页只输出正文，先为 React 挂载后的顶栏留出空间。 */
-#root:not(:has(> .landing-header)) > .landing { padding-top: var(--reader-header) }
 .landing {
   text-align: center;
   text-wrap: pretty;

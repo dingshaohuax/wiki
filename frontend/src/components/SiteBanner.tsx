@@ -1,15 +1,14 @@
 import type { ReactNode } from 'react'
-import { isSvgCover } from '../api/upload'
-import type { Profile } from '../api/wiki'
-import MarkdownDescription from './MarkdownDescription'
+import type { Profile } from '../api/wiki.ts'
 
 export default function SiteBanner({ title, subtitle, image, category, profile, profileAction, children }: {
-  title: string; subtitle: string; image?: string; category?: boolean; children?: ReactNode
+  title: string; subtitle: ReactNode; image?: string; category?: 'svg' | 'image'; children?: ReactNode
   profile?: Pick<Profile, 'avatar'>; profileAction?: ReactNode
 }) {
   const Heading = children ? 'h1' : 'strong'
   return <section className={image ? 'hero custom' + (category ? '' : ' site-banner') : 'hero'}>
-    {image && <img alt="" key={image} className="hero-image" src={image} data-svg={category && isSvgCover(image)}
+    {image && <img alt="" key={image} className="hero-image" src={image} data-svg={category === 'svg'}
+      referrerPolicy={profile ? 'no-referrer' : undefined}
       onError={e => { e.currentTarget.hidden = true }} />}
     <div className={profile ? 'hero-text profile-banner' : 'hero-text'}>
       {profile && <span className="profile-avatar" aria-hidden>
@@ -22,7 +21,7 @@ export default function SiteBanner({ title, subtitle, image, category, profile, 
           <Heading title={title}>{title}</Heading>
           {profileAction}
         </div> : <Heading className="hero-title">{title}</Heading>}
-        <MarkdownDescription content={subtitle} variant="banner" />
+        {subtitle}
         {children}
       </div>
     </div>

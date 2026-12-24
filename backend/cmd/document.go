@@ -52,11 +52,7 @@ func canonicalURL(r *http.Request, path string) string {
 	return u.String()
 }
 
-func documentHandler(db *gorm.DB, index []byte) http.HandlerFunc {
-	return parsePage(index).documentHandler(db)
-}
-
-func (p pageTemplate) documentHandler(db *gorm.DB) http.HandlerFunc {
+func (p pageTemplate) documentHandler(db *gorm.DB, guestbookEnabled bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		username, path, id := r.PathValue("username"), r.PathValue("path"), r.PathValue("id")
 		q := db.WithContext(r.Context())
@@ -83,6 +79,8 @@ func (p pageTemplate) documentHandler(db *gorm.DB) http.HandlerFunc {
 				profile, err = library.LoadProfile(q, username)
 			}
 			if err == nil {
+				data.Profile = &profile
+				data.Guestbook = guestbookEnabled
 				data.Title = profile.Nickname
 				data.Description = profile.Bio
 				data.Canonical = canonicalURL(r, "/"+username)

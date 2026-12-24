@@ -13,6 +13,7 @@ import (
 const pageHead = `<link rel="icon" href="{{if and .Site .Site.Icon}}{{.Site.Icon}}{{else}}/logo.svg{{end}}">
     <title>{{.Title}}{{if .Site}} · {{.Site.Name}}{{end}}</title>
     {{with .Site}}<script id="site-settings" type="application/json">{{.}}</script>{{end}}
+    {{with .Profile}}<script id="profile-data" type="application/json" data-guestbook="{{$.Guestbook}}">{{.}}</script>{{end}}
     {{with .Description}}<meta name="description" content="{{.}}">{{end}}
     {{with .Canonical}}<link rel="canonical" href="{{.}}">{{end}}`
 
@@ -26,6 +27,8 @@ type pageData struct {
 	Description string
 	Canonical   string
 	Site        *library.SiteSettings
+	Profile     *library.Profile
+	Guestbook   bool
 	Article     *articleData
 	Landing     template.HTML
 }

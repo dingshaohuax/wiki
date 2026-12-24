@@ -16,6 +16,25 @@ import (
 	"github.com/dingshaohuax/wiki/backend/internal/platform/database"
 )
 
+func TestProfilePreview(t *testing.T) {
+	page := parsePage([]byte(`<html><head><title>Wiki</title></head><body><div id="root"></div></body></html>`))
+	profile := library.Profile{Username: "author", ProfileDraft: library.ProfileDraft{
+		Nickname: "张 & 李", Bio: "</script><script>alert(1)</script>", Avatar: "/api/assets/profile-avatar/1-face.webp",
+		Banner: "https://example.com/banner?a=1&b=2",
+	}}
+	for _, enabled := range []bool{false, true} {
+		res := httptest.NewRecorder()
+		page.render(res, http.StatusOK, pageData{Profile: &profile, Guestbook: enabled})
+		tag := `<script id="profile-data" type="application/json" data-guestbook="` + strconv.FormatBool(enabled) + `">`
+		_, rest, ok := strings.Cut(res.Body.String(), tag)
+		payload, _, closed := strings.Cut(rest, "</script>")
+		var got library.Profile
+		if !ok || !closed || json.Unmarshal([]byte(payload), &got) != nil || got != profile {
+			t.Fatalf("首屏公开资料或留言板开关错误：%s", res.Body)
+		}
+	}
+}
+
 func TestDocumentSEO(t *testing.T) {
 	dsn := os.Getenv("TEST_PGSQL_PARAMS")
 	if dsn == "" {
@@ -58,7 +77,7 @@ func TestDocumentSEO(t *testing.T) {
 	defer vite.Close()
 	t.Setenv("UI_PORT", strconv.Itoa(vite.Listener.Addr().(*net.TCPAddr).Port))
 	mux := http.NewServeMux()
-	registerWeb(mux, tx)
+	registerWeb(mux, tx, true)
 	get := func(path string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		req.Host = "wiki.example.com"
@@ -69,7 +88,8 @@ func TestDocumentSEO(t *testing.T) {
 		return res
 	}
 	slug := url.PathEscape("入门")
-	if res := get("/owner"); res.Code != http.StatusOK || !strings.Contains(res.Body.String(), "<title>owner · Wiki</title>") {
+	if res := get("/owner"); res.Code != http.StatusOK || !strings.Contains(res.Body.String(), "<title>owner · Wiki</title>") ||
+		!strings.Contains(res.Body.String(), `id="profile-data" type="application/json" data-guestbook="true"`) {
 		t.Fatal("没有设置昵称时个人主页应显示用户名")
 	}
 	res := get("/guestbook/owner?atk_comment=3")
@@ -179,7 +199,7 @@ func TestDocumentSEO(t *testing.T) {
 	req.SetPathValue("username", "owner")
 	req.SetPathValue("path", "vue")
 	req.SetPathValue("id", "1")
-	documentHandler(tx, nil)(static, req)
+	parsePage(nil).documentHandler(tx, false)(static, req)
 	if body := static.Body.String(); static.Code != http.StatusOK || strings.Contains(body, "data-initial-article") ||
 		strings.Contains(body, "initial-document") || !strings.Contains(body, "<strong>公开正文</strong>") {
 		t.Errorf("独立阅读页异常：%s", body)

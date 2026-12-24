@@ -3,8 +3,8 @@ import { createRoot } from 'react-dom/client'
 import { createBrowserRouter, Link, Navigate, ScrollRestoration, useLocation, useParams, useSearchParams } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { LuArrowLeft, LuCircleCheck, LuSearch, LuX } from 'react-icons/lu'
-import { FaGithub } from 'react-icons/fa6'
-import { request, type Session } from './api/wiki'
+import { commentConfig, request, type Session } from './api/wiki'
+import { syncHomeAction } from './api/homeAction'
 import { scrollKey } from './api/paths'
 import { finishReaderBoot, syncDocumentPage } from './pages/documentPage'
 import AccountMenu from './components/AccountMenu'
@@ -14,7 +14,7 @@ import ReaderSkeleton from './components/ReaderSkeleton'
 import ReaderTheme, { ThemeContext, useTheme } from './components/ReaderTheme'
 import { SiteBrand, SiteProvider, useSite } from './components/Site'
 
-import Landing from './pages/Landing'
+import Landing, { LandingHeader, PendingHomeAction } from './pages/Landing'
 import Setup from './pages/Setup'
 const Library = lazy(() => import('./pages/Library'))
 const Reader = lazy(() => import('./pages/Reader'))
@@ -40,7 +40,7 @@ function App({ page: route }: { page: 'home' | 'recent' | 'books' | 'book' | 'ar
   const { username = '', path, id = '', categoryId: routeCategory } = useParams()
   const [params, setParams] = useSearchParams()
   const page = username && route === 'recent' && (params.has('category') || params.get('view') === 'books') ? 'books' : route
-  const { state } = useLocation()
+  const { state, pathname, search: query } = useLocation()
   const { site, titleSuffix } = useSite()
   const home = page === 'home'
   const standalone = page === 'article'
@@ -74,8 +74,16 @@ function App({ page: route }: { page: 'home' | 'recent' | 'books' | 'book' | 'ar
     document.title = title[page] + titleSuffix
   }, [page, username, titleSuffix])
 
+  function loadSession() {
+    setError('')
+    request<Session>('/api/session').then(current => {
+      syncHomeAction(current)
+      setSession(current)
+    }).catch(e => setError(e.message))
+  }
+
   useEffect(() => {
-    request<Session>('/api/session').then(setSession).catch(e => setError(e.message))
+    loadSession()
     function focusSearch(e: KeyboardEvent) {
       if (e.key === '/' && !document.querySelector('dialog[open]') && input.current && document.activeElement !== input.current) {
         e.preventDefault()
@@ -94,16 +102,23 @@ function App({ page: route }: { page: 'home' | 'recent' | 'books' | 'book' | 'ar
 
   if (page === 'setup' || (home && session?.setupRequired)) return <Setup session={session} error={error} />
 
+  const brand = <Link to="/" className="brand"><SiteBrand icon={site?.icon} name={site?.brand ?? 'Wiki'} /></Link>
+  const action = session && !session.userId
+    ? session.loginEnabled && <button className="login" onClick={() => setAccount('auth')}>{home ? '立即使用' : '登录'}</button>
+    : <AccountMenu session={session} onLogout={() => setAccount('auth')} />
   const library = !home && !reading && !managing && !error
   const categoryId = page === 'books' ? (username ? params.get('category') ?? undefined : routeCategory) : undefined
-  const libraryLoading = library && <LibrarySkeleton page={page} profile={!!username && !categoryId} category={!!categoryId} />
+  const libraryLoading = library && <LibrarySkeleton page={page} username={username} profile={!!username && !categoryId}
+    category={!!categoryId} from={pathname + query} session={session}
+    guestbook={session ? !!commentConfig(session) : document.getElementById('profile-data')?.dataset.guestbook !== 'false'} />
 
   return <ThemeContext value={theme}>
     <ScrollRestoration getKey={scrollKey} />
-    <header className={home ? 'site-header landing-header' : reading ? 'site-header reader-header' : 'site-header'}>
+    {home && <LandingHeader brand={brand} theme={<ReaderTheme />}
+      action={session ? action : <PendingHomeAction retry={error ? loadSession : undefined} />} />}
+    {!home && <header className={reading ? 'site-header reader-header' : 'site-header'}>
       <div className={reading ? 'reader-wrap topbar' : 'wrap topbar'}>
-        <Link to="/" className="brand"><SiteBrand icon={site?.icon} name={site?.brand ?? 'Wiki'} /></Link>
-        {home && <a className="landing-github" href="https://github.com/dingshaohuax/wiki" target="_blank" rel="noreferrer" aria-label="GitHub 源码"><FaGithub /></a>}
+        {brand}
         {(page === 'book' || (standalone && (state?.from || session?.username))) &&
           <Link to={state?.from ?? '/' + encodeURIComponent(username || session?.username || '') + '?view=books'}
             className="back-link" aria-label="返回知识库"><LuArrowLeft /><span>知识库</span></Link>}
@@ -117,13 +132,10 @@ function App({ page: route }: { page: 'home' | 'recent' | 'books' | 'book' | 'ar
         <div className="reader-tools">
           {reading && <div id="reader-controls" />}
           <ReaderTheme />
-          {!standalone && !session && !error && <span className="account-avatar" aria-hidden />}
-          {!standalone && session && (session.userId
-            ? <AccountMenu session={session} onLogout={() => setAccount('auth')} />
-            : session.loginEnabled && <button className="login" onClick={() => setAccount('auth')}>{home ? '立即使用' : '登录'}</button>)}
+          {!standalone && action}
         </div>
       </div>
-    </header>
+    </header>}
     {/* 单篇接口自行校验访问权限。会话配置不可用时仍能阅读，只略过评论。 */}
     {error && !standalone && !home && <LoadError message={error} />}
     {reading && (standalone || !error) && <Suspense fallback={<ReaderSkeleton standalone={standalone} />}>
@@ -138,7 +150,9 @@ function App({ page: route }: { page: 'home' | 'recent' | 'books' | 'book' | 'ar
     {managing && session && ((personal ? session.userId : session.admin)
       ? <Suspense fallback={<div className="notice">正在加载…</div>}>
         {page === 'profile' ? <Profile mode={theme.mode} onModeChange={theme.select} onSaved={({ avatar, username, nickname }) => {
-          setSession({ ...session, avatar, username, nickname })
+          const updated = { ...session, avatar, username, nickname }
+          syncHomeAction(updated)
+          setSession(updated)
           setAccount({ saved: '个人资料已保存' })
         }} />
           : page === 'security' ? <Security session={session} onSaved={updated => {

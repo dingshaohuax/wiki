@@ -53,7 +53,7 @@ export function ImageField({ label, value, change, onError }: {
 }
 
 export default function Settings() {
-  const { site, error: loadError, save } = useSite()
+  const { settings: site, error: loadError, save } = useSite()
   const [draft, setDraft] = useState<Draft>()
   const [busy, setBusy] = useState(false)
   const [saved, setSaved] = useState(false)

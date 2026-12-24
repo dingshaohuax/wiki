@@ -1,4 +1,41 @@
+import { useState, type ReactNode } from 'react'
+import { FaGithub } from 'react-icons/fa6'
+import { LuMoon, LuSun } from 'react-icons/lu'
+import { readHomeAction } from '../api/homeAction.ts'
+import { SiteBrand } from '../components/Site.tsx'
+
 const art = '/covers/landing/'
+
+export function PendingHomeAction({ retry }: { retry?: () => void }) {
+  const [action] = useState(readHomeAction)
+  if (action === 'hidden') return null
+  return <button type="button" className="login" inert={!retry} onClick={retry}
+    title={retry ? '登录状态加载失败，点击重试' : undefined}>
+    {action === 'member' ? '进入我的' : '立即使用'}
+  </button>
+}
+
+// 静态首页和 React 共用顶栏，数据就绪后只填充对应位置。
+export function LandingHeader({ brand, theme, action }: {
+  brand?: ReactNode; theme?: ReactNode; action?: ReactNode
+}) {
+  return <header className="site-header landing-header">
+    <div className="wrap topbar">
+      {brand ?? <a className="brand" href="/"><SiteBrand name="Wiki" /></a>}
+      <a className="landing-github" href="https://github.com/dingshaohuax/wiki" target="_blank" rel="noreferrer" aria-label="GitHub 源码"><FaGithub /></a>
+      <div className="reader-tools">
+        {theme ?? <button type="button" className="reader-theme" inert>
+          <LuMoon className="theme-moon" /><LuSun className="theme-sun" />
+        </button>}
+        {action}
+      </div>
+    </div>
+  </header>
+}
+
+export function InitialLanding() {
+  return <><LandingHeader action={<PendingHomeAction />} /><Landing /></>
+}
 
 export function LandingHero({ preview }: { preview?: boolean }) {
   const Heading = preview ? 'strong' : 'h1'
