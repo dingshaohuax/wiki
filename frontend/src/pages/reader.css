@@ -555,17 +555,13 @@ textarea.reader-title:focus { box-shadow: 0 1px var(--accent); }
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
+/* md-editor 用 ::after 绘制图片末尾的光标。 */
 .reader-body [data-resize-wrapper][role=img]::before {
-  content: '';
+  content: attr(aria-label);
   display: inline-block;
-  vertical-align: -.2em;
-  width: 1.25em;
-  height: 1.25em;
-  margin-right: .5em;
-  background: currentColor;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2 2 20 20M8 3h11a2 2 0 0 1 2 2v11M3 8v11a2 2 0 0 0 2 2h11M3 17l5-5 3 3 1-1m3-3 1-1 5 5'/%3E%3C/svg%3E") center / contain no-repeat;
+  padding-left: 1.75em;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='gray' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2 2 20 20M8 3h11a2 2 0 0 1 2 2v11M3 8v11a2 2 0 0 0 2 2h11M3 17l5-5 3 3 1-1m3-3 1-1 5 5'/%3E%3C/svg%3E") left center / 1.25em no-repeat;
 }
-.reader-body [data-resize-wrapper][role=img]::after { content: attr(aria-label); }
 /* 触屏选图依赖点中原 img，保留它作为占位区域的点击目标。 */
 .reader-body [data-node=image] [data-resize-wrapper][role=img] > img {
   position: absolute;

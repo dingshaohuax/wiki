@@ -30,8 +30,8 @@ importers:
         specifier: ^6.44.3
         version: 6.44.3
       '@dingshaohuax/md-editor':
-        specifier: 0.0.12
-        version: 0.0.12(d45b19322145d532e6af3c27d0204923)
+        specifier: 0.0.15
+        version: 0.0.15(d45b19322145d532e6af3c27d0204923)
       '@dnd-kit/dom':
         specifier: 0.5.3
         version: 0.5.3
@@ -168,8 +168,8 @@ packages:
   '@codemirror/view@6.44.3':
     resolution: {integrity: sha512-mPhbIjcKO7ZM87ewSWnpQzatJgteDP9MQ8SFUtn0rluXiCPPot18Cu1PNlcrg+Ckt0+1uO2L0/2HqTC0eboi+g==}
 
-  '@dingshaohuax/md-editor@0.0.12':
-    resolution: {integrity: sha512-LSLzsx1TwEq+Uqtj7JHcOhHLeT8hkUfNzCtOByCZhm5EHLT5OVOANuzaV/uQoMRc12X/9xwXKvbJmVvoQgr+fg==}
+  '@dingshaohuax/md-editor@0.0.15':
+    resolution: {integrity: sha512-3Acw42t+4QmT82cSmkd8BbXzH+y6kdT1Vvc47FIPrNl433Q40Gyd6JdNm7azxFJtXHK5H98fHeikDecL+Eapjw==}
     peerDependencies:
       react: ^19.3.1
 
@@ -1835,7 +1835,7 @@ snapshots:
       style-mod: 4.1.5
       w3c-keyname: 2.2.8
 
-  '@dingshaohuax/md-editor@0.0.12(d45b19322145d532e6af3c27d0204923)':
+  '@dingshaohuax/md-editor@0.0.15(d45b19322145d532e6af3c27d0204923)':
     dependencies:
       '@base-ui/react': 1.9.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@floating-ui/dom': 1.8.0
