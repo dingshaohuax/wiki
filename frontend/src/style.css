@@ -682,6 +682,8 @@ form:has(.cover-field) label, .cover-selected {
   .password-form .code-field .btn { min-width: 6em; padding-inline: 6px }
   .wrap.topbar { gap: 6px }
   .search > svg { display: none }
-  .books { grid-template-columns: minmax(0, 1fr) }
   .manage .btn { font-size: 12px }
+}
+@media (width < 360px) {
+  .books { grid-template-columns: minmax(0, 1fr) }
 }
