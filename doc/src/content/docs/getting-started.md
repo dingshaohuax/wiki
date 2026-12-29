@@ -20,7 +20,9 @@ COOKIE_SECURE=false
 WIKI_TRUST_PROXY=false
 ```
 
-设置 `WIKI_AUTO_MIGRATE=true` 后，Wiki 启动时会执行 [schema.sql](https://github.com/dingshaohuax/wiki/blob/main/backend/internal/library/schema.sql)，在 `wiki` schema 中创建数据表。建表完成后，可将此项设为 `false`。
+设置 `WIKI_AUTO_MIGRATE=true` 后，Wiki 启动时会执行 [schema.sql](https://github.com/dingshaohuax/wiki/blob/main/backend/internal/library/schema.sql)，在 `wiki` schema 中创建数据表，包括加密块正文表 `document_blocks` 和用户授权表 `document_block_users`。建表完成后，可将此项设为 `false`。
+
+自动建表不创建或授权运行账号。生产环境由管理员分别执行[建表和授权脚本](../deployment/#2-初始化数据库)。旧库升级前先看[增量 SQL 和权限检查](../deployment/maintenance/#已有站点升级)。
 
 :::caution[开发环境与线上数据分开]
 首次运行可把 Redis、邮件、Artalk 和多吉云配置留空。连接正式评论服务会直接改动线上评论。定时清理默认开启，与正式站共用存储空间可能误删附件。
@@ -60,7 +62,7 @@ task dev
 psql -X -v ON_ERROR_STOP=1 -d wiki -f demo.sql
 ```
 
-[示例脚本](https://github.com/dingshaohuax/wiki/blob/main/demo.sql)包含 5 个分类、8 本手册和 17 篇文档，检测到已有内容时会取消导入。
+[示例脚本](https://github.com/dingshaohuax/wiki/blob/main/demo.sql)包含 5 个分类、8 本手册和 17 篇文档，检测到已有内容时会取消导入。该脚本只提供演示数据，不负责建表、授权或升级，安装包不包含它。要试用[加密块](../guide/blocks/)，请在初始化站长后自行插入。
 
 - **先导入示例**时，脚本会用 `owner` 作为临时用户名。初始化前可在 [http://localhost:5174/owner](http://localhost:5174/owner) 只读浏览。完成初始化后，示例内容仍归站长所有，主页地址改用你填写的用户名。
 - **先初始化站长**时，导入示例会保留你的用户名。例如填写了 `chen-notes`，导入后访问 [http://localhost:5174/chen-notes](http://localhost:5174/chen-notes) 即可。

@@ -52,8 +52,8 @@ export function findChapter(documents: DocumentSummary[], key?: string) {
 }
 
 // 移动、权限和 Slug 只更新目录。单篇和整本导出都从草稿取标题和正文。
-export function articleForExport(current?: DocumentSummary, draft?: Article) {
-  return current && draft ? { ...current, title: draft.title, content: draft.content } : draft
+export function articleForExport(current?: DocumentSummary, draft?: Article, author = false) {
+  return current && draft ? { ...current, title: draft.title, content: draft.content, blocks: author ? draft.blocks : undefined } : draft
 }
 
 // 从根章节到本文，依次检查还未解锁的密码及上级限制。

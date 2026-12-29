@@ -430,7 +430,9 @@ func copyAssetLinks(ctx context.Context, db *gorm.DB, storage *dogecloud.Client,
 		     WHEN b.view_pwd <> '' OR NOT (`+publicDocument+`) THEN 'password'
 		     ELSE 'public' END AS visibility,
 		CASE WHEN documents.id IS NULL THEN 'deleted'
-		     WHEN refs.pos <> '-1' AND documents.content !~ refs.pattern THEN 'removed'
+		     WHEN refs.pos <> '-1' AND documents.content !~ refs.pattern AND NOT EXISTS (
+				SELECT FROM document_blocks WHERE document_id = documents.id AND content ~ refs.pattern
+			 ) THEN 'removed'
 		     ELSE '' END AS source_state
 		FROM (VALUES ?) AS refs(doc_id, pos, pattern)
 		LEFT JOIN documents ON documents.id = refs.doc_id::bigint AND documents.user_id = ?
@@ -550,7 +552,11 @@ func authorizeAsset(db *gorm.DB, scope, ref string, owner int64) (int64, error) 
 				return userID, nil
 			}
 		}
-		doc, err := loadGuardedDocument(db.Where("documents.content ~ ?", assetPattern(link)), id, false)
+		// 站内附件沿用文档权限。块内的引用也视为文档正在使用该文件。
+		pattern := assetPattern(link)
+		doc, err := loadGuardedDocument(db.Where(`documents.content ~ ? OR EXISTS (
+			SELECT FROM document_blocks WHERE document_id = documents.id AND content ~ ?
+		)`, pattern, pattern), id, false)
 		if err != nil {
 			return 0, httpError(err)
 		}

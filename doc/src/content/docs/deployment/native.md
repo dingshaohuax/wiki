@@ -25,7 +25,9 @@ description: 在全新 Ubuntu 主机上安装 Wiki、Artalk、PostgreSQL 和 Ngi
 
 ## 初始化数据库和账号
 
-先按[建库与配置](https://github.com/dingshaohuax/wiki/blob/main/deploy/native/README.md#建库与配置)检查同名库和角色。确认是全新环境后，创建 `wiki` 数据库，为两个角色分别设置密码，再生成 Artalk 应用密钥。保存配置后按顺序执行建表、Wiki 授权和 Artalk 初始化脚本。
+已有多用户站点请跳过本节，在替换程序前按[已有站点升级](../maintenance/#已有站点升级)执行增量脚本。已接入 Artalk 的站点无需重新初始化评论库。
+
+新站先按[建库与配置](https://github.com/dingshaohuax/wiki/blob/main/deploy/native/README.md#建库与配置)检查同名库和角色。确认是全新环境后，创建 `wiki` 数据库，为两个角色分别设置密码，再生成 Artalk 应用密钥。保存配置后依次执行 `schema.sql`、`wiki-role.sql` 和 `artalk/init.sql`。前两步已包含加密块的建表和授权。
 
 | 配置文件 | 需要核对的内容 |
 | --- | --- |
@@ -34,7 +36,7 @@ description: 在全新 Ubuntu 主机上安装 Wiki、Artalk、PostgreSQL 和 Ngi
 
 用[创建管理员和设置评论权限](https://github.com/dingshaohuax/wiki/blob/main/deploy/native/README.md#创建管理员和设置评论权限)中的 `systemd-run` 命令加载服务的环境文件和工作目录。直接运行 `artalk admin` 可能把账号写到默认的 SQLite 数据库。
 
-确认 PostgreSQL 中至少有一名 Artalk 管理员，再应用 `visibility.sql`。验证评论角色能读取 `wiki.comment_pages`，不能直接读取 `wiki.documents` 和 `wiki.users`。
+确认 PostgreSQL 中至少有一名 Artalk 管理员，再应用 `visibility.sql`。验证 `wiki_artalk` 能读取 `wiki.comment_pages`，不能直接读取 `wiki.documents`、`wiki.users`、`wiki.document_blocks` 和 `wiki.document_block_users`。
 
 ## 启动并检查服务
 
@@ -62,5 +64,5 @@ curl -fsS http://127.0.0.1:18081/api/session
 
 详细命令见[原生安装手册](https://github.com/dingshaohuax/wiki/blob/main/deploy/native/README.md#备份与恢复)。
 
-- **备份**时保存 PostgreSQL 整库、两个服务的配置、Artalk 数据目录、systemd 和 Nginx 配置。备份含凭据，需加密异机保存。多吉云对象另行备份。
-- **恢复**时在隔离环境中准备同名角色、原有密码和空库。恢复后核对 `search_path`、数据库授权与评论策略，避免在已有评论库上重跑 `init.sql`。
+- **备份**时保存 PostgreSQL 整库、两个服务的配置、Artalk 数据目录、systemd 和 Nginx 配置。整库包含加密块的明文正文和授权名单，配置包含凭据，需加密异机保存。多吉云对象另行备份。
+- **恢复**时在隔离环境中准备同名角色、原有密码和空库。恢复后核对 `search_path`、数据库授权与评论策略，避免在已有评论库上重跑 `init.sql`。若备份来自加密块上线前的多用户版，启动新版 Wiki 前先完成[已有站点升级](../maintenance/#已有站点升级)。

@@ -17,7 +17,9 @@ Wiki 由宿主机的 `wiki.service` 运行。Artalk、PostgreSQL 和 Nginx UI �
 
 ## 首次接入
 
-请先完成 Wiki [数据库初始化](../README.md#初始化数据库)，确认 PostgreSQL 和 Nginx UI 容器已运行。建议在[初始化站长](../README.md#初始化站长)后接入评论。完成权限设置后再对外开放评论代理。
+新站先完成 Wiki [数据库初始化](../README.md#初始化数据库)，建表和授权脚本已包含加密块。已有多用户站点升级时按[已有站点启用加密块](../README.md#已有站点启用加密块)操作。已接入 Artalk 的站点无需重跑 `init.sql`，升级后可直接[验证评论账号权限](#4-设置评论权限)。
+
+首次接入前确认 PostgreSQL 和 Nginx UI 容器已运行。建议在[初始化站长](../README.md#初始化站长)后接入评论。完成权限设置后再对外开放评论代理。
 
 ### 1. 放好文件和配置
 
@@ -116,6 +118,18 @@ WHERE p.schemaname = 'artalk' AND p.policyname = 'wiki_visible'
   AND p.tablename IN ('atk_pages', 'atk_comments');
 ```
 
+再检查评论账号的读取权限。结果应依次为 `t、f、f、f、f`。评论账号可查询公开路径，不能直接读取文档、用户、加密块正文或授权名单。
+
+```sql
+SELECT has_table_privilege('wiki_artalk', 'wiki.comment_pages', 'SELECT') AS can_read_paths,
+       has_table_privilege('wiki_artalk', 'wiki.documents', 'SELECT') AS can_read_docs,
+       has_table_privilege('wiki_artalk', 'wiki.users', 'SELECT') AS can_read_users,
+       has_table_privilege('wiki_artalk', 'wiki.document_blocks', 'SELECT') AS can_read_blocks,
+       has_table_privilege('wiki_artalk', 'wiki.document_block_users', 'SELECT') AS can_read_block_users;
+```
+
+公开文档插入加密块后，评论仍然公开。请勿在评论里引用受限正文。
+
 ### 5. 配置 Nginx UI
 
 在评论域名的 **HTTPS** 站点添加 `resolver` 指令，值为 `127.0.0.11 valid=10s ipv6=off`。只把下方内容放进 **`Location /` 的内容框**，不要再包一层 `location`，保留原有的 `/.well-known/acme-challenge` 和证书配置。
@@ -162,7 +176,7 @@ docker compose logs --tail=50 wiki-artalk
 
 - 只改 Artalk 配置，用 `docker compose config -q && docker compose up -d wiki-artalk`。单独执行 `restart` 不会重新加载容器环境变量。
 - 只改 Wiki 配置，用 `systemctl restart wiki`。只改知识库后台的显示名称，两边都不用重启。
-- 改配置前备份 `/opt/wiki/.env`、`/opt/artalk/` 和 PostgreSQL 的 `wiki` 整库。评论在库里的 `artalk` schema，单独备份 `data/` 无法恢复评论。
+- 改配置前备份 `/opt/wiki/.env`、`/opt/artalk/` 和 PostgreSQL 的 `wiki` 整库。评论在库里的 `artalk` schema，单独备份 `data/` 无法恢复评论。整库备份含加密块的明文正文和授权名单，请加密保存。
 
 ## 切换评论站点
 

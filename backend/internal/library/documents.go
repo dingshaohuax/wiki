@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -104,6 +105,7 @@ type DocumentPage struct {
 var documentMarkdown = goldmark.New(goldmark.WithExtensions(extension.GFM))
 
 func documentHTML(content string) string {
+	content = stripBlockMarkers(content)
 	var out strings.Builder
 	if err := documentMarkdown.Convert([]byte(content), &out); err != nil {
 		return "<pre>" + html.EscapeString(content) + "</pre>"
@@ -170,6 +172,7 @@ var (
 func documentPreview(markdown string) (string, string) {
 	text := strings.ReplaceAll(markdown, "\r\n", "\n")
 	text = excerptBlocks.ReplaceAllString(text, "")
+	text = stripBlockMarkers(text)
 	var image string
 	for _, match := range previewImages.FindAllStringSubmatch(text, -1) {
 		src := cmp.Or(match[1], match[2], html.UnescapeString(cmp.Or(match[3], match[4])))
@@ -218,6 +221,58 @@ func validateDocument(title, content string) error {
 	return nil
 }
 
+func saveDocument(db *gorm.DB, id int64, d EditDocument) (Document, error) {
+	doc := Document{Content: d.Content}
+	userID := auth.UserID(db.Statement.Context)
+	title := strings.TrimSpace(d.Title)
+	if err := validateDocument(title, d.Content); err != nil {
+		return doc, err
+	}
+	if err := validateBlocks(d); err != nil {
+		return doc, err
+	}
+	html := documentHTML(d.Content)
+	changed := huma.Error409Conflict("文档已在别处修改或删除，请保留当前内容并刷新")
+	// 旧客户端未提交 blocks 时，禁止覆盖已有加密块的文档。
+	save := func(tx *gorm.DB, blocksChanged bool) error {
+		result := tx.Raw(`UPDATE documents
+				SET title = new_title, content = new_content,
+					html = CASE WHEN content = new_content THEN html ELSE ? END,
+					version = CASE WHEN (title, content) = (new_title, new_content) AND NOT blocks_changed THEN version ELSE version + 1 END,
+					updated_at = CASE WHEN (title, content) = (new_title, new_content) AND NOT blocks_changed THEN updated_at ELSE ? END
+				FROM (VALUES (?, ?, ?::boolean)) AS draft(new_title, new_content, blocks_changed)
+				WHERE id = ? AND version = ? AND user_id = ?
+					AND (? OR NOT EXISTS (SELECT FROM document_blocks WHERE document_id = documents.id))`+returningSummary,
+			html, time.Now(), title, d.Content, blocksChanged, id, d.Version, userID, d.Blocks != nil).
+			Scan(&doc.DocumentSummary)
+		if result.Error == nil && result.RowsAffected == 0 {
+			return changed
+		}
+		return result.Error
+	}
+	var err error
+	if d.Blocks == nil {
+		err = save(db, false)
+	} else {
+		err = db.Transaction(func(tx *gorm.DB) error {
+			lock := tx.Raw("SELECT id FROM documents WHERE id = ? AND version = ? AND user_id = ? FOR UPDATE",
+				id, d.Version, userID).Scan(&doc.ID)
+			if lock.Error != nil {
+				return lock.Error
+			}
+			if lock.RowsAffected == 0 {
+				return changed
+			}
+			blocksChanged, err := syncBlocks(tx, id, d.Blocks)
+			if err != nil {
+				return err
+			}
+			return save(tx, blocksChanged)
+		})
+	}
+	return doc, err
+}
+
 // 原文不允许空字符。ZIP 导入用两个空字符包围批内序号，普通文本和代码示例不会被误替换。
 var importID = regexp.MustCompile("\x00[0-9]{1,3}\x00")
 
@@ -237,6 +292,7 @@ func appendDocuments(db *gorm.DB, batch ImportDocuments) ([]DocumentSummary, err
 			return nil, huma.Error422UnprocessableEntity("父文档必须排在子文档之前")
 		}
 		entry.Title = strings.TrimSpace(entry.Title)
+		entry.Content = stripBlockMarkers(entry.Content)
 		if batch.ResolveLinks && strings.ContainsRune(entry.Content, 0) {
 			entry.Content = importID.ReplaceAllStringFunc(entry.Content, func(marker string) string {
 				idx, _ := strconv.Atoi(marker[1 : len(marker)-1])
@@ -329,6 +385,7 @@ func duplicateDocument(db *gorm.DB, id int64, input DuplicateDocument) (Duplicat
 	if err != nil {
 		return result, err
 	}
+	content = stripBlockMarkers(content)
 	if utf8.RuneCountInString(content) > 2_000_000 {
 		return result, huma.Error413RequestEntityTooLarge("文档正文不能超过 200 万字")
 	}

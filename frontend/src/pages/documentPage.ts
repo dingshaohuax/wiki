@@ -91,6 +91,7 @@ function revealReader(initial: HTMLElement) {
 
 function readerDescription(title: string) {
   for (const paragraph of document.querySelectorAll('.reader-body p')) {
+    if (paragraph.closest('[data-wiki-block]')) continue
     const text = paragraph.textContent?.trim()
     if (!text) continue
     return text.replace(/^(.{120}).+$/su, '$1…')

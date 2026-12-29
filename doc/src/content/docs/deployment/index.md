@@ -7,7 +7,7 @@ description: 在 Ubuntu 上用一个域名部署 Wiki，初始化 PostgreSQL，�
 
 先把域名解析到服务器，放行 TCP 80、443，保留 SSH 登录。数据库端口 `5432` 和 Wiki 端口 `18081` 只供本机访问。
 
-只想在电脑上试用，请看[本地运行](../getting-started/)。
+已有站点请按[升级步骤](./maintenance/#已有站点升级)更新数据库和授权，保留原库、站长和配置文件。只想在电脑上试用，请看[本地运行](../getting-started/)。
 
 ## 1. 打包并上传
 
@@ -51,7 +51,7 @@ tar -xzf /home/ubuntu/wiki.tar.gz
 )
 ```
 
-最后一行显示 `COMMIT`，表示数据库授权完成，可以配置发信了。
+最后一行显示 `COMMIT`，表示数据库授权完成，可以配置发信了。[schema.sql](https://github.com/dingshaohuax/wiki/blob/main/backend/internal/library/schema.sql) 已创建加密块正文表和用户授权表，[wiki-role.sql](https://github.com/dingshaohuax/wiki/blob/main/deploy/wiki-role.sql) 已为 `wiki_web` 授权。新站无需另跑 `document-blocks.sql` 或 `demo.sql`。生产环境保留 `WIKI_AUTO_MIGRATE=false`。
 
 ## 3. 配置发信并启动
 
@@ -141,6 +141,7 @@ journalctl -u wiki -b --no-pager -o cat | grep '站长初始化链接' | tail -n
 | 现象 | 先检查 |
 | --- | --- |
 | 服务没启动 | 运行 `journalctl -u wiki -n 50 --no-pager`，查看数据库连接或配置错误 |
+| 升级后文档保存或附件读取失败 | 若日志提示 `document_blocks` 或 `document_block_users` 不存在或权限不足，检查[新表和运行账号授权](./maintenance/#核对运行账号权限) |
 | 域名返回 502 | 重试第 3 步的 `curl`。本机正常时，检查代理地址和端口 |
 | 找不到初始化链接 | 已绑定站长的站点可直接登录。未设置 SMTP 且关闭本地验证码时，站点只读，不生成链接 |
 | 初始化链接已过期或刷新后看不到表单 | 从日志重新打开完整链接。若已过期，运行 `systemctl restart wiki` 并获取最新链接 |

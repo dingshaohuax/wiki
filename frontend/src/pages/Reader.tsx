@@ -1,11 +1,13 @@
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent } from 'react'
 import { Link, useBlocker, useLocation, useNavigate, useParams } from 'react-router'
-import Editor, { EditorDialog, type EditorTheme } from '@dingshaohuax/md-editor'
+import Editor, { EditorDialog, insertCustomBlock, type EditorTheme } from '@dingshaohuax/md-editor'
 import {
   LuArrowLeft, LuArrowRight, LuBookOpen, LuChevronDown, LuEllipsis, LuEyeOff, LuFilePlus2, LuFiles,
   LuFolder, LuFolderInput, LuListPlus, LuPlus, LuTrash2,
 } from 'react-icons/lu'
 import { bookEndpoint, commentConfig, getLibrary, permissionOf, profileBooksURL, request, type Access, type Article, type Book, type BookSection, type DocumentNode, type DocumentSummary, type Permission, type Session } from '../api/wiki'
+import { loadBlocks } from '../api/blocks'
+import { BlockContext, customBlock } from '../components/DocumentBlock'
 import { bookURL, documentURL } from '../api/paths'
 import { isSvgCover, uploadFile } from '../api/upload'
 import useAssetAction from '../components/useAssetAction'
@@ -46,7 +48,7 @@ async function getArticle(chapter: DocumentSummary, editing: boolean) {
   if (doc.bookId !== chapter.bookId || doc.parentId !== chapter.parentId || permissionOf(doc) !== permissionOf(chapter)) {
     throw Object.assign(new Error('文档位置或权限已变化，请刷新后重试。'), { status: 409 })
   }
-  return doc
+  return loadBlocks(doc)
 }
 
 function inheritedHint(book: Book, documents: DocumentSummary[], node: DocumentNode) {
@@ -114,7 +116,7 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
   const sourceChanged = useRef(false)
   const composing = useRef(false)
   const afterComposition = useRef<() => void>(null)
-  const { article, open, update: updateDraft, flush, dirty, saving, failure, saveStatus, setComposing } =
+  const { article, open, update: updateDraft, updateBlock, reveal, flush, dirty, saving, failure, saveStatus, setComposing } =
     useDocument(saved => setPage(prev => prev && withTitle(prev, saved)))
   const locked = busy || loading !== undefined
   const canEdit = !!session.userId && !!page?.canEdit
@@ -181,7 +183,9 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
     }
     // 切换读写时，目录仍包含当前文档就保留编辑器和撤销记录。
     const cached = chapter && (chapter.id === existing?.id ? existing : takeInitialDocument(chapter))
-    const doc = chapter && (cached ?? await getArticle(chapter, editing && manual.canEdit))
+    let doc: Article | undefined = cached || undefined
+    if (cached && cached !== existing) doc = await loadBlocks(cached)
+    if (!doc && chapter) doc = await getArticle(chapter, editing && manual.canEdit)
     return { manual, doc, error: key && !doc ? unavailable : '' }
   }
 
@@ -613,7 +617,7 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
       setDialog(undefined)
       if (standalone && !target) {
         setPage({ documents: [moved], sections: [], canEdit: true, categoryName: category?.name })
-        if (article) open({ ...moved, content: article.content })
+        if (article) open({ ...moved, content: article.content, blocks: article.blocks })
         setOperation({ state: 'feedback', message: '文档已移动' })
       } else if (article?.id !== moved.id) {
         setPage(prev => prev && { ...prev, documents: prev.documents.filter(d => d.id !== moved.id) })
@@ -718,7 +722,7 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
     setDialog(undefined)
     if (!article) return
     setBusy(true)
-    request<Article>(`/api/documents/${article.id}`).then(async doc => {
+    request<Article>(`/api/documents/${article.id}`).then(doc => loadBlocks(doc)).then(async doc => {
       // 另一个窗口可能已把本文移入或移出手册，不能套用旧目录的归属和权限。
       if (doc.bookId !== article.bookId || standalone) {
         const catalog = await getLibrary(username, 'locations')
@@ -803,7 +807,7 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
   }
 
   function pasteAssets(event: ClipboardEvent) {
-    if (!article || !editing || locked || composing.current) return
+    if (!article || !editing || locked || composing.current || (event.target as Element).closest('[data-wiki-block]')) return
     const editor = instance.current
     const edit = source ? sourceInput.current?.assetEdit(article.id, event.nativeEvent)
       : editor?.isEditable && editor.view.dom.contains(event.target as Node)
@@ -849,12 +853,13 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
     heading={outline?.find(h => h.id === anchor)?.title} compact={!!standalone} />
 
   return <main className={book ? 'reader-shell' : 'reader-shell reader-standalone'} data-panel={panel} data-source={source || undefined}>
-    <ReaderTools canEdit={canEdit} mode={mode} article={articleForExport(current, article)} book={book} chapters={book && editing ? documents : undefined}
+    <ReaderTools canEdit={canEdit} mode={mode} article={articleForExport(current, article, canEdit)} appearance={appearance} book={book} chapters={book && editing ? documents : undefined}
       restricted={(!!book && permissionOf(book) !== 'public') || pathToChapter.some(d => permissionOf(d) !== 'public')}
       canShare={book?.visible !== false && pathToChapter.every(d => d.visible)} disabled={locked || moving || showSkeleton} status={toolbarStatus}
       outlineOpen={panel === 'outline'} onToggleOutline={toggleOutline} mobileOutline={standalone && mobileOutline}
       error={failure?.message ?? (operation?.state === 'error' ? operation.message : undefined)}
       feedback={operation?.state === 'feedback' || operation?.state === 'saving' ? operation.message : ''}
+      onInsertBlock={() => finishInput(() => { if (instance.current) insertCustomBlock(instance.current) })}
       onMode={next => finishInput(() => void changeMode(next))} onSave={save} onImport={() => pickFile(null)} />
     {book && editing && <input hidden ref={importInput} type="file" accept=".md,.markdown,.zip" onChange={e => {
       const file = e.currentTarget.files?.[0]
@@ -963,21 +968,29 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
               const editor = instance.current
               queueMicrotask(() => { if (editor) recordRich(editor); compositionEnd() })
             }}>
-            <Editor key={visualKey} theme={appearance} defaultValue={article.content} editable={mode === 'write'} scrollMode="page"
-              onUpload={mode === 'write' ? (file, signal) => uploadFile(article.id, file, signal) : undefined}
-              renderUploadError={renderUploadError}
-              renderAssetActions={assetAction}
-              onCreate={({ editor }) => {
-                if (!connectEditor(editor)) return
-                original.current = { raw: article.content, rendered: editor.getMarkdown() }
-              }}
-              onUpdate={({ editor, transaction }) => recordRich(editor, transaction)}
-              onOutlineChange={setOutline} onActiveAnchorChange={setAnchor} />
+            <BlockContext value={{ article, appearance, reveal, update: mode === 'write' ? updateBlock : undefined }}>
+              <Editor customBlock={customBlock} key={visualKey} theme={appearance} defaultValue={article.content} editable={mode === 'write'} scrollMode="page"
+                onUpload={mode === 'write' ? (file, signal) => uploadFile(article.id, file, signal) : undefined}
+                renderUploadError={renderUploadError}
+                renderAssetActions={assetAction}
+                onCreate={({ editor }) => {
+                  if (!connectEditor(editor)) return
+                  original.current = { raw: article.content, rendered: editor.getMarkdown() }
+                }}
+                onUpdate={({ editor, transaction }) => recordRich(editor, transaction)}
+                onOutlineChange={setOutline} onActiveAnchorChange={setAnchor} />
+            </BlockContext>
           </div>
           {(source || sourceLoaded) && <Suspense fallback={<div role="status">正在载入源码编辑器…</div>}>
             <SourceEditor appearance={appearance} ref={source ? connectSource : undefined} markdown={article.content}
+              blocks={article.blocks?.map(({ id, content }) => ({ id, content: content ?? '' }))}
               hidden={!source} readOnly={!source} onCompositionStart={compositionStart} onCompositionEnd={compositionEnd}
-              onChange={read => { sourceChanged.current = true; update({ content: read() }) }} />
+              onChange={(read, changes) => {
+                sourceChanged.current = true
+                const contents = new Map(changes?.map(b => [b.id, b.content]))
+                const blocks = article.blocks?.map(b => contents.has(b.id) ? { ...b, content: contents.get(b.id) } : b)
+                update({ content: read(), blocks })
+              }} />
           </Suspense>}
         </div>
         {!showSkeleton && documents.length > 1 && <nav className="reader-nearby" aria-label="翻页">

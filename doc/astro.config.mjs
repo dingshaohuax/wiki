@@ -27,7 +27,7 @@ export default defineConfig({
         { label: '开始使用', items: ['getting-started', 'guide/reading', 'guide/account'] },
         {
           label: '写作与管理',
-          items: ['guide/writing', 'guide/permissions', 'guide/assets', 'guide/transfer', 'guide/comments'],
+          items: ['guide/writing', 'guide/permissions', 'guide/blocks', 'guide/assets', 'guide/transfer', 'guide/comments'],
         },
         {
           label: '部署与维护',

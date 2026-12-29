@@ -1,0 +1,157 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/dingshaohuax/wiki/backend/internal/library"
+)
+
+func TestDocumentBlocks(t *testing.T) {
+	tx := testSite(t)
+	t.Setenv("DOGECLOUD_ACCESS_KEY", "")
+	if err := tx.Exec(`INSERT INTO users (email, username, nickname, disabled, session_version) VALUES
+		('member@example.com', 'writer', '作者', false, 'v1'),
+		('other@example.com', 'owner2', '读者', false, 'v2'),
+		('disabled@example.com', 'owner3', '停用', true, 'v3')`).Error; err != nil {
+		t.Fatal(err)
+	}
+	handler, _ := newHandler(tx, testAuth(t, tx), nil)
+	request := testRequests(t, &handler)
+	admin := loginWithCode(t, request)
+	writer := loginAs(t, request, "member@example.com")
+	reader := loginAs(t, request, "other@example.com")
+	request("GET", "block-users?q=own", "", nil, 401)
+	users := request("GET", "block-users?q=OWN", "", writer, 200).Body.String()
+	if !strings.Contains(users, "owner2") || !strings.Contains(users, "读者") ||
+		strings.Contains(users, "owner3") || strings.Contains(users, "email") {
+		t.Fatalf("用户名搜索结果不正确：%s", users)
+	}
+	const doc = "documents/1"
+	const path = doc + "/blocks"
+	const privateID = "11111111-1111-4111-8111-111111111111"
+	const passwordID = "22222222-2222-4222-8222-222222222222"
+	const usersID = "33333333-3333-4333-8333-333333333333"
+	const unlock = path + "/" + passwordID + "/unlock"
+	const asset = "/api/assets/doc-1/" + assetHash + "_20261215-173025_test.png"
+	const content = ":::wiki-block{" + privateID + "}\n\n公开内容\n\n:::wiki-block{" + passwordID + "}\n\n:::wiki-block{" + usersID + "}"
+	const secret = "## 密码内容\n\n| A | B |\n|---|---|\n| 1 | 2 |"
+	blocks := []library.BlockDraft{
+		{ID: privateID, Content: "私密内容 ![](" + asset + ")", Permission: "hidden"},
+		{ID: passwordID, Content: secret, Password: "block-secret", Permission: "password"},
+		{ID: usersID, Content: "指定内容", Permission: "users", UserIDs: []int64{3}},
+	}
+	payload := func(version int64) string {
+		t.Helper()
+		data, err := json.Marshal(library.EditDocument{
+			DocumentDraft: library.DocumentDraft{Title: "测试", Content: content},
+			Blocks:        blocks, Version: version,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	request("POST", "documents", `{"title":"测试","content":"初稿"}`, writer, 201)
+	request("PUT", doc, payload(1), admin, 409)
+	request("PUT", doc, payload(1), writer, 200)
+	request("PUT", doc, payload(1), writer, 409)
+	request("GET", path, "", reader, 404)
+	request("POST", unlock, `{"password":"block-secret"}`, nil, 404)
+	request("GET", asset, "", nil, 404)
+
+	read := func(cookie *http.Cookie, version int64, count int) []library.BlockView {
+		t.Helper()
+		res := request("GET", path, "", cookie, 200)
+		var list struct {
+			Version int64
+			Blocks  []library.BlockView
+		}
+		if err := json.Unmarshal(res.Body.Bytes(), &list); err != nil {
+			t.Fatal(err)
+		}
+		if list.Version != version || len(list.Blocks) != count || res.Header().Get("Cache-Control") != "no-store" ||
+			strings.Contains(res.Body.String(), "block-secret") || strings.Contains(res.Body.String(), "$2") {
+			t.Fatalf("块列表、版本或缓存策略不正确：%s", res.Body)
+		}
+		return list.Blocks
+	}
+	own := read(writer, 2, 3)
+	if own[0].Content == nil || *own[0].Content != blocks[0].Content || own[1].Content == nil || *own[1].Content != secret ||
+		len(own[2].Users) != 1 || own[2].Users[0].Username != "owner2" {
+		t.Fatalf("作者没有获得完整的块和授权信息：%+v", own)
+	}
+	request("PUT", doc+"/permission", `{"permission":"public"}`, writer, 200)
+	for _, cookie := range []*http.Cookie{nil, admin} {
+		locked := read(cookie, 2, 1)
+		if locked[0].ID != passwordID || locked[0].Content != nil {
+			t.Fatal("匿名读者或站长获得未授权的块正文")
+		}
+	}
+	for _, uri := range []string{doc, "articles/1", "documents/recent"} {
+		body := request("GET", uri, "", nil, 200).Body.String()
+		if strings.Contains(body, "私密内容") || strings.Contains(body, "密码内容") ||
+			strings.Contains(body, "指定内容") || strings.Contains(body, asset) ||
+			(uri == "documents/recent" && strings.Contains(body, "wiki-block")) {
+			t.Fatalf("%s 泄露受限内容或摘要中显示了占位符：%s", uri, body)
+		}
+	}
+	page, err := library.PublicArticlePage(tx, "1", "")
+	if err != nil || strings.Contains(page.HTML, "wiki-block") || page.Description() != "公开内容" {
+		t.Fatalf("首屏 HTML 或摘要展示了占位符：%s %v", page.HTML, err)
+	}
+	request("GET", asset, "", nil, 503) // 附件随文档可读，测试未配置文件服务。
+	allowed := read(reader, 2, 2)
+	if allowed[1].Content == nil || *allowed[1].Content != "指定内容" || len(allowed[1].Users) != 0 {
+		t.Fatal("获准用户未读到内容，或看到了授权名单")
+	}
+	request("PUT", doc, payload(2), reader, 409)
+	request("POST", path+"/"+usersID+"/unlock", `{"password":"block-secret"}`, nil, 404)
+	request("POST", unlock, `{"password":"wrong"}`, nil, 403)
+	token := sessionCookie(t, request("POST", unlock, `{"password":"block-secret"}`, nil, 204))
+	if got := read(token, 2, 1)[0]; got.Content == nil || *got.Content != secret {
+		t.Fatal("解锁后未返回原始 Markdown")
+	}
+	blocks[1].Password = ""
+	request("PUT", doc, payload(2), writer, 200)
+	if read(token, 2, 1)[0].Content == nil {
+		t.Fatal("无修改保存造成旧凭据失效")
+	}
+
+	// 旧版客户端、跨文档复用 UUID、无效授权均不得覆盖或删除原文档的块。
+	request("PUT", doc, `{"version":2,"title":"旧窗口","content":"旧版本"}`, writer, 409)
+	request("POST", "documents", `{"title":"另一篇","content":""}`, writer, 201)
+	request("PUT", "documents/2", payload(1), writer, 409)
+	request("POST", "documents/2/blocks/"+passwordID+"/unlock", `{"password":"block-secret"}`, writer, 404)
+	blocks[0].Content = "修改后的私密内容"
+	blocks[2].UserIDs = []int64{4}
+	request("PUT", doc, payload(2), writer, 422)
+	if got := read(writer, 2, 3)[0]; *got.Content == blocks[0].Content {
+		t.Fatal("保存失败后部分加密块已被修改")
+	}
+	blocks[2].UserIDs = []int64{1}
+	blocks[1].Password = "changed"
+	request("PUT", doc, payload(2), writer, 200)
+	read(reader, 3, 1)
+	read(admin, 3, 2)
+	if read(token, 3, 1)[0].Content != nil {
+		t.Fatal("改密后旧的访问凭据依旧有效")
+	}
+	request("PUT", doc+"/permission", `{"permission":"password","password":"doc-secret"}`, writer, 200)
+	request("GET", path, "", admin, 403)
+	request("POST", unlock, `{"password":"changed"}`, nil, 403)
+	request("GET", asset, "", nil, 404)
+	articleToken := sessionCookie(t, request("POST", doc+"/unlock", `{"password":"doc-secret"}`, nil, 204))
+	if read(articleToken, 3, 1)[0].Content != nil {
+		t.Fatal("文档密码不应解锁块")
+	}
+	request("POST", unlock, `{"password":"changed"}`, articleToken, 204)
+	request("PUT", doc, `{"title":"测试","content":"公开内容","version":3,"blocks":[]}`, writer, 200)
+	read(writer, 4, 0)
+	var remaining int64
+	if err := tx.Table("document_block_users").Count(&remaining).Error; err != nil || remaining != 0 {
+		t.Fatalf("删除块后授权记录未清理：%d %v", remaining, err)
+	}
+}

@@ -1,4 +1,5 @@
 import { strToU8, Zip, ZipDeflate, ZipPassThrough } from 'fflate'
+import { visibleArticle } from '../api/blocks.ts'
 import { parseAssetName } from '../api/assetName.ts'
 import { bookEndpoint, permissionOf, request, type Article, type Book, type DocumentSummary } from '../api/wiki.ts'
 import { bookURL } from '../api/paths.ts'
@@ -22,7 +23,8 @@ export async function readExportArticles(draft: Article, { book, chapters, restr
   for (const item of list) {
     signal.throwIfAborted()
     if (chapters) onProgress(`正在读取文档 ${articles.length + 1}/${list.length}…`)
-    const doc = item.id === draft.id ? draft : await request<Article>(`/api/documents/${item.id}`, 'GET', undefined, signal)
+    const source = item.id === draft.id ? draft : await request<Article>(`/api/documents/${item.id}`, 'GET', undefined, signal)
+    const doc = await visibleArticle(source, signal)
     if (doc.bookId !== item.bookId || doc.parentId !== item.parentId) throw new Error(directoryChanged)
     size += encoder.encode(doc.content).length
     if (size > 20 * MiB) throw new Error('正文合计超过 20 MiB，请分批导出。')

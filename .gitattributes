@@ -2,3 +2,5 @@
 *.service text eol=lf
 .env.example text eol=lf
 deploy/native/*.example text eol=lf
+# 补丁的上下文行需要在原有制表符前保留一个空格。
+frontend/patches/*.patch text eol=lf whitespace=-space-before-tab

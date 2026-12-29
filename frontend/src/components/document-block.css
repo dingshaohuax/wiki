@@ -1,0 +1,76 @@
+.reader-body .node-wikiBlock:not(:has(.wiki-block)) { display: none; }
+.reader-body .wiki-block {
+  margin: 1rem 0;
+  min-width: 0;
+  border: 1px solid color-mix(in srgb, var(--accent) 21%, var(--line));
+  border-radius: 10px;
+  background: var(--playground-surface);
+  white-space: normal;
+  color: var(--ink);
+}
+.reader-body .wiki-block:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+}
+.wiki-block .block-bar, .wiki-block .block-title, .wiki-block .block-bar button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: 500 13px/1.5 system-ui, sans-serif;
+}
+.wiki-block .block-bar {
+  min-height: 42px;
+  border-radius: 9px 9px 0 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 10%, var(--line));
+  background: color-mix(in srgb, var(--accent) 5%, var(--playground-surface));
+  padding: 4px 10px 4px 15px;
+  color: var(--muted);
+  user-select: none;
+}
+.wiki-block .block-title { margin-right: auto; color: var(--accent); font-weight: 600; white-space: nowrap; }
+.wiki-block .block-bar > span { margin-right: 5px; }
+.wiki-block .block-bar button { padding: 0 6px; min-height: 32px; border-radius: 6px; color: inherit; }
+.wiki-block .block-bar button:hover { background: var(--playground-hover); color: var(--accent); }
+.wiki-block .block-bar .block-remove:hover { color: var(--playground-danger-text); }
+.wiki-block :is(.block-bar, .block-title) svg { font-size: 15px; }
+.reader-body .wiki-block > .md-editor-theme,
+.reader-body .wiki-block .md-editor-content { border-radius: 0 0 9px 9px; }
+.reader-body .wiki-block .md-editor-content { padding-block: 0.25rem; }
+.reader-body .wiki-block .md-editor-content[contenteditable=true] { min-height: 3.75rem; }
+.reader-body .wiki-block .md-editor-content[contenteditable=false] { padding-inline: 15px; }
+.reader-body .wiki-block .md-editor-content[contenteditable=true] > p:only-child:has(> br:only-child)::before {
+  content: "在这里输入加密内容…";
+  color: var(--muted);
+  pointer-events: none;
+  position: absolute;
+}
+.reader-body .block-unlock {
+  display: grid;
+  grid-template-columns: 1fr minmax(9rem, 16rem) max-content;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  background: color-mix(in srgb, var(--accent) 4%, var(--playground-surface));
+}
+.block-unlock .btn { min-height: 38px; min-width: 5rem; }
+.block-unlock [role=alert] { grid-column: 2 / -1; font-size: 13px; color: var(--playground-danger-text); }
+.block-users { display: grid; gap: 8px; }
+.block-users label { display: flex; align-items: center; position: relative; }
+.block-users label svg { position: absolute; left: 10px; color: var(--muted); }
+.block-users label input { width: 100%; padding-left: 34px; }
+.block-users small { font-size: 13px; color: var(--muted); }
+.block-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.block-chips button, .block-matches button {
+  display: flex; align-items: center; padding: 4px 8px; gap: 7px;
+  border-radius: 6px; font-size: 14px; text-align: start;
+}
+.block-chips button, .block-matches button:hover, .block-matches button[aria-pressed=true] {
+  color: var(--accent); background: var(--playground-hover, color-mix(in srgb, var(--accent) 8%, var(--playground-surface)));
+}
+.block-matches { display: grid; gap: 2px; overflow-y: auto; max-height: 10rem; }
+.block-matches button { min-height: 35px; }
+.block-matches button svg { margin-left: auto; flex: none; }
+@media (max-width: 540px) {
+  .reader-body .block-unlock { grid-template-columns: 1fr auto; padding: 12px; }
+  .block-unlock .block-title, .block-unlock [role=alert] { grid-column: 1 / -1; }
+  .wiki-block .block-bar { gap: 2px; padding-inline: 10px 4px; }
+}

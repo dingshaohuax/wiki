@@ -9,6 +9,8 @@
 - **首次访问**按首页提示打开启动日志中的[站长初始化链接](deploy/README.md#初始化站长)。用户名、邮箱和 6 位验证码均为必填。提交成功后自动登录并返回首页。站长账号保存在数据库中。未配置 SMTP 且关闭本地验证码时，站点只读，不生成初始化链接。
 - **启用评论**时，按 [Artalk 部署说明](deploy/artalk/README.md#首次接入)创建评论服务，并使用实际的 `ARTALK_SITE` 执行[评论权限脚本](deploy/artalk/visibility.sql)。个人留言板使用用户 ID 标识，注册后自动生效。
 
+新站的两份脚本已包含加密块表和授权。已有多用户站点请先[检查升级路径和运行账号权限](deploy/README.md#已有站点启用加密块)。已有存储配额时只需 [document-blocks.sql](deploy/document-blocks.sql)。使用 GitHub Actions 时在发布前单独执行。
+
 配置示例见 [`.env.example`](.env.example)。请勿分享真实密钥、验证码、初始化链接、审核链接或数据库备份。
 
 ## 产品规则
@@ -48,10 +50,14 @@
 
 ### 隔离和权限
 
+加密块的产品范围、请求格式、编辑器补丁和部署检查见[文档加密块需求与技术方案](DOCUMENT_BLOCKS_HANDOFF.md)。
+
 - 配置 Artalk 管理凭据后，只有站长能在 Wiki 内编辑、删除留言。后端同时核对作者、站点、页面键和评论 ID。
 - **站长访问其他人的内容时遵守访客规则。** 公开内容可读，密码内容要逐级解锁，隐藏内容不可见。站长无权代写、整本导出或读取他人私密附件。此约束作用于应用和接口，服务器、数据库、云存储凭据仍能访问底层数据。
 - 分类、手册和文档使用 `user_id`，手册路径按 `(user_id, path)` 唯一。不同作者可以各有一本 `python`。独立文档可选分类，手册内的章节和分组归属同一位作者。写操作根据登录会话判断作者，不能信任客户端提交的归属信息。
 - 正文、目录、「最近」列表、搜索、首屏 HTML、独立阅读、评论和附件均要遵守对应权限。整本导出和导入只用于本人的手册，读者可下载有权阅读的单篇。
+- [加密块](doc/src/content/docs/guide/blocks.md)默认仅作者可见。读者必须先能打开本文，再按块输入密码或登录获授权的账号。用户名可检索，授权按用户 ID 记录。只有作者能改内容和权限。只读源码和单篇导出只展开当前可读内容，顶栏复制正文和创建副本跳过全部块。
+- 块正文在数据库和导出文件中均为明文。站内附件继续检查来源文档权限，资源清理须包含块内引用。
 - 所有用户的对象目录为 `users/{用户ID}/assets/`。站点资源归用户 1。上传查重、跨文档复制和导入复用限本人目录。
 - 成员默认可用 100 MB，站长不限额。站长在「用户管理」设置 `site_settings.default_limit_mb` 及单人例外 `users.storage_limit_mb`，后者为 NULL 时跟随默认值。服务端对同一成员的新增上传串行核对云端用量。超额后仍可复用本人已有文件。
 - 个人在 `/account/storage` 清理自己的资源，站长在 `/admin/cleanup` 管理全站。删除前按用户核对正文、首屏 HTML、封面、头像和横幅等引用，保护上传不足 24 小时的对象。站长看到的其他成员候选项匿名显示。**定时清理默认每天北京时间 03:00 执行，开发环境不要连接生产对象存储。**
@@ -68,6 +74,7 @@
 | 产品介绍页和站点预览 | [Landing.tsx](frontend/src/pages/Landing.tsx)、[landing.css](frontend/src/pages/landing.css)、[Settings.tsx](frontend/src/pages/Settings.tsx) |
 | 文档和手册互动榜 `GET /api/rankings` | [rankings.go](backend/internal/library/rankings.go)、[stats.go](backend/internal/artalk/stats.go)、[ranking_test.go](backend/cmd/ranking_test.go)、[stats_test.go](backend/internal/artalk/stats_test.go) |
 | 全站和个人留言板 | [Comments.tsx](frontend/src/components/Comments.tsx)、[comments.go](backend/internal/library/comments.go)、[visibility.sql](deploy/artalk/visibility.sql)、[comments_test.go](backend/cmd/comments_test.go) |
+| 加密块、解锁和源码编辑 | [blocks.go](backend/internal/library/blocks.go)、[DocumentBlock.tsx](frontend/src/components/DocumentBlock.tsx)、[blocks.ts](frontend/src/api/blocks.ts)、[sourceBlocks.ts](frontend/src/components/source/sourceBlocks.ts) |
 | 附件、配额、清理和导出 | [assets.go](backend/internal/library/assets.go)、[storage.go](backend/internal/library/storage.go)、[cleanup.go](backend/internal/library/cleanup.go)、[cleanup_refs.go](backend/internal/library/cleanup_refs.go)、[client.go](backend/internal/dogecloud/client.go)、[exportDocuments.ts](frontend/src/components/exportDocuments.ts) |
 
 站长未绑定邮箱且已启用发信时，`GET /api/session` 返回 `setupRequired: true`。初始化发码走 `POST /api/auth/setup/code`，提交走 `POST /api/auth/setup`，提交时必须提供 `username`、`email` 和 `code`。两步都校验链接中的令牌。
@@ -99,5 +106,6 @@ pnpm --dir doc build
 2. 在全站和两位作者的留言板分别留言、回复、保存草稿，刷新后检查各自归属。普通成员不能代改留言。
 3. 切换三种注册状态，检查待审占名、拒绝后重试及链接不能重复使用。让两位作者使用相同昵称和手册路径，检查内容和附件的访问范围。
 4. 在独立测试存储中导入、导出并扫描资源，确认跨账号不会误用或误删。
+5. 在公开文档中添加三种加密块，分别用作者、被授权成员和匿名访客检查阅读、编辑、源码和导出。改密和撤销授权后重新读取，并确认公开首屏、摘要和封面不含块内容。
 
-相关测试见 [setup_test.go](backend/cmd/setup_test.go)、[registration_test.go](backend/cmd/registration_test.go)、[isolation_test.go](backend/cmd/isolation_test.go)、[profile_test.go](backend/cmd/profile_test.go)、[document_test.go](backend/cmd/document_test.go)。
+相关测试见 [blocks_test.go](backend/cmd/blocks_test.go)、[blocks.test.mjs](frontend/tests/blocks.test.mjs)、[sourceBlocks.test.mjs](frontend/tests/sourceBlocks.test.mjs)、[setup_test.go](backend/cmd/setup_test.go)、[registration_test.go](backend/cmd/registration_test.go)、[isolation_test.go](backend/cmd/isolation_test.go)、[profile_test.go](backend/cmd/profile_test.go)、[document_test.go](backend/cmd/document_test.go)。

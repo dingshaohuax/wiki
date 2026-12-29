@@ -17,23 +17,34 @@ Wiki 用 React 提供阅读和编辑界面，Go 负责权限校验、业务规�
 | 站长初始化、用户注册与审批、登录、密码和会话 | [`backend/internal/auth/`](https://github.com/dingshaohuax/wiki/tree/main/backend/internal/auth) |
 | 个人资料与站点注册设置 | [`backend/internal/library/`](https://github.com/dingshaohuax/wiki/tree/main/backend/internal/library) 下的 `profile.go` 和 `site_settings.go` |
 | 手册、文档、访问权限和目录排序 | [`backend/internal/library/`](https://github.com/dingshaohuax/wiki/tree/main/backend/internal/library) 下的 `handler.go`、`documents.go`、`permission.go` 和 `order.go` |
+| 加密块 | [`DocumentBlock.tsx`](https://github.com/dingshaohuax/wiki/blob/main/frontend/src/components/DocumentBlock.tsx) 负责编辑和解锁，[`api/blocks.ts`](https://github.com/dingshaohuax/wiki/blob/main/frontend/src/api/blocks.ts) 处理引用和导出，[`library/blocks.go`](https://github.com/dingshaohuax/wiki/blob/main/backend/internal/library/blocks.go) 校验权限并同步块数据 |
 | PostgreSQL 连接池与表结构 | [`platform/database/postgres.go`](https://github.com/dingshaohuax/wiki/blob/main/backend/internal/platform/database/postgres.go) 管理连接，[`library/schema.sql`](https://github.com/dingshaohuax/wiki/blob/main/backend/internal/library/schema.sql) 定义业务表 |
 | 评论管理与文件存储 | [`internal/artalk/`](https://github.com/dingshaohuax/wiki/tree/main/backend/internal/artalk) 和 [`internal/dogecloud/`](https://github.com/dingshaohuax/wiki/tree/main/backend/internal/dogecloud) 封装外部服务调用 |
 
 ## 保存一篇文档
 
-1. **提交草稿。** 点击保存时，阅读器调用 [`useDocument.ts`](https://github.com/dingshaohuax/wiki/blob/main/frontend/src/pages/useDocument.ts) 的 `flush(true)`。自动保存也走同一条路径。请求 `PUT /api/documents/{id}` 携带标题、Markdown 正文和当前版本号。
-2. **校验并写入。** [`library/handler.go`](https://github.com/dingshaohuax/wiki/blob/main/backend/internal/library/handler.go) 在登录用户路由组里处理请求，写入时按文档作者校验权限。校验标题和正文后，后端生成[首屏 HTML](../seo/)，按文档 ID 和版本号更新同一行。标题、正文或归属改变时会递增版本号并更新修改时间。独立文档有可选的分类，章节通过手册继承分类。数据库用复合外键保证文档、手册和分类的作者一致。
+1. **提交草稿。** 点击保存时，阅读器调用 [`useDocument.ts`](https://github.com/dingshaohuax/wiki/blob/main/frontend/src/pages/useDocument.ts) 的 `flush(true)`。自动保存也走同一条路径。请求 `PUT /api/documents/{id}` 携带标题、Markdown 正文和当前版本号。含加密块时，另用 `blocks` 数组提交全部块的内容和权限。
+2. **校验并写入。** [`saveDocument`](https://github.com/dingshaohuax/wiki/blob/main/backend/internal/library/documents.go) 校验标题、正文和块引用，按文档 ID、作者和版本号更新文档。标题、正文、块内容或块权限变化都会递增文档版本号并更新修改时间。只有主文档 Markdown 变化时才替换[首屏 HTML](../seo/)。
 3. **保留后续输入。** 保存成功后，前端将服务端返回的版本号和修改时间合入当前草稿。保存期间新输入的文字会留在编辑器里。
 
 如果两个窗口都打开了第 3 版，窗口 A 先修改并保存，文档就更新到第 4 版。此时窗口 B 仍带着第 3 版提交，更新匹配不到记录，后端返回 `409`。窗口 B 会保留草稿并暂停自动保存。文档已被删除时也会得到同样的响应。
 
 [`TestWiki`](https://github.com/dingshaohuax/wiki/blob/main/backend/cmd/main_test.go) 验证了并发编辑时，后提交的草稿无法覆盖先保存的修改，也检查了手动保存未修改的草稿时，首屏 HTML、版本号和修改时间保持不变。运行该测试需要设置 [`TEST_PGSQL_PARAMS`](../build/#运行测试)。
 
+## 加密块的存储与访问
+
+主文档的 `wiki.documents.content` 用单独一行 `:::wiki-block{UUID}` 标记插入位置。`wiki.document_blocks` 保存所属文档 ID、明文 Markdown、权限模式和访问密码的 bcrypt 哈希。`wiki.document_block_users` 按块 ID 和用户 ID 保存授权关系，用户改名不影响授权。删除文档会级联删除块及其授权记录。
+
+- **保存。** 只有作者可写。服务端检查占位符与块一一对应，锁定文档行后，在同一事务中同步块、授权关系和主文档。删除最后一块时要显式提交 `blocks: []`。省略该字段无法覆盖已有加密块的文档。
+- **读取。** `GET /api/documents/{id}/blocks` 先检查手册、上级文档和当前文档的访问权限，再返回当前用户可见的块和文档版本。作者可读全部块及授权名单。其他读者看不到私密块和未获授权的指定用户块。未解锁的密码块只返回 ID 和权限模式。前端核对版本，避免把新块拼到旧正文上。
+- **授权与解锁。** 登录用户通过 `GET /api/block-users?q=关键词` 搜索用户名。读者向 `POST /api/documents/{id}/blocks/{blockId}/unlock` 提交密码，成功后凭 Cookie 重新读取块。查看只读源码和导出时，前端会重新核对读者权限，仅展开可见内容。
+- **附件。** 站内文件沿用来源文档的读取权限。读取和清理文件时都要检查块内引用，防止图片无法显示或被当成未使用文件删除。
+
 ## 后端开发约定
 
 按业务分包，在包内按职责拆文件。简单查询可以直接在对应的处理函数中完成。多处需要相同判断时，把规则提取到业务包中，让各个入口共用。
 
+- **校验归属。** 独立文档有可选的分类，章节通过手册继承分类。数据库用复合外键保证文档、手册和分类的作者一致。
 - **共享规则。** 例如手动清理和定时清理都调用 [`AssetCleanup.run`](https://github.com/dingshaohuax/wiki/blob/main/backend/internal/library/cleanup.go)。调整哪些文件可以删除时，两个入口都需要验证。
 - **保持数据一致。** 需要共同成功的写操作使用同一事务。例如 [`moveEntry`](https://github.com/dingshaohuax/wiki/blob/main/backend/internal/library/order.go) 先锁定手册，再检查目标层级、修改父子关系并重排目录。按版本更新时要检查受影响的行数。
 - **传递请求上下文。** 数据库操作使用 `db.WithContext(ctx)`，调用外部服务时继续传递 `ctx`。在 HTTP 入口将错误映射为状态码，底层错误详情留在服务端日志中。

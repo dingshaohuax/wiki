@@ -1,3 +1,5 @@
+-- 仅供本地演示，先执行 backend/internal/library/schema.sql 并确认知识库没有内容。
+-- 此脚本只导入示例数据。加密块建表和旧站升级见 deploy/README.md。
 BEGIN;
 
 LOCK TABLE wiki.categories, wiki.books, wiki.documents IN SHARE ROW EXCLUSIVE MODE;

@@ -74,7 +74,7 @@ const guardedContent = summaryFields + ", content, chain.parents"
 
 func loadGuardedDocument(db *gorm.DB, id int64, content bool) (guardedDocument, error) {
 	var doc guardedDocument
-	fields := "id, book_id"
+	fields := "id, book_id, version"
 	if content {
 		fields = guardedContent
 	}
@@ -215,11 +215,11 @@ func signature(ctx context.Context, hash, name, expires string) string {
 }
 
 func canRead(ctx context.Context, scope string, id int64, hash string) bool {
-	if hash == "" {
-		return true
-	}
+	return hash == "" || hasReadCookie(ctx, readCookieName(scope, id), hash)
+}
+
+func hasReadCookie(ctx context.Context, name, hash string) bool {
 	r, _ := ctx.Value(readerKey{}).(reader)
-	name := readCookieName(scope, id)
 	expires, sig, _ := strings.Cut(r.cookies[name], ".")
 	until, err := strconv.ParseInt(expires, 10, 64)
 	return err == nil && until > time.Now().Unix() && hmac.Equal([]byte(sig), []byte(signature(ctx, hash, name, expires)))
@@ -262,14 +262,11 @@ func setPermission(db *gorm.DB, table string, id int64, input PermissionInput) (
 	}
 	var hash string
 	if input.Permission == "password" {
-		if strings.TrimSpace(input.Password) == "" || len(input.Password) > 72 {
-			return nil, huma.Error422UnprocessableEntity("密码不能全为空白，且不能超过 72 个字节")
-		}
-		encoded, err := bcrypt.GenerateFromPassword([]byte(input.Password), bcrypt.DefaultCost)
+		var err error
+		hash, err = hashReadPassword(input.Password)
 		if err != nil {
 			return nil, httpError(err)
 		}
-		hash = string(encoded)
 	}
 	result := db.Raw("UPDATE "+table+" SET visible = ?, view_pwd = ? WHERE ? RETURNING "+accessFields,
 		input.Permission == "public", hash, filter).Scan(&out.Body)
@@ -277,6 +274,14 @@ func setPermission(db *gorm.DB, table string, id int64, input PermissionInput) (
 		return nil, changed()
 	}
 	return &out, affected(result)
+}
+
+func hashReadPassword(password string) (string, error) {
+	if strings.TrimSpace(password) == "" || len(password) > 72 {
+		return "", huma.Error422UnprocessableEntity("密码不能全为空白，且不能超过 72 个字节")
+	}
+	encoded, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	return string(encoded), err
 }
 
 type UnlockInput struct {
@@ -291,6 +296,36 @@ func registerPermissions(api, member huma.API, db *gorm.DB) {
 	var mu sync.Mutex
 	attempts := map[string]int{}
 	reset := time.Now().Add(time.Minute)
+	unlock := func(ctx context.Context, name, hash, password string) (*readCookie, error) {
+		if hash == "" {
+			return nil, huma.Error404NotFound("未设置密码")
+		}
+		r, _ := ctx.Value(readerKey{}).(reader)
+		key := r.address + "/" + name
+		mu.Lock()
+		if time.Now().After(reset) {
+			clear(attempts)
+			reset = time.Now().Add(time.Minute)
+		}
+		attempts[key]++
+		count := attempts[key]
+		mu.Unlock()
+		if count > 10 {
+			return nil, huma.Error429TooManyRequests("尝试过于频繁，请稍后再试")
+		}
+		if len(password) > 72 || bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
+			return nil, huma.Error403Forbidden("访问密码不正确")
+		}
+		mu.Lock()
+		delete(attempts, key)
+		mu.Unlock()
+		expires := strconv.FormatInt(time.Now().Add(readTTL).Unix(), 10)
+		return &readCookie{Cookie: http.Cookie{
+			Name: name, Value: expires + "." + signature(ctx, hash, name, expires),
+			MaxAge: int(readTTL.Seconds()), Path: "/api/", HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode,
+		}}, nil
+	}
+	registerBlocks(api, member, db, unlock)
 	for _, scope := range []string{"books", "documents"} {
 		path := "/api/" + scope + "/{id}"
 		huma.Put(member, path+"/permission", func(ctx context.Context, in *update[PermissionInput]) (*body[Access], error) {
@@ -314,34 +349,7 @@ func registerPermissions(api, member huma.API, db *gorm.DB) {
 				}
 				hash = doc.Passwords[in.ID]
 			}
-			if hash == "" {
-				return nil, huma.Error404NotFound("未设置密码")
-			}
-			name := readCookieName(scope, in.ID)
-			r, _ := ctx.Value(readerKey{}).(reader)
-			key := r.address + "/" + name
-			mu.Lock()
-			if time.Now().After(reset) {
-				clear(attempts)
-				reset = time.Now().Add(time.Minute)
-			}
-			attempts[key]++
-			count := attempts[key]
-			mu.Unlock()
-			if count > 10 {
-				return nil, huma.Error429TooManyRequests("尝试过于频繁，请稍后再试")
-			}
-			if len(in.Body.Password) > 72 || bcrypt.CompareHashAndPassword([]byte(hash), []byte(in.Body.Password)) != nil {
-				return nil, huma.Error403Forbidden("访问密码不正确")
-			}
-			mu.Lock()
-			delete(attempts, key)
-			mu.Unlock()
-			expires := strconv.FormatInt(time.Now().Add(readTTL).Unix(), 10)
-			return &readCookie{Cookie: http.Cookie{
-				Name: name, Value: expires + "." + signature(ctx, hash, name, expires),
-				MaxAge: int(readTTL.Seconds()), Path: "/api/", HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode,
-			}}, nil
+			return unlock(ctx, readCookieName(scope, in.ID), hash, in.Body.Password)
 		})
 	}
 }

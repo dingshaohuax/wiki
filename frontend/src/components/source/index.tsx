@@ -3,12 +3,13 @@ import { javascriptLanguage, jsxLanguage, tsxLanguage, typescriptLanguage } from
 import { markdown } from '@codemirror/lang-markdown'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { openSearchPanel, search, searchPanelOpen } from '@codemirror/search'
-import { Compartment, EditorState, type Text } from '@codemirror/state'
+import { Compartment, EditorState } from '@codemirror/state'
 import { EditorView, highlightActiveLine, keymap } from '@codemirror/view'
 import { Tag, styleTags, tags } from '@lezer/highlight'
 import { GFM } from '@lezer/markdown'
 import { useImperativeHandle, useLayoutEffect, useRef, type Ref } from 'react'
 import { createSourceSearchPanel, sourceSearchKeymap } from './source-search-panel'
+import { sameSource, sourceDocument, type SourceBlock, type SourceValue } from './sourceBlocks'
 import type { AssetEdit } from '../assetCopy'
 import { findDocumentAssets } from '../pastedAssets'
 import './source-editor.css'
@@ -20,25 +21,14 @@ export type SourceEditorHandle = {
   assetEdit(id: number, paste?: ClipboardEvent): AssetEdit | undefined
 }
 
-type SourceEditorProps = {
-  markdown: string
-  readOnly: boolean
+type SourceEditorProps = SourceValue & {
+  readOnly?: boolean
   appearance?: keyof typeof themes
   hidden?: boolean
-  onChange: (readMarkdown: () => string) => void
-  onCompositionStart: () => void
-  onCompositionEnd: () => void
+  onChange?: (readMarkdown: () => string, blocks?: SourceBlock[]) => void
+  onCompositionStart?: () => void
+  onCompositionEnd?: () => void
   ref?: Ref<SourceEditorHandle>
-}
-
-function newlineStyle(value: string) {
-  return value.match(/\r\n?|\n/)?.[0] ?? '\n'
-}
-
-function sourceDraft(doc: Text, original: { text: string; doc: Text }) {
-  // 撤销到原文时保留混用的 LF 和 CRLF。
-  if (doc.eq(original.doc)) return original.text
-  return doc.sliceString(0, doc.length, newlineStyle(original.text))
 }
 
 const themes = {
@@ -77,23 +67,25 @@ const searchPhrases = EditorState.phrases.of({
 })
 
 function editorAccess(readOnly: boolean) {
-  return [EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]
+  return [EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly),
+    EditorView.contentAttributes.of({ 'aria-readonly': String(readOnly), tabindex: '0' })]
 }
 
 export default function SourceEditor(props: SourceEditorProps) {
-  const { appearance = 'light', hidden, readOnly, ref } = props
+  const { appearance = 'light', hidden, readOnly = false, ref } = props
   const mount = useRef<HTMLDivElement>(null)
   const active = useRef<{
     view: EditorView
     captureFinishedComposition(): void
-    sync(markdown: string | undefined, readOnly: boolean, appearance: keyof typeof themes): void
+    sync(value: SourceValue | undefined, readOnly: boolean, appearance: keyof typeof themes): void
   }>(null)
   const latest = useRef(props)
 
   useLayoutEffect(() => {
-    const changed = !hidden && (latest.current.hidden || props.markdown !== latest.current.markdown)
+    const changed = !hidden && (latest.current.hidden || props.markdown !== latest.current.markdown ||
+      props.blocks !== latest.current.blocks)
     latest.current = props
-    active.current?.sync(changed ? props.markdown : undefined, readOnly, appearance)
+    active.current?.sync(changed ? props : undefined, readOnly, appearance)
   }, [props])
 
   useLayoutEffect(() => {
@@ -114,21 +106,20 @@ export default function SourceEditor(props: SourceEditorProps) {
     const initial = latest.current
     const access = new Compartment()
     const theme = new Compartment()
-    let composition: { ended: boolean; doc?: Text; frame?: number } | undefined
+    let composition: { ended: boolean; state?: EditorState; frame?: number } | undefined
     let editContext: EventTarget | null = null
 
-    function reportChange(doc: Text) {
+    function reportChange(state: EditorState) {
       // 暂存不可变快照，父组件回传同一份内容时保留光标和撤销栈。
-      const input = original
-      let text: string | undefined
-      snapshot = () => text ??= sourceDraft(doc, input)
-      latest.current.onChange(snapshot)
+      const value = source.read(state)
+      snapshot = value
+      latest.current.onChange?.(() => value.markdown, value.blocks)
     }
 
     function captureFinishedComposition() {
-      if (!composition?.ended || !composition.doc) return
-      reportChange(composition.doc)
-      composition.doc = undefined
+      if (!composition?.ended || !composition.state) return
+      reportChange(composition.state)
+      composition.state = undefined
     }
 
     function startComposition() {
@@ -136,7 +127,7 @@ export default function SourceEditor(props: SourceEditorProps) {
       if (composition?.frame !== undefined) editorWindow.cancelAnimationFrame(composition.frame)
       captureFinishedComposition()
       composition = { ended: false }
-      latest.current.onCompositionStart()
+      latest.current.onCompositionStart?.()
     }
 
     function finishComposition() {
@@ -149,7 +140,7 @@ export default function SourceEditor(props: SourceEditorProps) {
         pending.frame = editorWindow.requestAnimationFrame(() => {
           captureFinishedComposition()
           composition = undefined
-          latest.current.onCompositionEnd()
+          latest.current.onCompositionEnd?.()
         })
       })
     }
@@ -250,10 +241,11 @@ export default function SourceEditor(props: SourceEditorProps) {
       })
     }
 
-    function createState(doc: string, readOnly: boolean, appearance: keyof typeof themes = 'light') {
+    function createState(readOnly = false, appearance: keyof typeof themes = 'light') {
       return EditorState.create({
-        doc,
+        doc: source.doc,
         extensions: [
+          source.extensions,
           access.of(editorAccess(readOnly)),
           theme.of(themes[appearance]),
           EditorView.contentAttributes.of({
@@ -284,17 +276,17 @@ export default function SourceEditor(props: SourceEditorProps) {
             if (update.focusChanged || update.selectionSet || update.startState.readOnly !== update.state.readOnly) {
               revealCaretAboveKeyboard()
             }
-            if (!update.docChanged) return
-            if (composition) composition.doc = update.state.doc
-            else reportChange(update.state.doc)
+            if (!update.docChanged || update.state.readOnly) return
+            if (composition) composition.state = update.state
+            else reportChange(update.state)
           }),
         ],
       })
     }
 
-    const view = new EditorView({ parent, state: createState(initial.markdown, initial.readOnly, initial.appearance) })
-    let original = { text: initial.markdown, doc: view.state.doc }
-    let snapshot = () => initial.markdown
+    let snapshot: SourceValue = initial
+    let source = sourceDocument(initial)
+    const view = new EditorView({ parent, state: createState(initial.readOnly, initial.appearance) })
 
     editorWindow.addEventListener('resize', revealCaretAboveKeyboard)
     viewport?.addEventListener('resize', revealCaretAboveKeyboard)
@@ -315,12 +307,12 @@ export default function SourceEditor(props: SourceEditorProps) {
     active.current = {
       view,
       captureFinishedComposition,
-      sync(markdown, readOnly, appearance) {
-        if (markdown !== undefined && markdown !== snapshot()) {
-          view.setState(createState(markdown, readOnly, appearance))
-          original = { text: markdown, doc: view.state.doc }
-          snapshot = () => markdown
-          if (!readOnly) openSearchPanel(view)
+      sync(value, readOnly, appearance) {
+        if (value && !sameSource(value, snapshot)) {
+          source = sourceDocument(value)
+          snapshot = value
+          view.setState(createState(readOnly, appearance))
+          openSearchPanel(view)
         } else {
           const effects = []
           if (view.state.readOnly !== readOnly) effects.push(access.reconfigure(editorAccess(readOnly)))
@@ -351,7 +343,7 @@ export default function SourceEditor(props: SourceEditorProps) {
     const view = active.current?.view
     if (hidden || !view) return
 
-    if (!readOnly && !searchPanelOpen(view.state)) openSearchPanel(view)
+    if (!searchPanelOpen(view.state)) openSearchPanel(view)
     view.requestMeasure()
   }, [hidden, readOnly])
 
