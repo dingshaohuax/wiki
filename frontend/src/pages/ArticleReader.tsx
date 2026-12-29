@@ -9,7 +9,7 @@ import ReaderOutline from '../components/ReaderOutline'
 import ReaderSkeleton, { DocumentSkeleton } from '../components/ReaderSkeleton'
 import { StandaloneTools } from '../components/ReaderTools'
 import { useSite } from '../components/Site'
-import { articleTarget, articleTree, type ArticleMenuItem } from './articleMenu'
+import { articleTarget, articleTree, type ArticleBook, type ArticleMenuItem } from './articleMenu'
 import { finishReaderBoot, syncDocumentPage } from './documentPage'
 import { MobileChapters, MobileOutline, ReaderMeta, useReaderNavigation } from './readerNavigation'
 import { untitled } from './useDocument'
@@ -18,6 +18,7 @@ const Reader = lazy(() => import('./Reader'))
 
 type ArticleView = {
   article?: Article
+  book?: ArticleBook
   menu?: ArticleMenuItem[]
   public: boolean
   canEdit?: boolean
@@ -114,7 +115,7 @@ export default function ArticleReader({ id, root, appearance, session }: Props) 
   const mobileOutline = <MobileOutline open={panel === 'outline'} onToggle={toggleOutline}
     heading={outline?.find(h => h.id === anchor)?.title} compact={standalone} />
   return <main className={tree ? 'reader-shell' : 'reader-shell reader-standalone'} data-panel={panel}>
-    {article && <StandaloneTools article={article} restricted={!view.public} outlineOpen={panel === 'outline'}
+    {article && <StandaloneTools article={article} book={view.book} restricted={!view.public} outlineOpen={panel === 'outline'}
       onToggleOutline={toggleOutline} mobileOutline={standalone && mobileOutline} />}
     {!standalone && <nav className="reader-mobile" aria-label="移动端导航">
       {tree && <MobileChapters open={panel === 'chapters'} setPanel={setPanel} />}

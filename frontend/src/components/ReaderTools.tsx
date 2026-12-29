@@ -4,6 +4,7 @@ import {
   LuCheck, LuCodeXml, LuCopy, LuEllipsis, LuEye, LuLink2, LuList, LuPencil, LuSave, LuUpload,
 } from 'react-icons/lu'
 import type { Article } from '../api/wiki'
+import { articleShareLink, type ArticleBook } from '../pages/articleMenu'
 import type { SaveState } from '../pages/useDocument'
 import DownloadButton from './DownloadButton'
 import type { ExportOptions } from './exportDocuments'
@@ -43,8 +44,8 @@ function Toolbar({ showOutline, outlineOpen, onToggleOutline, children }: Outlin
   </div>, target)
 }
 
-function CopyButton({ text, link, disabled }: { text: string; link?: boolean; disabled?: boolean }) {
-  const label = link ? '复制独立阅读链接' : '复制 Markdown 正文'
+function CopyButton({ text, linkLabel, disabled }: { text: string; linkLabel?: string; disabled?: boolean }) {
+  const label = linkLabel ? '复制' + linkLabel : '复制 Markdown 正文'
   const notice = useRef<HTMLDivElement>(null)
   const [result, setResult] = useState<{ copied: boolean }>()
 
@@ -73,32 +74,37 @@ function CopyButton({ text, link, disabled }: { text: string; link?: boolean; di
 
   return <>
     <button title={label} aria-label={label} disabled={disabled || !text} onClick={copy}>
-      {link ? <LuLink2 /> : <LuCopy style={{ scale: 0.8 }} strokeWidth={2.5} />}
+      {linkLabel ? <LuLink2 /> : <LuCopy style={{ scale: 0.8 }} strokeWidth={2.5} />}
     </button>
     <div ref={notice} className="reader-menu reader-copy-notice" popover="auto"
       onToggle={e => { if (e.newState === 'closed') setResult(undefined) }}>
       {result && (result.copied ? <span role="status">
         <LuCheck aria-hidden="true" strokeWidth={2.75} />
-        {link ? '独立阅读链接' : 'Markdown 正文'}已复制
+        {linkLabel ?? 'Markdown 正文'}已复制
       </span> :
         <label>自动复制失败，请手动{label}
-          {link ? <input readOnly value={text} onClick={e => e.currentTarget.select()} /> :
+          {linkLabel ? <input readOnly value={text} onClick={e => e.currentTarget.select()} /> :
             <textarea readOnly rows={6} value={text} onClick={e => e.currentTarget.select()} />}
         </label>)}
     </div>
   </>
 }
 
-function ArticleCopyActions({ article, canShare = true, disabled }: { article: Article; canShare?: boolean; disabled?: boolean }) {
+function ArticleCopyActions({ article, book, canShare = true, disabled }: {
+  article: Article; book?: ArticleBook; canShare?: boolean; disabled?: boolean
+}) {
+  const share = articleShareLink(article, book)
   return <>
     <CopyButton text={article.content} disabled={disabled} />
-    {canShare && <CopyButton link text={`${location.origin}/article/${article.id}`} disabled={disabled} />}
+    {canShare && <CopyButton linkLabel={share.label} text={location.origin + share.path} disabled={disabled} />}
   </>
 }
 
-export function StandaloneTools({ article, restricted, mobileOutline, ...outline }: OutlineProps & { article: Article; restricted: boolean }) {
+export function StandaloneTools({ article, book, restricted, mobileOutline, ...outline }: OutlineProps & {
+  article: Article; book?: ArticleBook; restricted: boolean
+}) {
   return <Toolbar showOutline {...outline}>
-    <ArticleCopyActions key={article.id} article={article} />
+    <ArticleCopyActions key={article.id} article={article} book={book} />
     <DownloadButton article={article} restricted={restricted} />
     {mobileOutline}
   </Toolbar>
@@ -139,7 +145,7 @@ export default function ReaderTools({ canEdit, mode, article, book, chapters, re
     {(editing || status || error || feedback) &&
       <SaveStatus key={article?.id} status={status} error={error} feedback={feedback} />}
     {!collapsed && editActions}
-    {article && <ArticleCopyActions key={`copy-${article.id}`} article={article} canShare={canShare} disabled={disabled} />}
+    {article && <ArticleCopyActions key={`copy-${article.id}`} article={article} book={book} canShare={canShare} disabled={disabled} />}
     {!collapsed && download}
     {canEdit && <button aria-label={change} title={change} disabled={disabled} onClick={() => onMode(editing ? 'read' : 'write')}>
       {editing ? <LuEye /> : <LuPencil />}

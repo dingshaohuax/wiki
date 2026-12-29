@@ -76,9 +76,15 @@ type ArticleView struct {
 	Username     string            `json:"username,omitempty"`
 	CategoryName string            `json:"categoryName,omitempty"`
 	Article      *Document         `json:"article,omitempty"`
+	Book         *ArticleBook      `json:"book,omitempty"`
 	Public       bool              `json:"public"`
 	Locked       *ReadLock         `json:"locked,omitempty"`
 	Menu         []ArticleMenuItem `json:"menu,omitempty"`
+}
+
+type ArticleBook struct {
+	Username string `json:"username"`
+	Path     string `json:"path"`
 }
 
 type ArticleMenuItem struct {

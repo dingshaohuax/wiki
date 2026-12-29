@@ -60,7 +60,7 @@ type guardedDocument struct {
 // 正文、附件引用或分享目录与各级密码在同一个数据库快照内核对，防止移动章节时沿用旧权限。
 func guardedDocumentQuery(db *gorm.DB, id int64, fields string) *gorm.DB {
 	return db.Model(&Document{}).Select(fields+", documents.user_id, b.book_hash, chain.passwords").
-		Joins("LEFT JOIN (SELECT id AS bid, view_pwd AS book_hash FROM books WHERE "+listed+") b ON b.bid = documents.book_id").
+		Joins("LEFT JOIN (SELECT id AS bid, view_pwd AS book_hash, path FROM books WHERE "+listed+") b ON b.bid = documents.book_id").
 		Where("(documents.book_id IS NULL OR b.bid IS NOT NULL)").
 		Joins(`JOIN LATERAL (`+ancestors+`
 			SELECT json_object_agg(id, view_pwd) FILTER (WHERE view_pwd <> '') AS passwords,
@@ -104,11 +104,13 @@ func loadArticle(db *gorm.DB, id, root int64) (ArticleView, error) {
 	}
 	var row struct {
 		Doc  guardedDocument   `gorm:"embedded"`
+		Book ArticleBook       `gorm:"embedded"`
 		Menu []ArticleMenuItem `gorm:"serializer:json"`
 	}
 	// 分享根沿用正文的逐级解锁规则，向下遇到隐藏或独立密码即停止。
 	// 当前文档必须在这棵子树内，否则连解锁提示也不返回。
-	err := guardedDocumentQuery(db, id, guardedContent+", nav.menu").
+	err := guardedDocumentQuery(db, id, guardedContent+`, nav.menu, b.path,
+		CASE WHEN documents.slug IS NOT NULL THEN (SELECT username FROM users WHERE id = documents.user_id) END AS username`).
 		Joins(`JOIN LATERAL (
 			WITH RECURSIVE tree(id, parent_id, title, position) AS (
 				SELECT r.id, NULL::bigint, r.title, r.position FROM documents r
@@ -130,6 +132,10 @@ func loadArticle(db *gorm.DB, id, root int64) (ArticleView, error) {
 		return ArticleView{Locked: lock}, nil
 	}
 	view := ArticleView{Article: &doc.Document, Public: doc.BookHash == "" && len(doc.Passwords) == 0}
+	// 仅在当前章节有自定义 Slug 时返回拼接分享链接所需的手册信息。
+	if doc.BookID != 0 && doc.Slug != nil {
+		view.Book = &row.Book
+	}
 	if len(row.Menu) > 1 {
 		view.Menu = row.Menu
 	}
