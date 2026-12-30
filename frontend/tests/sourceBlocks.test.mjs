@@ -6,7 +6,7 @@ import { sameSource, sourceDocument } from '../src/components/source/sourceBlock
 
 const first = 'bda236ea-d769-4ca1-9532-ccd63e289b21'
 const last = '53bba41d-890b-4259-979c-80124b6054cb'
-const marker = id => ':::wiki-block{' + id + '}'
+const marker = id => ':::secret{' + id + '}'
 const markdown = ['前言', marker(first), '中间', marker(last), '结尾'].join('\n')
 const blocks = [{ id: first, content: '私密' }, { id: last, content: '' }]
 

@@ -21,7 +21,7 @@ index 1ef27b052c51a94892769ec1d0ec0adf1f9608d2..db72d97b649ec669b314a7ff3e02e543
    defaultValue?: string;
    /** Enables document editing and editing menus. Defaults to true. */
 diff --git a/dist/index.js b/dist/index.js
-index e0f3f8413864e235bb7ca52616c2bf5423da258f..d840c9c4a7d42ac6a58a7ea106bc3c82ed3e1da5 100644
+index e0f3f8413864e235bb7ca52616c2bf5423da258f..eb02aa398e8b934d86c1f9272530cd32db3d5508 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -13,6 +13,7 @@ import { closeHistory, isHistoryTransaction } from "@tiptap/pm/history";
@@ -56,9 +56,9 @@ index e0f3f8413864e235bb7ca52616c2bf5423da258f..d840c9c4a7d42ac6a58a7ea106bc3c82
 +// A leaf in the outer document. Only the reference participates in its
 +// Markdown, history and clipboard. The rendered controls own their events.
 +const blockId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-+const blockLine = new RegExp("^[ \\t]*:::wiki-block\\{(" + blockId.source.slice(1, -1) + ")\\}[ \\t]*(?=\\n|$)");
++const blockLine = new RegExp("^[ \\t]*:::(?:secret|wiki-block)\\{(" + blockId.source.slice(1, -1) + ")\\}[ \\t]*(?=\\n|$)");
 +function blockMarker(node) {
-+	return `:::wiki-block{${node.attrs.id}}`;
++	return `:::secret{${node.attrs.id}}`;
 +}
 +function CustomBlockView({ node, editor, getPos }) {
 +	const { customBlock } = useContext(EditorControlsContext);

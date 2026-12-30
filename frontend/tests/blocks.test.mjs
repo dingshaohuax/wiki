@@ -7,7 +7,7 @@ import { articleForExport } from '../src/pages/documentTree.ts'
 const a = '11111111-1111-4111-8111-111111111111'
 const b = '22222222-2222-4222-8222-222222222222'
 const c = '33333333-3333-4333-8333-333333333333'
-const marker = id => ':::wiki-block{' + id + '}'
+const marker = id => ':::secret{' + id + '}'
 const content = ['开头', marker(a), '  ' + marker(b) + '\t', marker(c), '结尾'].join('\r\n')
 const draft = {
   id: 8, version: 2, title: '测试', content, bookId: 4, visible: true, parentId: null,
@@ -27,6 +27,18 @@ test('复制跳过加密块，作者的源码和导出按正文顺序包含草�
   assert.equal(output.visible, false)
   assert.deepEqual(blockPayload(draft.blocks)[0].userIds, [5])
   assert.throws(() => blockPayload([{ id: b, permission: 'password' }]), /加载完整/)
+})
+
+test('新旧标记混用时按原顺序加载并规范为 secret，保留普通文字、缩进和换行', async t => {
+  const legacy = ':::wiki-block{' + b + '}'
+  const note = '行内示例 ' + legacy + '\n:::wiki-block{说明}\n:::secret{说明}'
+  const mixed = content.replace(marker(b), legacy) + '\r\n' + note
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ version: draft.version, blocks: draft.blocks }))
+  const article = await loadBlocks({ ...draft, content: mixed, blocks: undefined })
+  assert.equal(article.content, content + '\r\n' + note)
+  assert.deepEqual(blockIds(mixed), [a, b, c])
+  assert.equal(expandBlocks(mixed), expandBlocks(content) + '\r\n' + note)
+  assert.equal(expandBlocks(mixed, article.blocks), expandBlocks(content, draft.blocks) + '\r\n' + note)
 })
 
 test('读者按最新权限查看源码和导出，跳过未授权和未解锁的块，版本变化须刷新', async t => {

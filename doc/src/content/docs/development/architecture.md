@@ -33,7 +33,7 @@ Wiki 用 React 提供阅读和编辑界面，Go 负责权限校验、业务规�
 
 ## 加密块的存储与访问
 
-主文档的 `wiki.documents.content` 用单独一行 `:::wiki-block{UUID}` 标记插入位置。`wiki.document_blocks` 保存所属文档 ID、明文 Markdown、权限模式和访问密码的 bcrypt 哈希。`wiki.document_block_users` 按块 ID 和用户 ID 保存授权关系，用户改名不影响授权。删除文档会级联删除块及其授权记录。
+主文档的 `wiki.documents.content` 用单独一行 `:::secret{UUID}` 标记插入位置。旧版 `:::wiki-block{UUID}` 仍可读取，保存时自动转换为 `:::secret{UUID}`，无需迁移数据库。`wiki.document_blocks` 保存所属文档 ID、明文 Markdown、权限模式和访问密码的 bcrypt 哈希。`wiki.document_block_users` 按块 ID 和用户 ID 保存授权关系，用户改名不影响授权。删除文档会级联删除块及其授权记录。
 
 - **保存。** 只有作者可写。服务端检查占位符与块一一对应，锁定文档行后，在同一事务中同步块、授权关系和主文档。删除最后一块时要显式提交 `blocks: []`。省略该字段无法覆盖已有加密块的文档。
 - **读取。** `GET /api/documents/{id}/blocks` 先检查手册、上级文档和当前文档的访问权限，再返回当前用户可见的块和文档版本。作者可读全部块及授权名单。其他读者看不到私密块和未获授权的指定用户块。未解锁的密码块只返回 ID 和权限模式。前端核对版本，避免把新块拼到旧正文上。

@@ -15,14 +15,24 @@ import (
 
 const blockUUID = `[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`
 
-var blockMarker = regexp.MustCompile(`(?m)^[ \t]*:::wiki-block\{(` + blockUUID + `)\}[ \t]*\r?$`)
+var blockMarker = regexp.MustCompile(`(?m)^[ \t]*:::(?:secret|wiki-block)\{(` + blockUUID + `)\}[ \t]*(?P<cr>\r?)$`)
 var validBlockID = regexp.MustCompile("^" + blockUUID + "$")
 
-func stripBlockMarkers(content string) string {
+// 旧文档随保存升级。只替换完整占位行里的名称，保留行内空白和换行符。
+func normalizeBlockMarkers(content string) string {
 	if !strings.Contains(content, ":::wiki-block{") {
 		return content
 	}
-	return blockMarker.ReplaceAllString(content, "")
+	return blockMarker.ReplaceAllStringFunc(content, func(line string) string {
+		return strings.Replace(line, ":::wiki-block{", ":::secret{", 1)
+	})
+}
+
+func stripBlockMarkers(content string) string {
+	if !strings.Contains(content, ":::") {
+		return content
+	}
+	return blockMarker.ReplaceAllString(content, "$cr")
 }
 
 type BlockDraft struct {
@@ -152,7 +162,7 @@ func registerBlocks(api, member huma.API, db *gorm.DB, unlock func(context.Conte
 
 // 只允许一对一的占位符和块。正文的 ID 只负责排版，不是访问凭据。
 func validateBlocks(d EditDocument) error {
-	if len(d.Blocks) == 0 && !strings.Contains(d.Content, ":::wiki-block{") {
+	if len(d.Blocks) == 0 && !strings.Contains(d.Content, ":::") {
 		return nil
 	}
 	ids := make(map[string]bool)

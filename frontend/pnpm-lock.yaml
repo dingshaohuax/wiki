@@ -5,7 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
-  '@dingshaohuax/md-editor@0.0.18': 0701d334273e7ceb7e58b5d3e878f1f7ff974c5aa30accae58c49b1984cd550c
+  '@dingshaohuax/md-editor@0.0.18': fa39e963afdda832a57308a9a938f23f17042660064ea13ef0163360267c5d18
 
 importers:
 
@@ -34,7 +34,7 @@ importers:
         version: 6.44.3
       '@dingshaohuax/md-editor':
         specifier: 0.0.18
-        version: 0.0.18(patch_hash=0701d334273e7ceb7e58b5d3e878f1f7ff974c5aa30accae58c49b1984cd550c)(d45b19322145d532e6af3c27d0204923)
+        version: 0.0.18(patch_hash=fa39e963afdda832a57308a9a938f23f17042660064ea13ef0163360267c5d18)(d45b19322145d532e6af3c27d0204923)
       '@dnd-kit/dom':
         specifier: 0.5.3
         version: 0.5.3
@@ -1838,7 +1838,7 @@ snapshots:
       style-mod: 4.1.5
       w3c-keyname: 2.2.8
 
-  '@dingshaohuax/md-editor@0.0.18(patch_hash=0701d334273e7ceb7e58b5d3e878f1f7ff974c5aa30accae58c49b1984cd550c)(d45b19322145d532e6af3c27d0204923)':
+  '@dingshaohuax/md-editor@0.0.18(patch_hash=fa39e963afdda832a57308a9a938f23f17042660064ea13ef0163360267c5d18)(d45b19322145d532e6af3c27d0204923)':
     dependencies:
       '@base-ui/react': 1.9.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@floating-ui/dom': 1.8.0

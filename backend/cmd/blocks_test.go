@@ -36,7 +36,7 @@ func TestDocumentBlocks(t *testing.T) {
 	const usersID = "33333333-3333-4333-8333-333333333333"
 	const unlock = path + "/" + passwordID + "/unlock"
 	const asset = "/api/assets/doc-1/" + assetHash + "_20261215-173025_test.png"
-	const content = ":::wiki-block{" + privateID + "}\n\n公开内容\n\n:::wiki-block{" + passwordID + "}\n\n:::wiki-block{" + usersID + "}"
+	const content = " \t:::secret{" + privateID + "}\t \r\n\r\n公开内容\n\n:::secret{" + passwordID + "}\n\n:::secret{" + usersID + "}"
 	const secret = "## 密码内容\n\n| A | B |\n|---|---|\n| 1 | 2 |"
 	blocks := []library.BlockDraft{
 		{ID: privateID, Content: "私密内容 ![](" + asset + ")", Permission: "hidden"},
@@ -56,7 +56,12 @@ func TestDocumentBlocks(t *testing.T) {
 	}
 	request("POST", "documents", `{"title":"测试","content":"初稿"}`, writer, 201)
 	request("PUT", doc, payload(1), admin, 409)
-	request("PUT", doc, payload(1), writer, 200)
+	mixed := strings.Replace(payload(1), ":::secret{", ":::wiki-block{", 1)
+	saved := request("PUT", doc, mixed, writer, 200)
+	var result library.Document
+	if err := json.Unmarshal(saved.Body.Bytes(), &result); err != nil || result.Content != content {
+		t.Fatalf("保存时未规范化旧占位符或改变了空白：%q %v", result.Content, err)
+	}
 	request("PUT", doc, payload(1), writer, 409)
 	request("GET", path, "", reader, 404)
 	request("POST", unlock, `{"password":"block-secret"}`, nil, 404)
@@ -94,12 +99,12 @@ func TestDocumentBlocks(t *testing.T) {
 		body := request("GET", uri, "", nil, 200).Body.String()
 		if strings.Contains(body, "私密内容") || strings.Contains(body, "密码内容") ||
 			strings.Contains(body, "指定内容") || strings.Contains(body, asset) ||
-			(uri == "documents/recent" && strings.Contains(body, "wiki-block")) {
+			strings.Contains(body, ":::wiki-block{") || (uri == "documents/recent" && strings.Contains(body, ":::secret{")) {
 			t.Fatalf("%s 泄露受限内容或摘要中显示了占位符：%s", uri, body)
 		}
 	}
 	page, err := library.PublicArticlePage(tx, "1", "")
-	if err != nil || strings.Contains(page.HTML, "wiki-block") || page.Description() != "公开内容" {
+	if err != nil || strings.Contains(page.HTML, ":::secret{") || strings.Contains(page.HTML, ":::wiki-block{") || page.Description() != "公开内容" {
 		t.Fatalf("首屏 HTML 或摘要展示了占位符：%s %v", page.HTML, err)
 	}
 	request("GET", asset, "", nil, 503) // 附件随文档可读，测试未配置文件服务。
