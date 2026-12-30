@@ -190,6 +190,10 @@ func validateBlocks(d EditDocument) error {
 
 // 调用方已按作者和版本锁定父文档。仅修改发生变化的块，保留未改动的密码和凭据。
 func syncBlocks(tx *gorm.DB, documentID int64, blocks []BlockDraft) (bool, error) {
+	if len(blocks) == 0 {
+		result := tx.Exec("DELETE FROM document_blocks WHERE document_id = ?", documentID)
+		return result.RowsAffected > 0, result.Error
+	}
 	type storedBlock struct {
 		ID, Content, Permission, ViewPwd string
 		UserIDs                          []int64 `gorm:"serializer:json"`

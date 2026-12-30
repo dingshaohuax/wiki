@@ -9,7 +9,7 @@ import { Tag, styleTags, tags } from '@lezer/highlight'
 import { GFM } from '@lezer/markdown'
 import { useImperativeHandle, useLayoutEffect, useRef, type Ref } from 'react'
 import { createSourceSearchPanel, sourceSearchKeymap } from './source-search-panel'
-import { sameSource, sourceDocument, type SourceBlock, type SourceValue } from './sourceBlocks'
+import { sameSource, sourceDocument, type SourceValue } from './sourceBlocks'
 import type { AssetEdit } from '../assetCopy'
 import { findDocumentAssets } from '../pastedAssets'
 import './source-editor.css'
@@ -25,7 +25,7 @@ type SourceEditorProps = SourceValue & {
   readOnly?: boolean
   appearance?: keyof typeof themes
   hidden?: boolean
-  onChange?: (readMarkdown: () => string, blocks?: SourceBlock[]) => void
+  onChange?: (value: SourceValue) => void
   onCompositionStart?: () => void
   onCompositionEnd?: () => void
   ref?: Ref<SourceEditorHandle>
@@ -113,7 +113,7 @@ export default function SourceEditor(props: SourceEditorProps) {
       // 暂存不可变快照，父组件回传同一份内容时保留光标和撤销栈。
       const value = source.read(state)
       snapshot = value
-      latest.current.onChange?.(() => value.markdown, value.blocks)
+      latest.current.onChange?.(value)
     }
 
     function captureFinishedComposition() {

@@ -52,7 +52,7 @@ go -C backend test -race ./...
 
 ### 验证加密块
 
-[`blocks.test.mjs`](https://github.com/dingshaohuax/wiki/blob/main/frontend/tests/blocks.test.mjs) 和 [`sourceBlocks.test.mjs`](https://github.com/dingshaohuax/wiki/blob/main/frontend/tests/sourceBlocks.test.mjs) 验证源码编辑边界、撤销和按权限导出。配置测试库后，运行 `go -C backend test ./cmd -run '^TestDocumentBlocks$' -count=1` 可单独验证用户授权、改密、版本冲突、事务回滚、首屏和附件访问。
+[`blocks.test.mjs`](https://github.com/dingshaohuax/wiki/blob/main/frontend/tests/blocks.test.mjs) 和 [`sourceBlocks.test.mjs`](https://github.com/dingshaohuax/wiki/blob/main/frontend/tests/sourceBlocks.test.mjs) 验证源码编辑、撤销重做和按权限导出。配置测试库后，运行 `go -C backend test ./cmd -run '^TestDocumentBlocks$' -count=1` 可单独验证用户授权、改密、删除全部块、版本冲突、事务回滚、首屏和附件访问。
 
 手动验收时，在公开文档内分别插入仅自己可见、密码访问和指定用户可见的块。用作者、获授权用户和匿名访客打开同一文档，检查只有作者能编辑。输入密码前后分别查看只读源码、下载 Markdown 和 ZIP，确认内容与当时能阅读的部分一致。再修改密码、撤销授权并刷新，检查旧凭据和已撤销的授权均已失效。
 

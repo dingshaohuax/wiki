@@ -970,11 +970,6 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
             }}>
             <DocumentEditor key={visualKey} article={article} theme={appearance} reveal={reveal}
               update={mode === 'write' ? updateBlock : undefined}
-              onInvalidBlocks={() => {
-                setMode('source')
-                setSourceLoaded(true)
-                setOperation({ state: 'error', message: '加密块需要独立显示。请检查并移除包住整块的代码围栏、注释或其他容器。' })
-              }}
               onUpload={mode === 'write' ? (file, signal) => uploadFile(article.id, file, signal) : undefined}
               renderUploadError={renderUploadError}
               renderAssetActions={assetAction}
@@ -989,11 +984,9 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
             <SourceEditor appearance={appearance} ref={source ? connectSource : undefined} markdown={article.content}
               blocks={article.blocks?.map(({ id, content }) => ({ id, content: content ?? '' }))}
               hidden={!source} readOnly={!source} onCompositionStart={compositionStart} onCompositionEnd={compositionEnd}
-              onChange={(read, changes) => {
+              onChange={({ markdown, blocks }) => {
                 sourceChanged.current = true
-                const contents = new Map(changes?.map(b => [b.id, b.content]))
-                const blocks = article.blocks?.map(b => contents.has(b.id) ? { ...b, content: contents.get(b.id) } : b)
-                update({ content: read(), blocks })
+                update({ content: markdown, sourceBlocks: blocks ?? [] })
               }} />
           </Suspense>}
         </div>

@@ -124,8 +124,13 @@ func TestDocumentBlocks(t *testing.T) {
 		t.Fatal("无修改保存造成旧凭据失效")
 	}
 
-	// 旧版客户端、跨文档复用 UUID、无效授权均不得覆盖或删除原文档的块。
-	request("PUT", doc, `{"version":2,"title":"旧窗口","content":"旧版本"}`, writer, 409)
+	// 省略 blocks 也要验证作者、版本和正文中仍保留的引用。
+	request("PUT", doc, `{"version":1,"title":"旧窗口","content":"旧版本"}`, writer, 409)
+	request("PUT", doc, `{"version":2,"title":"测试","content":"公开内容"}`, reader, 409)
+	request("PUT", doc, `{"version":2,"title":"测试","content":":::secret{`+privateID+`}"}`, writer, 422)
+	read(writer, 2, 3)
+
+	// 跨文档复用 UUID、无效授权均不得覆盖或删除原文档的块。
 	request("POST", "documents", `{"title":"另一篇","content":""}`, writer, 201)
 	request("PUT", "documents/2", payload(1), writer, 409)
 	request("POST", "documents/2/blocks/"+passwordID+"/unlock", `{"password":"block-secret"}`, writer, 404)
@@ -152,10 +157,18 @@ func TestDocumentBlocks(t *testing.T) {
 		t.Fatal("文档密码不应解锁块")
 	}
 	request("POST", unlock, `{"password":"changed"}`, articleToken, 204)
-	request("PUT", doc, `{"title":"测试","content":"公开内容","version":3,"blocks":[]}`, writer, 200)
+	request("PUT", doc, `{"title":"测试","content":"公开内容","version":3}`, writer, 200)
 	read(writer, 4, 0)
 	var remaining int64
 	if err := tx.Table("document_block_users").Count(&remaining).Error; err != nil || remaining != 0 {
 		t.Fatalf("删除块后授权记录未清理：%d %v", remaining, err)
 	}
+	// 主文档已无有效引用，清理残留块也要递增版本。重复保存空数组不再增版。
+	if err := tx.Exec("INSERT INTO document_blocks (id, document_id) VALUES (?, 1)", privateID).Error; err != nil {
+		t.Fatal(err)
+	}
+	request("PUT", doc, `{"title":"测试","content":"公开内容","version":4}`, writer, 200)
+	read(writer, 5, 0)
+	request("PUT", doc, `{"title":"测试","content":"公开内容","version":5,"blocks":[]}`, writer, 200)
+	read(writer, 5, 0)
 }

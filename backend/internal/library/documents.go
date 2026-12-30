@@ -233,7 +233,6 @@ func saveDocument(db *gorm.DB, id int64, d EditDocument) (Document, error) {
 	}
 	html := documentHTML(d.Content)
 	changed := huma.Error409Conflict("文档已在别处修改或删除，请保留当前内容并刷新")
-	// 旧客户端未提交 blocks 时，禁止覆盖已有加密块的文档。
 	save := func(tx *gorm.DB, blocksChanged bool) error {
 		result := tx.Raw(`UPDATE documents
 				SET title = new_title, content = new_content,
@@ -243,33 +242,34 @@ func saveDocument(db *gorm.DB, id int64, d EditDocument) (Document, error) {
 				FROM (VALUES (?, ?, ?::boolean)) AS draft(new_title, new_content, blocks_changed)
 				WHERE id = ? AND version = ? AND user_id = ?
 					AND (? OR NOT EXISTS (SELECT FROM document_blocks WHERE document_id = documents.id))`+returningSummary,
-			html, time.Now(), title, d.Content, blocksChanged, id, d.Version, userID, d.Blocks != nil).
+			html, time.Now(), title, d.Content, blocksChanged, id, d.Version, userID, len(d.Blocks) != 0).
 			Scan(&doc.DocumentSummary)
 		if result.Error == nil && result.RowsAffected == 0 {
 			return changed
 		}
 		return result.Error
 	}
-	var err error
-	if d.Blocks == nil {
-		err = save(db, false)
-	} else {
-		err = db.Transaction(func(tx *gorm.DB) error {
-			lock := tx.Raw("SELECT id FROM documents WHERE id = ? AND version = ? AND user_id = ? FOR UPDATE",
-				id, d.Version, userID).Scan(&doc.ID)
-			if lock.Error != nil {
-				return lock.Error
-			}
-			if lock.RowsAffected == 0 {
-				return changed
-			}
-			blocksChanged, err := syncBlocks(tx, id, d.Blocks)
-			if err != nil {
-				return err
-			}
-			return save(tx, blocksChanged)
-		})
+	// 省略 blocks 与空数组等价。普通文档一次更新即可，库里还有块时再锁行清理。
+	if len(d.Blocks) == 0 {
+		if err := save(db, false); !errors.Is(err, changed) {
+			return doc, err
+		}
 	}
+	err := db.Transaction(func(tx *gorm.DB) error {
+		lock := tx.Raw("SELECT id FROM documents WHERE id = ? AND version = ? AND user_id = ? FOR UPDATE",
+			id, d.Version, userID).Scan(&doc.ID)
+		if lock.Error != nil {
+			return lock.Error
+		}
+		if lock.RowsAffected == 0 {
+			return changed
+		}
+		blocksChanged, err := syncBlocks(tx, id, d.Blocks)
+		if err != nil {
+			return err
+		}
+		return save(tx, blocksChanged)
+	})
 	return doc, err
 }
 

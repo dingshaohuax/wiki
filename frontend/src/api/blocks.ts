@@ -3,9 +3,20 @@ import { request, type Article, type DocumentBlock } from './wiki.ts'
 const blockLine = /^[ \t]*:::secret\{([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})\}[ \t]*$/
 export const blockMarker = new RegExp(blockLine.source, 'gm')
 
+function newBlockId() {
+  if (crypto.randomUUID) return crypto.randomUUID()
+  // 局域网 HTTP 下没有 randomUUID。
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  bytes[6] = (bytes[6] & 15) | 64
+  bytes[8] = (bytes[8] & 63) | 128
+  const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-')
+}
+
 export const secretBlock = {
   name: 'secret',
   unique: true,
+  create: newBlockId,
   parse: (line: string) => blockLine.exec(line)?.[1] ?? null,
   serialize: (id: string) => `:::secret{${id}}`,
 }
@@ -50,17 +61,25 @@ export async function visibleArticle(article: Article, signal?: AbortSignal): Pr
   return { ...doc, content: expandBlocks(doc.content, blocks), visible: false }
 }
 
-// 可视化撤销可能还原已经删除的引用，保留同一编辑会话中的内容，按私密块恢复。
-export function syncBlockRefs(markdown: string, blocks: DocumentBlock[] | undefined, removed: Map<string, string>) {
+// 源码中的剪切、移动按 ID 关联权限，整块复制得到独立的私密块。
+export function syncBlockRefs(markdown: string, blocks: DocumentBlock[] | undefined, removed: Map<string, DocumentBlock>,
+  source?: { id: string; content: string }[]) {
   if (!blocks && !markdown.includes(':::secret{')) return
-  const ids = blockIds(markdown)
+  const ids = source?.map(block => block.id) ?? blockIds(markdown)
   const byId = new Map(blocks?.map(block => [block.id, block]))
+  if (blocks?.length === ids.length && ids.every((id, i) =>
+    blocks[i].id === id && (!source || blocks[i].content === source[i].content))) return blocks
   const active = new Set(ids)
-  if (ids.length === byId.size && ids.length === active.size && ids.every(id => byId.has(id))) return blocks
   for (const [id, block] of byId) {
-    if (!active.has(id)) removed.set(id, block.content ?? '')
+    if (!active.has(id)) removed.set(id, source ? block : { id, permission: 'hidden', content: block.content })
   }
-  return ids.map(id => byId.get(id) ?? { id, permission: 'hidden' as const, content: removed.get(id) ?? '' })
+  return ids.map((id, i) => {
+    const previous = byId.get(id) ?? removed.get(id)
+    removed.delete(id)
+    const content = source?.[i].content ?? previous?.content ?? ''
+    if (!previous) return { id, permission: 'hidden' as const, content }
+    return previous.content === content ? previous : { ...previous, content }
+  })
 }
 
 export function blockPayload(blocks?: DocumentBlock[]) {

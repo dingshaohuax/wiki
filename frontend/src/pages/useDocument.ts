@@ -1,9 +1,10 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { blockPayload, syncBlockRefs } from '../api/blocks'
 import { request, type Article, type DocumentBlock } from '../api/wiki'
+import type { SourceBlock } from '../components/source/sourceBlocks'
 
 export const untitled = '未命名文档'
-type Changes = Partial<Pick<Article, 'title' | 'content' | 'blocks'>>
+type Changes = Partial<Pick<Article, 'title' | 'content' | 'blocks'>> & { sourceBlocks?: SourceBlock[] }
 export type SaveState =
   | { state: 'pending' }
   | { state: 'saving'; mode: 'auto' | 'manual' }
@@ -20,7 +21,7 @@ export default function useDocument(onSaved: (article: Article) => void) {
   const failure = status?.state === 'error' ? status : undefined
   const saving = status?.state === 'saving'
   const [composing, setComposing] = useState(false)
-  const removed = useRef(new Map<string, string>())
+  const removed = useRef(new Map<string, DocumentBlock>())
   const draft = useRef<Article>(undefined)
   const confirmed = useRef<Article>(undefined)
   const pending = useRef<Promise<boolean>>(null)
@@ -41,10 +42,10 @@ export default function useDocument(onSaved: (article: Article) => void) {
       !pending.current && !changed(draft.current, confirmed.current)) open(next)
   }
 
-  function update(changes: Changes) {
+  function update({ sourceBlocks, ...changes }: Changes) {
     if (!draft.current) return
     const next = { ...draft.current, ...changes }
-    if (changes.content !== undefined) next.blocks = syncBlockRefs(next.content, next.blocks, removed.current)
+    if (changes.content !== undefined) next.blocks = syncBlockRefs(next.content, next.blocks, removed.current, sourceBlocks)
     draft.current = next
     setArticle(next)
     if (failure && !changed(next, confirmed.current)) setStatus(undefined)
@@ -57,6 +58,10 @@ export default function useDocument(onSaved: (article: Article) => void) {
 
   async function write(snapshot: Article, manual: boolean) {
     const { id, title, content, version } = snapshot
+    // 已提交删除的块不再有密码哈希，之后粘贴或撤销时按私密块恢复。
+    for (const [id, block] of removed.current) {
+      if (block.permission === 'password' && !block.password) removed.current.set(id, { id, content: block.content, permission: 'hidden' })
+    }
     setStatus({ state: 'saving', mode: manual ? 'manual' : 'auto' })
     try {
       const saved = await request<Article>(`/api/documents/${id}`, 'PUT', {
