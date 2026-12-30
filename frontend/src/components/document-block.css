@@ -28,7 +28,6 @@
 .wiki-block .block-bar > span { margin-right: 5px; }
 .wiki-block .block-bar button { padding: 0 6px; min-height: 32px; border-radius: 6px; color: inherit; }
 .wiki-block .block-bar button:hover { background: var(--playground-hover); color: var(--accent); }
-.wiki-block .block-bar .block-remove:hover { color: var(--playground-danger-text); }
 .wiki-block :is(.block-bar, .block-title) svg { font-size: 15px; }
 .wiki-block .block-body { padding: 0.75rem 15px; white-space: pre-wrap; }
 .reader-body [contenteditable=true] .block-body { min-height: 3.75rem; }

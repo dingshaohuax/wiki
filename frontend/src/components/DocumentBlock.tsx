@@ -1,7 +1,7 @@
 import { createContext, memo, use, useEffect, useRef, useState, type ComponentProps } from 'react'
 import { createPortal } from 'react-dom'
 import Editor, { EditorDialog, type CustomBlockDefinition, type CustomContainerRenderProps } from '@dingshaohuax/md-editor'
-import { LuCheck, LuChevronDown, LuEyeOff, LuLockKeyhole, LuSearch, LuTrash2, LuUsers, LuX } from 'react-icons/lu'
+import { LuCheck, LuChevronDown, LuEyeOff, LuLockKeyhole, LuSearch, LuUsers, LuX } from 'react-icons/lu'
 import { request, type Article, type BlockUser, type DocumentBlock } from '../api/wiki'
 import { loadBlocks, secretBlock, visualBlockMarkdown } from '../api/blocks'
 import type { RichEditor } from '../pages/readerNavigation'
@@ -156,7 +156,7 @@ const LockedBlock = memo(function LockedBlock({ article, id, reveal }: Pick<Bloc
   </form>
 })
 
-function Block({ attrs: { id }, remove, children, editable }: CustomContainerRenderProps) {
+function Block({ attrs: { id }, children, editable }: CustomContainerRenderProps) {
   const ctx = use(BlockContext)!
   const [settings, setSettings] = useState(false)
   const block = ctx.article.blocks?.find(b => b.id === id)
@@ -168,12 +168,10 @@ function Block({ attrs: { id }, remove, children, editable }: CustomContainerRen
     {locked ? <LockedBlock article={ctx.article} id={id} reveal={ctx.reveal} /> :
       <div className="block-bar" contentEditable={false}>
         <div className="block-title"><LuLockKeyhole />加密块</div>
-        {update ? <>
+        {update ?
           <button type="button" className="block-access" aria-label={`加密块权限，${label}`} aria-haspopup="dialog" onClick={() => setSettings(true)}>
             <Icon />{label}{block?.permission === 'users' && `（${block.users?.length}）`}<LuChevronDown />
-          </button>
-          <button type="button" className="block-remove" title="删除加密块" aria-label="删除加密块" onClick={() => remove()}><LuTrash2 /></button>
-        </> : <span>{block?.permission === 'password' ? '已解锁' : label}</span>}
+          </button> : <span>{block?.permission === 'password' ? '已解锁' : label}</span>}
       </div>}
     <div className="block-body" aria-label="加密块正文" hidden={locked}>{children}</div>
     {update && block && settings && createPortal(

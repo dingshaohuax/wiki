@@ -84,7 +84,7 @@ git diff --stat dfc627c...HEAD
 ### 前端与编辑器
 
 - [Reader.tsx](frontend/src/pages/Reader.tsx) 和 [ArticleReader.tsx](frontend/src/pages/ArticleReader.tsx) 覆盖手册和独立阅读入口。[blocks.ts](frontend/src/api/blocks.ts) 负责识别引用、加载、展开和构造请求。[useDocument.ts](frontend/src/pages/useDocument.ts) 统一管理正文、块草稿、自动保存与版本。解锁只刷新只读内容。
-- [DocumentBlock.tsx](frontend/src/components/DocumentBlock.tsx) 通过 `@dingshaohuax/md-editor@0.0.22` 的 `customBlocks` 注册 `secret` 容器，设置 `content: 'markdown'`。整篇文档共用一个可视化编辑器。作者点垃圾桶立即删除整块，无需确认。
+- [DocumentBlock.tsx](frontend/src/components/DocumentBlock.tsx) 通过 `@dingshaohuax/md-editor@0.0.22` 的 `customBlocks` 注册 `secret` 容器，设置 `content: 'markdown'`。整篇文档共用一个可视化编辑器。作者可从加密块标题旁的六点菜单选择「删除」，直接删除整块。
 - [richBlocks.ts](frontend/src/components/richBlocks.ts) 在主文档解析出空容器后，按 ID 填入可读正文。密码解锁后原地更新，不重建编辑器。保存时先把容器拆成单行引用和独立块正文，再分别序列化，避免块内文字混入主文档。
 - Wiki 实现 `create` 和 `onDuplicate`，为新块和整块副本分配独立 UUID，默认仅自己可见。同一文档内剪切移动保留 ID 和权限。剪切密码块后若删除已保存，原密码哈希已清除，再粘贴按仅自己可见恢复。
 - [sourceBlocks.ts](frontend/src/components/source/sourceBlocks.ts) 在 CodeMirror 中使用编辑器原生容器语法。开始行是 `:::secret{id="uuid"}` 或 `:::secret{#uuid}`，结束行是 `:::`。块内正文可能提前结束容器时，自动加宽两端围栏。保存时拆回单行引用和独立块正文。作者直接修改或删除围栏时不拦截、不弹窗。留在块外的文字会作为普通正文自动保存，按文档权限可见。
