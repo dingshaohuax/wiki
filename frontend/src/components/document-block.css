@@ -30,6 +30,9 @@
 .wiki-block .block-bar button:hover { background: var(--playground-hover); color: var(--accent); }
 .wiki-block :is(.block-bar, .block-title) svg { font-size: 15px; }
 .wiki-block .block-body { padding: 0.75rem 15px; white-space: pre-wrap; }
+.reader-body [contenteditable=true] .wiki-block > :is(.block-bar, .block-body) {
+  padding-inline-start: var(--md-editor-child-inset, 15px);
+}
 .reader-body [contenteditable=true] .block-body { min-height: 3.75rem; }
 .reader-body [contenteditable=true] .md-editor-custom-container-body > p:only-child:has(> br:only-child)::before {
   content: "在这里输入加密内容…";
