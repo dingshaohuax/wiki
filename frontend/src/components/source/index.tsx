@@ -9,7 +9,7 @@ import { Tag, styleTags, tags } from '@lezer/highlight'
 import { GFM } from '@lezer/markdown'
 import { useImperativeHandle, useLayoutEffect, useRef, type Ref } from 'react'
 import { createSourceSearchPanel, sourceSearchKeymap } from './source-search-panel'
-import { sameSource, sourceDocument, type SourceValue } from './sourceBlocks'
+import { sourceDocument, type SourceValue } from './sourceBlocks'
 import type { AssetEdit } from '../assetCopy'
 import { findDocumentAssets } from '../pastedAssets'
 import './source-editor.css'
@@ -21,7 +21,8 @@ export type SourceEditorHandle = {
   assetEdit(id: number, paste?: ClipboardEvent): AssetEdit | undefined
 }
 
-type SourceEditorProps = SourceValue & {
+type SourceEditorProps = {
+  markdown: string
   readOnly?: boolean
   appearance?: keyof typeof themes
   hidden?: boolean
@@ -77,15 +78,14 @@ export default function SourceEditor(props: SourceEditorProps) {
   const active = useRef<{
     view: EditorView
     captureFinishedComposition(): void
-    sync(value: SourceValue | undefined, readOnly: boolean, appearance: keyof typeof themes): void
+    sync(markdown: string | undefined, readOnly: boolean, appearance: keyof typeof themes): void
   }>(null)
   const latest = useRef(props)
 
   useLayoutEffect(() => {
-    const changed = !hidden && (latest.current.hidden || props.markdown !== latest.current.markdown ||
-      props.blocks !== latest.current.blocks)
+    const changed = !hidden && (latest.current.hidden || props.markdown !== latest.current.markdown)
     latest.current = props
-    active.current?.sync(changed ? props : undefined, readOnly, appearance)
+    active.current?.sync(changed ? props.markdown : undefined, readOnly, appearance)
   }, [props])
 
   useLayoutEffect(() => {
@@ -112,7 +112,7 @@ export default function SourceEditor(props: SourceEditorProps) {
     function reportChange(state: EditorState) {
       // 暂存不可变快照，父组件回传同一份内容时保留光标和撤销栈。
       const value = source.read(state)
-      snapshot = value
+      snapshot = value.markdown
       latest.current.onChange?.(value)
     }
 
@@ -284,8 +284,8 @@ export default function SourceEditor(props: SourceEditorProps) {
       })
     }
 
-    let snapshot: SourceValue = initial
-    let source = sourceDocument(initial)
+    let snapshot = initial.markdown
+    let source = sourceDocument(snapshot)
     const view = new EditorView({ parent, state: createState(initial.readOnly, initial.appearance) })
 
     editorWindow.addEventListener('resize', revealCaretAboveKeyboard)
@@ -307,10 +307,10 @@ export default function SourceEditor(props: SourceEditorProps) {
     active.current = {
       view,
       captureFinishedComposition,
-      sync(value, readOnly, appearance) {
-        if (value && !sameSource(value, snapshot)) {
-          source = sourceDocument(value)
-          snapshot = value
+      sync(markdown, readOnly, appearance) {
+        if (markdown !== undefined && markdown !== snapshot) {
+          source = sourceDocument(markdown)
+          snapshot = markdown
           view.setState(createState(readOnly, appearance))
           openSearchPanel(view)
         } else {

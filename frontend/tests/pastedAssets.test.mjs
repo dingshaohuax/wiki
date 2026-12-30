@@ -212,37 +212,30 @@ test('整篇转换只改原文图片地址，预检期间编辑过的正文不�
   assert.equal(edit.apply(urls), false)
 })
 
-test('普通正文和各加密块独立换址，仅回传块 ID 和原格式正文', t => {
+test('直接在完整 Markdown 中转存正文和块中资源，保留分隔行和原格式', t => {
   globalThis.location = { origin }
   t.after(() => { delete globalThis.location })
   const editor = { isEditable: true, state: { doc: {} } }
   const first = 'ec25f80b-094d-4852-a534-1aff74b38d81'
   const second = 'ec25f80b-094d-4852-a534-1aff74b38d82'
-  const refs = `:::secret{${first}}\r\n\r\n:::secret{${second}}`
   const image = `<!-- 备注 -->\r\n\r\n![图](${source}#detail)`
   const file = `[资料](${other} "attachment")`
+  const refs = `:::secret{id="${first}"}\r\n${image}\r\n:::\r\n\r\n:::secret{id="${second}"}\r\n${file}\r\n:::`
   const article = { id: 7, content: refs, blocks: [
-    { id: first, content: image, permission: 'password', password: 'private' },
-    { id: second, content: file, permission: 'users', users: [{ id: 9 }] },
+    { id: first, permission: 'password', password: 'private' },
+    { id: second, permission: 'users', users: [{ id: 9 }] },
   ] }
   assert.equal(hasDocumentAssets(article, origin), true)
-  assert.equal(hasDocumentAssets({ ...article, blocks: [] }, origin), false)
+  assert.equal(hasDocumentAssets({ ...article, content: '' }, origin), false)
   const content = image + '\n\n' + refs
-  assert.equal(hasDocumentAssets({ id: 7, content }, origin), true)
   const urls = new Map([[source, target], [other, other.replace('doc-4', 'doc-7')]])
-  const edit = existingRichAssets(editor, { ...article, content }, (markdown, blocks) => {
-    assert.equal(markdown, content.replace(source, target))
-    assert.deepEqual(blocks, [
-      { id: first, content: image.replace(source, target) },
-      { id: second, content: file.replace(other, urls.get(other)) },
-    ])
+  const edit = existingRichAssets(editor, { ...article, content }, markdown => {
+    assert.equal(markdown, content.replaceAll(source, target).replace(other, urls.get(other)))
     return true
   })
   assert.deepEqual(edit.sources.map(asset => asset.source), [source, source, other])
   assert.equal(edit.apply(urls), true)
   assert.equal(existingRichAssets(editor, article, () => false).apply(urls), false)
-  const incomplete = { ...article, blocks: [article.blocks[0], { id: second, permission: 'password' }] }
-  assert.equal(existingRichAssets(editor, incomplete, assert.fail).apply(urls), false)
 })
 
 test('仅转换获准复制的图片，保留相同地址的普通链接、标题、URL 后缀和混合换行', () => {

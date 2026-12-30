@@ -96,7 +96,7 @@ export function MobileOutline({ open, onToggle, heading, compact }: {
 export function ReaderMeta({ article, voteButton }: { article: Article; voteButton?: RefObject<HTMLButtonElement | null> }) {
   return <div className="reader-meta">
     <LuClock3 />更新于 {new Date(article.updatedAt).toLocaleDateString('zh-CN')}
-    <span>{expandBlocks(article.content, article.blocks).replace(/\s/g, '').length} 字</span>
+    <span>{(expandBlocks(article) ?? '').replace(/\s/g, '').length} 字</span>
     {voteButton && <button ref={voteButton} type="button" className="artalk-page-vote-up" hidden>
       <LuThumbsUp aria-hidden="true" />
       <span className="like">点赞</span><span className="liked">已赞</span>

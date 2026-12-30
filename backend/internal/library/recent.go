@@ -53,7 +53,7 @@ func registerRecentDocuments(api huma.API, db *gorm.DB) {
 			q = PublicDocuments(q)
 		}
 		q = q.Select(`documents.id, documents.title, slug, documents.created_at, documents.updated_at, u.username,
-			left(content, 16384) AS excerpt, b.title AS book_title, b.path AS book_path, b.cover AS book_cover,
+			left(content, 16384 + 48) AS excerpt, b.title AS book_title, b.path AS book_path, b.cover AS book_cover,
 			(SELECT name FROM categories WHERE id = coalesce(b.category_id, documents.category_id)) AS category_name`)
 		if in.Username != "" {
 			q = q.Where("u.username = ?", in.Username)

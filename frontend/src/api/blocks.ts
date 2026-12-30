@@ -1,8 +1,8 @@
-import { parseMarkdownBlocks, serializeMarkdownBlock } from '@dingshaohuax/md-editor/markdown'
+import { parseMarkdownBlocks } from '@dingshaohuax/md-editor/markdown'
 import { request, type Article, type DocumentBlock } from './wiki.ts'
 
 const blockLine = /^[ \t]*:::secret\{([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})\}[ \t]*$/
-export const blockMarker = new RegExp(blockLine.source, 'gm')
+const blockMarker = new RegExp(blockLine.source, 'gm')
 
 function newBlockId() {
   if (crypto.randomUUID) return crypto.randomUUID()
@@ -34,81 +34,97 @@ export function escapeReferences(text: string) {
   return text.replace(blockMarker, line => line.replace(':::', '\\:::'))
 }
 
-// 只把有权展示的引用转换成空容器。正文在解析后填入对应节点，避免外层
-// 未闭合的代码围栏等语法把私密内容吞进公开段落。
-export function visualBlockMarkdown(markdown: string, blocks?: { id: string }[]) {
-  if (!markdown.includes(':::secret{')) return markdown
-  const visible = new Set(blocks?.map(block => block.id))
-  const lines = markdown.split(/\r\n?|\n/)
-  const shells = new Map<string, string>()
-  const output: string[] = []
-  for (let i = 0; i < lines.length; i++) {
-    const id = blockLine.exec(lines[i])?.[1]
-    if (!id) {
-      output.push(lines[i])
-    } else if (visible.has(id)) {
-      const shell = serializeMarkdownBlock({ name: secretBlock.name, attrs: { id }, content: '' })
-      shells.set(shell, blockReference(id))
-      if (output.at(-1)?.trim()) output.push('')
-      output.push(shell)
-      if (lines[i + 1]?.trim()) output.push('')
-    } else if (!lines[i + 1]?.trim()) i++
+export function secretContainers(markdown: string) {
+  return markdown.includes(':::') && markdown.includes('secret') ? parseMarkdownBlocks(markdown, [secretBlock]) : []
+}
+
+type BlockDocument = Pick<Article, 'content' | 'blocks'>
+type Container = ReturnType<typeof secretContainers>[number]
+
+// 仅按原生解析器识别的顶层容器处理。代码示例、转义行等普通 Markdown 保留原样。
+function project({ content, blocks }: BlockDocument, replace: (node: Container, block: DocumentBlock) => string,
+  plain: (text: string) => string = text => text) {
+  if (!blocks?.length) return plain(content)
+  const byId = new Map(blocks.map(block => [block.id, block]))
+  const used = new Set<string>()
+  const parts: string[] = []
+  let offset = 0
+  for (const node of secretContainers(content)) {
+    const block = byId.get(node.attrs.id)
+    if (!block) continue
+    if (used.has(block.id)) return
+    parts.push(plain(content.slice(offset, node.from)), replace(node, block))
+    used.add(block.id)
+    offset = node.to
   }
-  const text = output.join('\n')
-  // 被代码块等包裹的引用不会成为容器，保持原始单行以便继续编辑和保存。
-  if (!shells.size) return text
-  for (const { raw } of parseMarkdownBlocks(text, [secretBlock])) shells.delete(raw)
-  return shells.size ? output.map(line => shells.get(line) ?? line).join('\n') : text
+  // 预期存在的块未被解析到时，不能把未拆分的正文提交到主文档或剪贴板。
+  if (used.size !== blocks.length) return
+  parts.push(plain(content.slice(offset)))
+  return parts.join('')
 }
 
-export function blockIds(markdown: string) {
-  return Array.from(markdown.matchAll(blockMarker), match => match[1])
+export function withoutBlocks(article: BlockDocument) {
+  return project(article, () => '') ?? ''
 }
 
-export function expandBlocks(markdown: string, blocks: DocumentBlock[] = []) {
-  const byId = new Map(blocks.map(block => [block.id, block.content]))
-  return markdown.replace(blockMarker, (_, id) => byId.get(id) ?? '')
+export function expandBlocks(article: BlockDocument) {
+  return project(article, (node, block) => block.locked ? '' : node.content ?? '')
 }
 
-export async function loadBlocks(article: Article, signal?: AbortSignal): Promise<Article> {
-  if (!blockIds(article.content).length) return article
-  const { blocks, version } = await request<{ blocks: DocumentBlock[]; version: number }>(
-    `/api/documents/${article.id}/blocks`, 'GET', undefined, signal)
-  if (version !== article.version) {
+// 只核对读取结果，避免未闭合的代码围栏把服务端返回的块变成普通正文。
+// 作者在已打开的草稿中删除或修改围栏仍按正常编辑处理。
+export function checkBlockContent(article: BlockDocument) {
+  if (article.blocks?.length && project(article, () => '', () => '') === undefined) {
+    throw new Error('文档中的加密块未能完整加载，请检查 Markdown 围栏。')
+  }
+}
+
+// 解锁或读者导出时使用同一份最新的正文和权限，避免混用两个版本。
+export async function refreshArticle(article: Article, signal?: AbortSignal) {
+  const next = await request<Article>(`/api/documents/${article.id}`, 'GET', undefined, signal)
+  if (next.id !== article.id || next.version !== article.version) {
     throw Object.assign(new Error('文档已更新，请刷新后重试。'), { status: 409 })
   }
-  return { ...article, blocks }
+  checkBlockContent(next)
+  return next
 }
 
-// 作者导出当前草稿。读者点击查看源码或下载时重新向后端确认权限和解锁状态。
-export async function visibleArticle(article: Article, signal?: AbortSignal): Promise<Article> {
-  if (!blockIds(article.content).length) return article
-  const { blocks, ...doc } = article.blocks ? article : await loadBlocks(article, signal)
-  return { ...doc, content: expandBlocks(doc.content, blocks), visible: false }
+// 读者主动查看源码或导出时重新核对权限。作者草稿和刚读取的其他章节直接使用。
+export async function visibleArticle(article: Article, signal?: AbortSignal, refresh = true): Promise<Article> {
+  const source = refresh ? await refreshArticle(article, signal) : article
+  const content = expandBlocks(source)
+  if (content === undefined) throw new Error('加密块与文档内容不一致，请检查块的分隔行。')
+  const { blocks, ...doc } = article
+  return {
+    ...doc, content,
+    visible: doc.visible && source.visible && !source.blocks?.length && !blocks?.length,
+  }
 }
 
-// 两种编辑模式都提供完整块正文。移动和撤销按 ID 恢复权限，副本沿用新块默认权限。
-export function syncBlockRefs(blocks: DocumentBlock[] | undefined, removed: Map<string, DocumentBlock>,
-  source: { id: string; content: string }[] = []) {
-  if (!blocks && !source.length) return
-  if (blocks?.length === source.length && source.every(({ id, content }, i) =>
-    blocks[i].id === id && blocks[i].content === content)) return blocks
+// 只同步权限。移动和撤销按 ID 恢复原来的权限，副本使用新块的默认权限。
+export function syncBlockRefs(blocks: DocumentBlock[] | undefined, removed: Map<string, DocumentBlock>, ids: string[]) {
+  if (!blocks && !ids.length) return
+  if (blocks?.length === ids.length && ids.every((id, i) => blocks[i].id === id)) return blocks
   const byId = new Map(blocks?.map(block => [block.id, block]))
-  const active = new Set(source.map(block => block.id))
+  const active = new Set(ids)
   for (const [id, block] of byId) {
     if (!active.has(id)) removed.set(id, block)
   }
-  return source.map(({ id, content }) => {
+  return ids.map(id => {
     const previous = byId.get(id) ?? removed.get(id)
     removed.delete(id)
-    if (!previous) return { id, permission: 'hidden' as const, content }
-    return previous.content === content ? previous : { ...previous, content }
+    return previous ?? { id, permission: 'hidden' as const }
   })
 }
 
-export function blockPayload(blocks?: DocumentBlock[]) {
-  return blocks?.map(({ id, content, permission, users, password }) => {
-    if (content === undefined) throw new Error('加密块未加载完整，请刷新后重试。')
-    return { id, content, permission, password, userIds: users?.map(user => user.id) }
-  })
+// 两种编辑模式都保留完整 Markdown，只有提交时转换成数据库单行引用和独立块正文。
+export function blockPayload(article: BlockDocument) {
+  const blocks: { id: string; content: string; permission: DocumentBlock['permission']; password?: string; userIds?: number[] }[] = []
+  const content = project(article, (node, { id, permission, password, users, locked }) => {
+    if (locked || node.content === undefined) throw new Error('加密块未加载完整，请刷新后重试。')
+    blocks.push({ id, permission, password, content: escapeReferences(node.content), userIds: users?.map(user => user.id) })
+    return blockReference(id)
+  }, escapeReferences)
+  if (content === undefined) throw new Error('加密块与文档内容不一致，请检查块的分隔行。')
+  return { content, blocks: article.blocks ? blocks : undefined }
 }

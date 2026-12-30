@@ -82,6 +82,31 @@ func loadGuardedDocument(db *gorm.DB, id int64, content bool) (guardedDocument, 
 	return doc, err
 }
 
+// 作者可读自己的隐藏稿件。只读手册仍限制目录范围，访客要逐级解锁。
+func readableDocument(db *gorm.DB, id int64, readOnly, content bool) (guardedDocument, error) {
+	ctx := db.Statement.Context
+	if userID := auth.UserID(ctx); userID != 0 {
+		own := db.Model(&Document{}).Where("user_id = ?", userID)
+		if readOnly {
+			own = own.Where(visibleDocument)
+		}
+		fields := "id, user_id"
+		if content {
+			fields = summaryFields + ", content, user_id"
+		}
+		var doc guardedDocument
+		err := own.Select(fields).Where("id = ?", id).Take(&doc).Error
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return doc, err
+		}
+	}
+	doc, err := loadGuardedDocument(db, id, content)
+	if err == nil && !doc.canRead(ctx, false) {
+		return guardedDocument{}, huma.Error403Forbidden("请输入访问密码")
+	}
+	return doc, err
+}
+
 func loadArticle(db *gorm.DB, id, root int64) (ArticleView, error) {
 	if root == 0 {
 		root = id
@@ -95,8 +120,9 @@ func loadArticle(db *gorm.DB, id, root int64) (ArticleView, error) {
 		err := db.Model(&Document{}).Select(summaryFields+", content, (SELECT name FROM categories WHERE id = documents.category_id) AS category_name").
 			Where("id = ? AND user_id = ? AND book_id IS NULL", id, userID).Take(&own).Error
 		if err == nil {
+			err = assembleBlocks(db, &own.Document, true)
 			return ArticleView{Article: &own.Document, Username: auth.Username(ctx), CategoryName: own.CategoryName,
-				CanEdit: true, Public: own.Visible && !own.PasswordProtected}, nil
+				CanEdit: true, Public: own.Visible && !own.PasswordProtected}, err
 		}
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return ArticleView{}, err
@@ -139,7 +165,7 @@ func loadArticle(db *gorm.DB, id, root int64) (ArticleView, error) {
 	if len(row.Menu) > 1 {
 		view.Menu = row.Menu
 	}
-	return view, nil
+	return view, assembleBlocks(db, view.Article, doc.UserID == auth.UserID(ctx))
 }
 
 func (d guardedDocument) canRead(ctx context.Context, unlocking bool) bool {

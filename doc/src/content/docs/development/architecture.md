@@ -23,7 +23,7 @@ Wiki 用 React 提供阅读和编辑界面，Go 负责权限校验、业务规�
 
 ## 保存一篇文档
 
-1. **提交草稿。** 点击保存时，阅读器调用 [`useDocument.ts`](https://github.com/dingshaohuax/wiki/blob/main/frontend/src/pages/useDocument.ts) 的 `flush(true)`。自动保存也走同一条路径。请求 `PUT /api/documents/{id}` 携带标题、Markdown 正文和当前版本号。含加密块时，另用 `blocks` 数组提交全部块的内容和权限。
+1. **提交草稿。** 点击保存时，阅读器调用 [`useDocument.ts`](https://github.com/dingshaohuax/wiki/blob/main/frontend/src/pages/useDocument.ts) 的 `flush(true)`。自动保存也走同一条路径。发送 `PUT /api/documents/{id}` 前，前端把完整 Markdown 中的加密块替换为单行引用，随标题和版本号提交主文档。每个块的正文和权限放在 `blocks` 数组中。
 2. **校验并写入。** [`saveDocument`](https://github.com/dingshaohuax/wiki/blob/main/backend/internal/library/documents.go) 校验标题、正文和块引用，按文档 ID、作者和版本号更新文档。标题、正文、块内容或块权限变化都会递增文档版本号并更新修改时间。只有主文档 Markdown 变化时才替换[首屏 HTML](../seo/)。
 3. **保留后续输入。** 保存成功后，前端将服务端返回的版本号和修改时间合入当前草稿。保存期间新输入的文字会留在编辑器里。
 
@@ -35,11 +35,12 @@ Wiki 用 React 提供阅读和编辑界面，Go 负责权限校验、业务规�
 
 主文档的 `wiki.documents.content` 用单独一行 `:::secret{UUID}` 标记插入位置。UUID 使用小写。`wiki.document_blocks` 保存所属文档 ID、明文 Markdown、权限模式和访问密码的 bcrypt 哈希。`wiki.document_block_users` 按块 ID 和用户 ID 保存授权关系，用户改名不影响授权。删除文档会级联删除块及其授权记录。
 
-- **可视化编辑。** `md-editor` 通过 `customBlocks` 注册带 Markdown 正文的 `secret` 容器。普通正文和所有块共用一个编辑器，密码块解锁后原地展开。Wiki 在 `create` 和 `onDuplicate` 中分配新 UUID，整块副本默认仅自己可见。同一文档内剪切移动按原 ID 关联权限。
-- **源码编辑。** CodeMirror 使用 `:::secret{id="uuid"}` 或 `:::secret{#uuid}` 开始一块，以 `:::` 结束。遇到可能提前结束块的正文时，编辑器会自动加宽两端围栏。作者可以直接修改或删除围栏，落在块外的文字会作为普通正文自动保存。提交前，前端把容器拆成单行引用和独立的块正文。
+- **读取。** `GET /api/documents/{id}` 和 `GET /api/articles/{id}` 按手册、上级文档、本文及各块的权限，一次返回组装好的 Markdown 和块元数据。后端将可读块的正文放在 `:::secret{id="UUID"}` 和 `:::` 之间，移除无权查看的整行引用，为未解锁的密码块保留空容器。
+- **读取响应中的 `blocks`。** 每项含 `id` 和 `permission`。只有未解锁的密码块标记 `locked: true`，只有作者能收到授权名单 `users`。元数据不重复正文，接口不返回密码或哈希。
+- **授权与解锁。** 登录用户通过 `GET /api/block-users?q=关键词` 搜索用户名。读者向 `POST /api/documents/{id}/blocks/{blockId}/unlock` 提交密码，成功后凭 Cookie 重新读取文档，原编辑器就地展开正文。读者查看源码和导出时会重新读取文档，仅展开可见内容。作者导出正在编辑的文档时使用当前草稿。
+- **编辑。** `md-editor` 和 CodeMirror 直接使用完整 Markdown。可视化模式通过 `customBlocks` 注册 `secret` 容器，整篇共用一个编辑器。Wiki 在 `create` 和 `onDuplicate` 中分配新 UUID，整块副本默认仅自己可见。同一文档内剪切移动按原 ID 关联权限。
+- **源码围栏。** 开始行也支持 `:::secret{#uuid}`。遇到可能提前结束块的正文时，编辑器会自动加宽两端围栏。作者可以直接修改或删除围栏，落在块外的文字会作为普通正文自动保存。
 - **保存。** 服务端校验作者、版本和占位符与块的对应关系，锁定文档行后，在同一事务中同步块、授权关系和主文档。正文没有有效块引用时，省略 `blocks` 或提交 `blocks: []` 都会删除该文档的全部块和授权。
-- **读取。** `GET /api/documents/{id}/blocks` 先检查手册、上级文档和当前文档的访问权限，再返回当前用户可见的块和文档版本。作者可读全部块及授权名单。其他读者看不到私密块和未获授权的指定用户块。未解锁的密码块只返回 ID 和权限模式。前端核对版本，避免把新块拼到旧正文上。
-- **授权与解锁。** 登录用户通过 `GET /api/block-users?q=关键词` 搜索用户名。读者向 `POST /api/documents/{id}/blocks/{blockId}/unlock` 提交密码，成功后凭 Cookie 重新读取块。查看只读源码和导出时，前端会重新核对读者权限，仅展开可见内容。
 - **附件。** 站内文件沿用来源文档的读取权限。[跨文档粘贴和转存](../../guide/assets/#跨文档粘贴)同时处理普通正文和块内资源，读取和清理文件时也要检查两处引用。
 
 ## 后端开发约定

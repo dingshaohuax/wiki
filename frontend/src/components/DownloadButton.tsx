@@ -2,7 +2,7 @@ import { EditorDialog } from '@dingshaohuax/md-editor'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { LuBookOpen, LuDownload, LuFileArchive, LuFileText, LuX } from 'react-icons/lu'
-import { blockIds, visibleArticle } from '../api/blocks'
+import { visibleArticle } from '../api/blocks'
 import type { Article } from '../api/wiki'
 import type { ExportOptions } from './exportDocuments'
 
@@ -14,7 +14,7 @@ function download(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000)
 }
 
-function ExportDialog({ article, book, chapters, restricted, close }: ExportOptions & { article: Article; close: () => void }) {
+function ExportDialog({ article, book, chapters, restricted, refresh, close }: ExportOptions & { article: Article; close: () => void }) {
   const [progress, setProgress] = useState('')
   const [error, setError] = useState('')
   const active = useRef<AbortController | null>(null)
@@ -30,13 +30,13 @@ function ExportDialog({ article, book, chapters, restricted, close }: ExportOpti
     setProgress(markdown ? '正在导出正文…' : '正在打包文档…')
     try {
       if (markdown) {
-        const doc = await visibleArticle(article, signal)
+        const doc = await visibleArticle(article, signal, refresh)
         signal.throwIfAborted()
         download(new Blob([doc.content], { type: 'text/markdown;charset=utf-8' }), title + '.md')
         return close()
       }
       const { readExportArticles, exportDocuments } = await import('./exportDocuments')
-      const articles = await readExportArticles(article, { book, chapters: all ? chapters : undefined, restricted }, setProgress, signal)
+      const articles = await readExportArticles(article, { book, chapters: all ? chapters : undefined, restricted, refresh }, setProgress, signal)
       const blob = await exportDocuments(articles, location.origin, setProgress, signal, book)
       signal.throwIfAborted()
       download(blob, (all ? '全部章节' : title) + '.zip')
@@ -68,7 +68,7 @@ function ExportDialog({ article, book, chapters, restricted, close }: ExportOpti
         {chapters && chapters.length > 1 && <button className="export-option" onClick={() => void exportFile(true)}>
           <LuBookOpen /><span>整本手册 ZIP<small>包含全部 {chapters.length} 篇文档及附件，保留目录层级</small></span>
         </button>}
-        {(!!blockIds(article.content).length || (chapters && chapters.length > 1)) &&
+        {(!!article.blocks?.length || (chapters && chapters.length > 1)) &&
           <p className="chapter-hint">导出会将可见的加密块转为明文，跳过无权查看或尚未解锁的块。</p>}
         {(restricted || chapters?.some(ch => !ch.visible || ch.passwordProtected)) &&
           <p className="chapter-hint">ZIP 不设密码。受限文档重新导入后默认隐藏。</p>}

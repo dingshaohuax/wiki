@@ -6,13 +6,13 @@ import {
   LuFolder, LuFolderInput, LuListPlus, LuPlus, LuTrash2,
 } from 'react-icons/lu'
 import { bookEndpoint, commentConfig, getLibrary, permissionOf, profileBooksURL, request, type Access, type Article, type Book, type BookSection, type DocumentNode, type DocumentSummary, type Permission, type Session } from '../api/wiki'
-import { loadBlocks, secretBlock } from '../api/blocks'
+import { checkBlockContent, secretBlock, withoutBlocks } from '../api/blocks'
 import { DocumentEditor } from '../components/DocumentBlock'
 import { bookURL, documentURL } from '../api/paths'
 import { isSvgCover, uploadFile } from '../api/upload'
 import useAssetAction from '../components/useAssetAction'
 import { renderUploadError } from '../components/StorageNotice'
-import { fillRichBlocks, richDraft, richSnapshot, type RichSnapshot } from '../components/richBlocks'
+import { richDraft, richSnapshot, type RichSnapshot } from '../components/richBlocks'
 import { duplicateContent } from '../components/duplicateDocument'
 import DocumentDialog, { type DocumentAction } from '../components/DocumentDialog'
 import PlacementDialog from '../components/PlacementDialog'
@@ -46,7 +46,8 @@ async function getArticle(chapter: DocumentSummary, editing: boolean) {
   if (doc.bookId !== chapter.bookId || doc.parentId !== chapter.parentId || permissionOf(doc) !== permissionOf(chapter)) {
     throw Object.assign(new Error('文档位置或权限已变化，请刷新后重试。'), { status: 409 })
   }
-  return loadBlocks(doc)
+  checkBlockContent(doc)
+  return doc
 }
 
 function inheritedHint(book: Book, documents: DocumentSummary[], node: DocumentNode) {
@@ -182,7 +183,6 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
     // 切换读写时，目录仍包含当前文档就保留编辑器和撤销记录。
     const cached = chapter && (chapter.id === existing?.id ? existing : takeInitialDocument(chapter))
     let doc: Article | undefined = cached || undefined
-    if (cached && cached !== existing) doc = await loadBlocks(cached)
     if (!doc && chapter) doc = await getArticle(chapter, editing && manual.canEdit)
     return { manual, doc, error: key && !doc ? unavailable : '' }
   }
@@ -581,7 +581,7 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
       if (type === 'placement') return ask({ type, node })
       // 菜单也能复制未打开的章节。统一读取保存后的正文和版本，供确认和提交使用。
       const doc = await getArticle(node, true)
-      const draft = duplicateContent(doc.content, window.location.origin)
+      const draft = duplicateContent(withoutBlocks(doc), window.location.origin)
       ask({ type: 'duplicate', node: { ...node, title: doc.title, version: doc.version }, draft })
     } catch (e) {
       setOperation({ state: 'error', message: (e as Error).message })
@@ -720,7 +720,8 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
     setDialog(undefined)
     if (!article) return
     setBusy(true)
-    request<Article>(`/api/documents/${article.id}`).then(doc => loadBlocks(doc)).then(async doc => {
+    request<Article>(`/api/documents/${article.id}`).then(async doc => {
+      checkBlockContent(doc)
       // 另一个窗口可能已把本文移入或移出手册，不能套用旧目录的归属和权限。
       if (doc.bookId !== article.bookId || standalone) {
         const catalog = await getLibrary(username, 'locations')
@@ -743,7 +744,7 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
 
   function recordRich(editor: RichEditor, transaction?: RichEditor['state']['tr']) {
     if (mode !== 'write' || editor !== instance.current || editor.isDestroyed || !editor.isEditable || editor.view.composing) return
-    if (original.current) update(richDraft(editor, original.current, article, transaction))
+    if (original.current) update(richDraft(editor, original.current, article?.content, transaction))
   }
 
   function focusEditor() {
@@ -809,11 +810,10 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
     closePanel()
     const editor = instance.current
     const edit = source ? sourceInput.current?.assetEdit(article.id)
-      : editor && existingRichAssets(editor, article, (content, blocks) => {
-        if (!original.current) return false
-        fillRichBlocks(editor, blocks, content)
-        original.current.converted = richSnapshot(editor, { content, blocks })
-        update({ content, sourceBlocks: blocks })
+      : editor && existingRichAssets(editor, article, content => {
+        if (!original.current || !editor.commands.setContent(content, { contentType: 'markdown', emitUpdate: false })) return false
+        original.current.converted = richSnapshot(editor, content)
+        update({ content })
         return true
       })
     if (!edit?.sources.length) return setOperation({ state: 'feedback', message: '本文没有引用其他文档的资源。' })
@@ -837,7 +837,7 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
     heading={outline?.find(h => h.id === anchor)?.title} compact={!!standalone} />
 
   return <main className={book ? 'reader-shell' : 'reader-shell reader-standalone'} data-panel={panel} data-source={source || undefined}>
-    <ReaderTools canEdit={canEdit} mode={mode} article={articleForExport(current, article, canEdit)} appearance={appearance} book={book} chapters={book && editing ? documents : undefined}
+    <ReaderTools canEdit={canEdit} mode={mode} article={articleForExport(current, article)} appearance={appearance} book={book} chapters={book && editing ? documents : undefined}
       restricted={(!!book && permissionOf(book) !== 'public') || pathToChapter.some(d => permissionOf(d) !== 'public')}
       canShare={book?.visible !== false && pathToChapter.every(d => d.visible)} disabled={locked || moving || showSkeleton} status={toolbarStatus}
       outlineOpen={panel === 'outline'} onToggleOutline={toggleOutline} mobileOutline={standalone && mobileOutline}
@@ -959,18 +959,17 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
               renderAssetActions={assetAction}
               onCreate={({ editor }) => {
                 if (!connectEditor(editor)) return
-                original.current = richSnapshot(editor, article)
+                original.current = richSnapshot(editor, article.content)
               }}
               onUpdate={({ editor, transaction }) => recordRich(editor, transaction)}
               onOutlineChange={setOutline} onActiveAnchorChange={setAnchor} />
           </div>
           {(source || sourceLoaded) && <Suspense fallback={<div role="status">正在载入源码编辑器…</div>}>
             <SourceEditor appearance={appearance} ref={source ? connectSource : undefined} markdown={article.content}
-              blocks={article.blocks?.map(({ id, content }) => ({ id, content: content ?? '' }))}
               hidden={!source} readOnly={!source} onCompositionStart={compositionStart} onCompositionEnd={compositionEnd}
-              onChange={({ markdown, blocks }) => {
+              onChange={({ markdown, ids }) => {
                 sourceChanged.current = true
-                update({ content: markdown, sourceBlocks: blocks ?? [] })
+                update({ content: markdown, ids })
               }} />
           </Suspense>}
         </div>

@@ -18,6 +18,10 @@ const blockUUID = `[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`
 var blockMarker = regexp.MustCompile(`(?m)^[ \t]*:::secret\{(` + blockUUID + `)\}[ \t]*(?P<cr>\r?)$`)
 var validBlockID = regexp.MustCompile("^" + blockUUID + "$")
 
+func (doc Document) HasBlockReferences() bool {
+	return strings.Contains(doc.Content, ":::secret{") && blockMarker.MatchString(doc.Content)
+}
+
 func stripBlockMarkers(content string) string {
 	if !strings.Contains(content, ":::secret{") {
 		return content
@@ -42,35 +46,130 @@ type BlockUser struct {
 type BlockView struct {
 	ID         string      `json:"id"`
 	Permission string      `json:"permission"`
-	Content    *string     `json:"content,omitempty"`
+	Locked     bool        `json:"locked,omitempty" gorm:"-"`
 	Users      []BlockUser `json:"users,omitempty" gorm:"serializer:json"`
 }
 
 func blockCookieName(id string) string { return readPrefix + "blocks_" + id }
 
-// 作者可以编辑隐藏的文档。其他人必须先能阅读手册、各级上级文档和正文。
-// 在同一快照内读权限和块，防止移动文档或收紧权限后混用两个版本。
-func withReadableDocument(db *gorm.DB, id int64, read func(*gorm.DB, bool, int64) error) error {
-	ctx := db.Statement.Context
-	return db.Transaction(func(tx *gorm.DB) error {
-		if userID := auth.UserID(ctx); userID != 0 {
-			var version int64
-			if err := tx.Table("documents").Select("version").Where("id = ? AND user_id = ?", id, userID).Scan(&version).Error; err != nil {
-				return err
+// 正文、访问权限、块和用户名单必须来自同一版本，不能在两次查询之间被编辑或移动。
+func readSnapshot(db *gorm.DB, read func(*gorm.DB) error) error {
+	return db.Transaction(read, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+}
+
+var innerFence = regexp.MustCompile(`(?m)^[ \t]*(:{3,})`)
+
+// 外层围栏比正文里的冒号围栏更宽，防止正文提前结束。空块也保留一行正文。
+func blockContainer(id, content, newline string) string {
+	width := 3
+	for _, match := range innerFence.FindAllStringSubmatchIndex(content, -1) {
+		width = max(width, match[3]-match[2]+1)
+	}
+	fence := strings.Repeat(":", width)
+	return fence + `secret{id="` + id + `"}` + newline + content + newline + fence
+}
+
+// 只替换独占一行的内部引用，保留普通文字和换行。相邻列表或引用会吞掉容器，
+// 因此在紧邻非空行时补空行。创建副本时也使用相同的间隔，只省略容器本身。
+func replaceBlockMarkers(content string, render func(id, newline string) (string, bool)) string {
+	if !strings.Contains(content, ":::secret{") {
+		return content
+	}
+	matches := blockMarker.FindAllStringSubmatchIndex(content, -1)
+	if len(matches) == 0 {
+		return content
+	}
+	var out strings.Builder
+	end := 0
+	for i, m := range matches {
+		start, next := m[0], m[1]
+		// 匹配包含 CRLF 中的 CR，但行尾换行不属于容器。
+		endOfMarker := m[4]
+		newline := "\n"
+		if next > endOfMarker || (next == len(content) && strings.HasSuffix(content[:start], "\r\n")) {
+			newline = "\r\n"
+		}
+		out.WriteString(content[end:start])
+		end = endOfMarker
+		block, visible := render(content[m[2]:m[3]], newline)
+		previous := strings.TrimSuffix(content[:start], "\n")
+		separated := strings.TrimSpace(previous[strings.LastIndexByte(previous, '\n')+1:]) == ""
+		if !visible {
+			// 去掉隐藏块所在行和多余的分隔空行，避免在读者视图留下空段落。
+			if separated && next < len(content) {
+				end = next + 1
+				if strings.HasPrefix(content[end:], "\r\n") {
+					end += 2
+				} else if strings.HasPrefix(content[end:], "\n") {
+					end++
+				}
 			}
-			if version != 0 {
-				return read(tx, true, version)
+			continue
+		}
+		if !separated {
+			out.WriteString(newline)
+		}
+		out.WriteString(block)
+		// 下一行若也是引用，由它负责补空行。
+		if next < len(content) && (i+1 == len(matches) || matches[i+1][0] != next+1) {
+			line, _, _ := strings.Cut(content[next+1:], "\n")
+			if strings.TrimSpace(line) != "" {
+				out.WriteString(newline)
 			}
 		}
-		doc, err := loadGuardedDocument(tx, id, false)
-		if err != nil {
-			return err
+	}
+	out.WriteString(content[end:])
+	return out.String()
+}
+
+func duplicateContent(content string) string {
+	return replaceBlockMarkers(content, func(_, _ string) (string, bool) { return "", true })
+}
+
+// 只有读取接口组装完整 Markdown。返回的元数据只描述正文中实际出现的块，
+// 不重复返回正文、密码或哈希，也不向读者公开授权名单。
+func assembleBlocks(tx *gorm.DB, doc *Document, owner bool) error {
+	if !doc.HasBlockReferences() {
+		return nil
+	}
+	ctx := tx.Statement.Context
+	type storedBlock struct {
+		BlockView
+		Content string
+		ViewPwd string
+	}
+	var rows []storedBlock
+	q := tx.Table("document_blocks b").Where("b.document_id = ?", doc.ID)
+	if owner {
+		q = q.Select(`b.id, b.permission, b.content, (
+			SELECT json_agg(json_build_object('id', u.id, 'username', u.username, 'nickname', u.nickname) ORDER BY u.username)
+			FROM document_block_users a JOIN users u ON a.user_id = u.id WHERE a.block_id = b.id
+		) AS users`)
+	} else {
+		q = q.Select("b.id, b.permission, b.content, b.view_pwd").
+			Where(`b.permission = 'password' OR (b.permission = 'users' AND EXISTS (
+				SELECT FROM document_block_users a WHERE a.block_id = b.id AND a.user_id = ?))`, auth.UserID(ctx))
+	}
+	if err := q.Find(&rows).Error; err != nil {
+		return err
+	}
+	allowed := make(map[string]storedBlock, len(rows))
+	for _, row := range rows {
+		if !owner && row.Permission == "password" && (row.ViewPwd == "" || !hasReadCookie(ctx, blockCookieName(row.ID), row.ViewPwd)) {
+			row.Locked = true
+			row.Content = ""
 		}
-		if !doc.canRead(ctx, false) {
-			return huma.Error403Forbidden("请先解锁文档和上级内容")
+		allowed[row.ID] = row
+	}
+	doc.Content = replaceBlockMarkers(doc.Content, func(id, newline string) (string, bool) {
+		row, ok := allowed[id]
+		if !ok {
+			return "", false
 		}
-		return read(tx, false, doc.Version)
-	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+		doc.Blocks = append(doc.Blocks, row.BlockView)
+		return blockContainer(id, row.Content, newline), true
+	})
+	return nil
 }
 
 func registerBlocks(api, member huma.API, db *gorm.DB, unlock func(context.Context, string, string, string) (*readCookie, error)) {
@@ -93,42 +192,6 @@ func registerBlocks(api, member huma.API, db *gorm.DB, unlock func(context.Conte
 		return out, httpError(err)
 	})
 	const path = "/api/documents/{id}/blocks"
-	type blockList struct {
-		Version int64       `json:"version"`
-		Blocks  []BlockView `json:"blocks"`
-	}
-	huma.Get(api, path, func(ctx context.Context, in *itemID) (*body[blockList], error) {
-		out := &body[blockList]{blockList{Blocks: []BlockView{}}}
-		err := withReadableDocument(db.WithContext(ctx), in.ID, func(tx *gorm.DB, owner bool, version int64) error {
-			out.Body.Version = version
-			q := tx.Table("document_blocks b").Where("b.document_id = ?", in.ID).Order("b.id")
-			if owner {
-				return q.Select(`b.id, b.permission, b.content, (
-					SELECT json_agg(json_build_object('id', u.id, 'username', u.username, 'nickname', u.nickname) ORDER BY u.username)
-					FROM document_block_users a JOIN users u ON a.user_id = u.id WHERE a.block_id = b.id
-				) AS users`).Find(&out.Body.Blocks).Error
-			}
-			var rows []struct {
-				BlockView
-				ViewPwd string
-			}
-			err := q.Select("b.id, b.permission, b.content, b.view_pwd").
-				Where(`b.permission = 'password' OR (b.permission = 'users' AND EXISTS (
-					SELECT FROM document_block_users a WHERE a.block_id = b.id AND a.user_id = ?))`, auth.UserID(ctx)).
-				Find(&rows).Error
-			if err != nil {
-				return err
-			}
-			for _, row := range rows {
-				if row.Permission == "password" && (row.ViewPwd == "" || !hasReadCookie(ctx, blockCookieName(row.ID), row.ViewPwd)) {
-					row.Content = nil
-				}
-				out.Body.Blocks = append(out.Body.Blocks, row.BlockView)
-			}
-			return nil
-		})
-		return out, httpError(err)
-	})
 	type unlockBlock struct {
 		ID      int64  `path:"id" minimum:"1"`
 		BlockID string `path:"blockId"`
@@ -139,7 +202,10 @@ func registerBlocks(api, member huma.API, db *gorm.DB, unlock func(context.Conte
 			return nil, huma.Error404NotFound("加密块不存在")
 		}
 		var hash string
-		err := withReadableDocument(db.WithContext(ctx), in.ID, func(tx *gorm.DB, _ bool, _ int64) error {
+		err := readSnapshot(db.WithContext(ctx), func(tx *gorm.DB) error {
+			if _, err := readableDocument(tx, in.ID, false, false); err != nil {
+				return err
+			}
 			return tx.Table("document_blocks").Select("view_pwd").
 				Where("id = ? AND document_id = ? AND permission = 'password'", in.BlockID, in.ID).Scan(&hash).Error
 		})

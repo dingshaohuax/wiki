@@ -177,25 +177,17 @@ export function richAssetPaste(editor: RichEditor, id: number, data: DataTransfe
 }
 
 export function hasDocumentAssets(article: Article, origin: string): boolean {
-  const has = (text: string) => findDocumentAssets(text, article.id, origin).length > 0
-  return has(article.content) || !!article.blocks?.some(block => has(block.content ?? ''))
+  return findDocumentAssets(article.content, article.id, origin).length > 0
 }
 
-// 分开处理正文和各块的原始 Markdown，只换址，不把权限、密码等元数据带入编辑器。
-export function existingRichAssets(editor: RichEditor, article: Article,
-  onChange: (markdown: string, blocks?: { id: string; content: string }[]) => boolean): AssetEdit {
+export function existingRichAssets(editor: RichEditor, article: Article, onChange: (markdown: string) => boolean): AssetEdit {
   const { doc } = editor.state
-  const find = (text: string) => findDocumentAssets(text, article.id, location.origin)
-  const assets = find(article.content)
-  const blocks = article.blocks?.flatMap(({ id, content }) =>
-    content === undefined ? [] : [{ id, content, assets: find(content) }])
+  const assets = findDocumentAssets(article.content, article.id, location.origin)
   return {
-    sources: assets.concat(blocks?.flatMap(block => block.assets) ?? []),
+    sources: assets,
     apply(urls) {
       if (editor.isDestroyed || !editor.isEditable || editor.state.doc !== doc) return false
-      if (blocks?.length !== article.blocks?.length) return false
-      return onChange(replaceDocumentAssets(article.content, assets, urls), blocks?.map(({ id, content, assets }) =>
-        ({ id, content: replaceDocumentAssets(content, assets, urls) })))
+      return onChange(replaceDocumentAssets(article.content, assets, urls))
     },
   }
 }

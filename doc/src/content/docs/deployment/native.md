@@ -25,7 +25,7 @@ description: 在全新 Ubuntu 主机上安装 Wiki、Artalk、PostgreSQL 和 Ngi
 
 ## 初始化数据库和账号
 
-已有多用户站点请跳过本节，在替换程序前按[已有站点升级](../maintenance/#已有站点升级)执行增量脚本。已接入 Artalk 的站点无需重新初始化评论库。
+已有多用户站点请跳过本节，按[已有站点升级](../maintenance/#已有站点升级)核对表和授权。已启用加密块的站点只需配套更新前后端。已接入 Artalk 的站点无需重新初始化评论库。
 
 新站先按[建库与配置](https://github.com/dingshaohuax/wiki/blob/main/deploy/native/README.md#建库与配置)检查同名库和角色。确认是全新环境后，创建 `wiki` 数据库，为两个角色分别设置密码，再生成 Artalk 应用密钥。保存配置后依次执行 `schema.sql`、`wiki-role.sql` 和 `artalk/init.sql`。前两步已包含加密块的建表和授权。
 

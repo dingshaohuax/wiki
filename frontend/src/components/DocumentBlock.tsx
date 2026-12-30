@@ -3,10 +3,9 @@ import { createPortal } from 'react-dom'
 import Editor, { EditorDialog, type CustomBlockDefinition, type CustomContainerRenderProps } from '@dingshaohuax/md-editor'
 import { LuCheck, LuChevronDown, LuEyeOff, LuLockKeyhole, LuSearch, LuUsers, LuX } from 'react-icons/lu'
 import { request, type Article, type BlockUser, type DocumentBlock } from '../api/wiki'
-import { loadBlocks, secretBlock, visualBlockMarkdown } from '../api/blocks'
+import { refreshArticle, secretBlock } from '../api/blocks'
 import type { RichEditor } from '../pages/readerNavigation'
 import { PasswordField, passwordError } from './Permission'
-import { fillRichBlocks } from './richBlocks'
 import './document-block.css'
 
 type BlockContext = {
@@ -27,20 +26,18 @@ const customBlocks: CustomBlockDefinition[] = [{
 type DocumentEditorProps = BlockContext & Omit<ComponentProps<typeof Editor>, 'defaultValue' | 'editable' | 'customBlocks' | 'scrollMode'>
 
 export function DocumentEditor({ article, reveal, update, onCreate, ...props }: DocumentEditorProps) {
-  const [initial] = useState(() => visualBlockMarkdown(article.content, article.blocks))
   const instance = useRef<RichEditor>(null)
   function unlock(next: Article) {
     const editor = instance.current
     if (!editor || editor.isDestroyed || editor.isEditable) return
-    fillRichBlocks(editor, next.blocks)
+    editor.commands.setContent(next.content, { contentType: 'markdown', emitUpdate: false })
     reveal(next)
   }
 
   return <BlockContext value={{ article, reveal: unlock, update }}>
-    <Editor {...props} customBlocks={customBlocks} defaultValue={initial} editable={!!update} scrollMode="page"
+    <Editor {...props} customBlocks={customBlocks} defaultValue={article.content} editable={!!update} scrollMode="page"
       onCreate={event => {
         instance.current = event.editor
-        fillRichBlocks(event.editor, article.blocks)
         onCreate?.(event)
       }} />
   </BlockContext>
@@ -138,9 +135,8 @@ const LockedBlock = memo(function LockedBlock({ article, id, reveal }: Pick<Bloc
     setError('')
     try {
       await request(`/api/documents/${article.id}/blocks/${id}/unlock`, 'POST', { password })
-      const next = await loadBlocks(article)
-      const content = next.blocks?.find(b => b.id === id)?.content
-      if (content === undefined) throw new Error('暂时无法查看，请刷新后重试。')
+      const next = await refreshArticle(article)
+      if (!next.blocks?.some(block => block.id === id && !block.locked)) throw new Error('暂时无法查看，请刷新后重试。')
       reveal(next)
     } catch (e) {
       setError((e as Error).message)
@@ -161,7 +157,7 @@ function Block({ attrs: { id }, children, editable }: CustomContainerRenderProps
   const [settings, setSettings] = useState(false)
   const block = ctx.article.blocks?.find(b => b.id === id)
   const update = editable ? ctx.update : undefined
-  const locked = !update && block?.content === undefined
+  const locked = !update && block?.locked
   const { Icon, label } = choices[block?.permission ?? 'hidden']
   const close = () => setSettings(false)
   return <section className="wiki-block" aria-label="加密块" hidden={!update && !block}>

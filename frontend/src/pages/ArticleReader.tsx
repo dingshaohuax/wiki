@@ -1,8 +1,8 @@
 import { lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { EditorTheme } from '@dingshaohuax/md-editor'
 import { LuEyeOff } from 'react-icons/lu'
+import { checkBlockContent } from '../api/blocks'
 import { commentConfig, request, type Article, type Session } from '../api/wiki'
-import { loadBlocks } from '../api/blocks'
 import { DocumentEditor } from '../components/DocumentBlock'
 import DocumentSidebar from '../components/DocumentSidebar'
 import Comments from '../components/Comments'
@@ -59,8 +59,8 @@ export default function ArticleReader({ id, root, appearance, session }: Props) 
     }
     const controller = new AbortController()
     const target = articleTarget(Number(id), Number(root))
-    request<ArticleView>(`/api/articles/${target}`, 'GET', undefined, controller.signal).then(async next => {
-      if (next.article) next.article = await loadBlocks(next.article, controller.signal)
+    request<ArticleView>(`/api/articles/${target}`, 'GET', undefined, controller.signal).then(next => {
+      if (next.article) checkBlockContent(next.article)
       if (!controller.signal.aborted) setView(next)
     }).catch(e => {
       if (controller.signal.aborted) return
@@ -118,7 +118,7 @@ export default function ArticleReader({ id, root, appearance, session }: Props) 
   const mobileOutline = <MobileOutline open={panel === 'outline'} onToggle={toggleOutline}
     heading={outline?.find(h => h.id === anchor)?.title} compact={standalone} />
   return <main className={tree ? 'reader-shell' : 'reader-shell reader-standalone'} data-panel={panel}>
-    {article && <StandaloneTools appearance={appearance} article={{ ...article, blocks: undefined }} book={view.book} restricted={!view.public} outlineOpen={panel === 'outline'}
+    {article && <StandaloneTools appearance={appearance} article={article} book={view.book} restricted={!view.public} outlineOpen={panel === 'outline'}
       onToggleOutline={toggleOutline} mobileOutline={standalone && mobileOutline} />}
     {!standalone && <nav className="reader-mobile" aria-label="移动端导航">
       {tree && <MobileChapters open={panel === 'chapters'} setPanel={setPanel} />}

@@ -145,21 +145,11 @@ func PublicArticlePage(db *gorm.DB, key, root string) (DocumentPage, error) {
 }
 
 func (page DocumentPage) Description() string {
-	// 与「最近」列表一样，只在正文前 16384 个字符中取摘要。
-	text := page.Content
-	remaining := 16384
-	for i := range text {
-		if remaining == 0 {
-			text = text[:i]
-			break
-		}
-		remaining--
-	}
-	excerpt, _ := documentPreview(text)
+	excerpt, _ := documentPreview(page.Content)
 	return cmp.Or(excerpt, page.Title)
 }
 
-// shortcut: 列表只读前 16384 字，若需全文首图可在保存时提取并存储。
+// 摘要和首图只使用前 16384 字，若需全文首图可在保存时提取并存储。
 const markdownImage = `!\[(?:\\.|[^\]\\\n])*\]\([ \t]*(?:<([^>\n]+)>|([^\s)]*))(?:[ \t]+[^\n)]*)?\)`
 
 var (
@@ -170,6 +160,22 @@ var (
 )
 
 func documentPreview(markdown string) (string, string) {
+	// 列表多取一个引用的长度，避免截断后单行引用无法匹配、露出部分 ID。
+	if len(markdown) > 16384 {
+		remaining := 16384
+		for i := range markdown {
+			if remaining == 0 {
+				start := strings.LastIndexByte(markdown[:i], '\n') + 1
+				line, _, _ := strings.Cut(markdown[start:min(i+48, len(markdown))], "\n")
+				if blockMarker.MatchString(line) {
+					i = start
+				}
+				markdown = markdown[:i]
+				break
+			}
+			remaining--
+		}
+	}
 	text := strings.ReplaceAll(markdown, "\r\n", "\n")
 	text = excerptBlocks.ReplaceAllString(text, "")
 	text = stripBlockMarkers(text)
@@ -372,9 +378,9 @@ func duplicateDocument(db *gorm.DB, id int64, input DuplicateDocument) (Duplicat
 	if err := db.Select("title, content, version").Where("user_id = ?", userID).Take(&source, id).Error; err != nil {
 		return result, err
 	}
-	// 客户端只标记需要换址的资源，去掉标记后必须与已保存的正文完全一致。
+	// 副本不包含加密块。去掉客户端的资源换址标记后，应与作者读取再移除容器的正文完全一致。
 	const changed = "原文档已修改，请刷新后再创建副本"
-	if input.Version != source.Version || strings.ReplaceAll(input.Content, "\x00", "") != source.Content {
+	if input.Version != source.Version || strings.ReplaceAll(input.Content, "\x00", "") != duplicateContent(source.Content) {
 		return result, huma.Error409Conflict(changed)
 	}
 	var targetID int64

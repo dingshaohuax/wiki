@@ -69,7 +69,7 @@ export type BlockUser = Pick<Profile, 'id' | 'username' | 'nickname'>
 export type DocumentBlock = {
   id: string
   permission: 'hidden' | 'password' | 'users'
-  content?: string
+  locked?: boolean
   users?: BlockUser[]
   password?: string
 }

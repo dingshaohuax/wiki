@@ -93,7 +93,8 @@ type DocumentSummary struct {
 
 type Document struct {
 	DocumentSummary
-	Content string `json:"content"`
+	Content string      `json:"content"`
+	Blocks  []BlockView `json:"blocks,omitempty" gorm:"-"`
 }
 
 func (Document) TableName() string { return "documents" }

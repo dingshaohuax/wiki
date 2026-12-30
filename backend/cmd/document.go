@@ -144,7 +144,9 @@ func (p pageTemplate) documentHandler(db *gorm.DB, guestbookEnabled bool) http.H
 		}
 		data.Description = page.Description()
 		// 首屏只使用服务端保存的 HTML，客户端提交的 Markdown 不直接写入页面。
-		data.Article = &articleData{page, template.HTML(page.HTML), standalone, p.interactive && !standalone}
+		// 含加密块的手册章节由读取接口按当前用户组装，首屏不嵌入内部引用。
+		embed := p.interactive && !standalone && !page.HasBlockReferences()
+		data.Article = &articleData{page, template.HTML(page.HTML), standalone, embed}
 		p.render(w, http.StatusOK, data)
 	}
 }

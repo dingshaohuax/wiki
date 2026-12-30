@@ -1,10 +1,9 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { blockPayload, syncBlockRefs } from '../api/blocks'
 import { request, type Article, type DocumentBlock } from '../api/wiki'
-import type { SourceBlock } from '../components/source/sourceBlocks'
 
 export const untitled = '未命名文档'
-type Changes = Partial<Pick<Article, 'title' | 'content' | 'blocks'>> & { sourceBlocks?: SourceBlock[] }
+type Changes = Partial<Pick<Article, 'title' | 'content' | 'blocks'>> & { ids?: string[] }
 export type SaveState =
   | { state: 'pending' }
   | { state: 'saving'; mode: 'auto' | 'manual' }
@@ -42,10 +41,10 @@ export default function useDocument(onSaved: (article: Article) => void) {
       !pending.current && !changed(draft.current, confirmed.current)) open(next)
   }
 
-  function update({ sourceBlocks, ...changes }: Changes) {
+  function update({ ids, ...changes }: Changes) {
     if (!draft.current) return
     const next = { ...draft.current, ...changes }
-    if (changes.content !== undefined) next.blocks = syncBlockRefs(next.blocks, removed.current, sourceBlocks)
+    if (ids) next.blocks = syncBlockRefs(next.blocks, removed.current, ids)
     draft.current = next
     setArticle(next)
     if (failure && !changed(next, confirmed.current)) setStatus(undefined)
@@ -60,12 +59,12 @@ export default function useDocument(onSaved: (article: Article) => void) {
     const { id, title, content, version } = snapshot
     // 已提交删除的块不再有密码哈希，之后粘贴或撤销时按私密块恢复。
     for (const [id, block] of removed.current) {
-      if (block.permission === 'password' && !block.password) removed.current.set(id, { id, content: block.content, permission: 'hidden' })
+      if (block.permission === 'password' && !block.password) removed.current.set(id, { id, permission: 'hidden' })
     }
     setStatus({ state: 'saving', mode: manual ? 'manual' : 'auto' })
     try {
       const saved = await request<Article>(`/api/documents/${id}`, 'PUT', {
-        title: title.trim() || untitled, content, version, blocks: blockPayload(snapshot.blocks),
+        title: title.trim() || untitled, version, ...blockPayload(snapshot),
       })
       // 保存期间仍可输入。只合并服务端版本，不能用旧请求的正文覆盖新输入。
       // 新密码只提交一次。保存期间输入的新密码留给下一次提交。
@@ -74,6 +73,7 @@ export default function useDocument(onSaved: (article: Article) => void) {
         if (!passwords.size) return blocks
         return blocks?.map(b => b.password && passwords.get(b.id) === b.password ? { ...b, password: undefined } : b)
       }
+      saved.content = content
       saved.blocks = clearPasswords(snapshot.blocks)
       confirmed.current = saved
       const blocks = draft.current!.blocks === snapshot.blocks ? saved.blocks : clearPasswords(draft.current!.blocks)
@@ -86,8 +86,6 @@ export default function useDocument(onSaved: (article: Article) => void) {
       const { message, status } = error as Error & { status?: number }
       setStatus({ state: 'error', message, needsRefresh: status === 409 })
       return false
-    } finally {
-      pending.current = null
     }
   }
 
@@ -98,7 +96,7 @@ export default function useDocument(onSaved: (article: Article) => void) {
     // 手动保存会核对服务端版本。刚完成的保存已核对过，无需重复提交。
     if ((!manual || inFlight) && !changed(draft.current, confirmed.current)) return true
     if (failure?.needsRefresh) return false
-    if (!pending.current) pending.current = write(draft.current, manual)
+    if (!pending.current) pending.current = write(draft.current, manual).finally(() => { pending.current = null })
     return pending.current
   }
 

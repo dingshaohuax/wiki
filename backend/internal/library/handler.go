@@ -242,7 +242,12 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 		Root int64 `query:"root" minimum:"1"`
 	}
 	huma.Get(api, "/api/articles/{id}", func(ctx context.Context, in *articleInput) (*body[ArticleView], error) {
-		view, err := loadArticle(db.WithContext(ctx), in.ID, in.Root)
+		var view ArticleView
+		err := readSnapshot(db.WithContext(ctx), func(tx *gorm.DB) error {
+			var err error
+			view, err = loadArticle(tx, in.ID, in.Root)
+			return err
+		})
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, huma.Error404NotFound("这篇文档暂不可见")
 		}
@@ -251,25 +256,14 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 
 	huma.Get(api, "/api/documents/{id}", func(ctx context.Context, in *readDocument) (*body[Document], error) {
 		var out body[Document]
-		q := db.WithContext(ctx)
-		if userID := auth.UserID(ctx); userID != 0 {
-			own := q.Where("user_id = ?", userID)
-			if in.ReadOnly {
-				own = own.Where(visibleDocument)
+		err := readSnapshot(db.WithContext(ctx), func(tx *gorm.DB) error {
+			doc, err := readableDocument(tx, in.ID, in.ReadOnly, true)
+			if err != nil {
+				return err
 			}
-			err := own.Select(summaryFields+", content").First(&out.Body, in.ID).Error
-			if err == nil {
-				return &out, nil
-			}
-			if !errors.Is(err, gorm.ErrRecordNotFound) {
-				return nil, httpError(err)
-			}
-		}
-		doc, err := loadGuardedDocument(q, in.ID, true)
-		if err == nil && !doc.canRead(ctx, false) {
-			return nil, huma.Error403Forbidden("请输入访问密码")
-		}
-		out.Body = doc.Document
+			out.Body = doc.Document
+			return assembleBlocks(tx, &out.Body, doc.UserID == auth.UserID(ctx))
+		})
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, huma.Error404NotFound("这篇文档暂不可见")
 		}
@@ -352,7 +346,7 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 		if err != nil {
 			return nil, httpError(err)
 		}
-		return &body[Document]{Document{docs[0], d.Content}}, nil
+		return &body[Document]{Document{DocumentSummary: docs[0], Content: d.Content}}, nil
 	}, created, allowDocument)
 
 	huma.Put(member, "/api/documents/{id}/placement", func(ctx context.Context, in *update[DocumentPlacement]) (*body[DocumentSummary], error) {

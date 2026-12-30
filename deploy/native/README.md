@@ -83,7 +83,7 @@ Artalk 版本与 Wiki 前端依赖保持一致。以下命令从 [Artalk v2.10.1
 
 需要 PostgreSQL 15 或更高版本。[配置模板](../../.env.example)和 systemd 都设置了 `WIKI_AUTO_MIGRATE=false`。新站按下文执行 [schema.sql](../../backend/internal/library/schema.sql) 和授权脚本，已包含加密块的两张表及其授权。日常运行只用受限账号，不要把 `postgres` 管理员密码交给应用。
 
-**已有多用户站点**请跳过建库和账号初始化。按[已有站点启用加密块](../README.md#已有站点启用加密块)先备份，再在替换程序前执行增量脚本。使用本机 PostgreSQL 时，在新版安装包解压目录以 root 执行以下命令。
+**已有多用户站点**请跳过建库和账号初始化，按[已有站点启用加密块](../README.md#已有站点启用加密块)核对表和授权。已启用加密块的站点无需再执行 SQL，请一起更新前后端。已有存储配额、只缺加密块的站点先备份，再执行增量脚本。使用本机 PostgreSQL 时，在新版安装包解压目录以 root 执行以下命令。
 
 ```bash
 runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 -d wiki -f - < deploy/document-blocks.sql

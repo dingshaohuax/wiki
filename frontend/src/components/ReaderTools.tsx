@@ -4,7 +4,7 @@ import {
   LuCheck, LuCodeXml, LuCopy, LuEllipsis, LuEye, LuLink2, LuList, LuLockKeyhole, LuPencil, LuSave, LuUpload,
 } from 'react-icons/lu'
 import { EditorDialog, type EditorTheme } from '@dingshaohuax/md-editor'
-import { expandBlocks, visibleArticle } from '../api/blocks'
+import { visibleArticle, withoutBlocks } from '../api/blocks'
 import type { Article } from '../api/wiki'
 import { articleShareLink, type ArticleBook } from '../pages/articleMenu'
 import type { SaveState } from '../pages/useDocument'
@@ -101,7 +101,7 @@ function ArticleCopyActions({ article, book, canShare = true, disabled }: {
 }) {
   const share = articleShareLink(article, book)
   return <>
-    <CopyButton text={expandBlocks(article.content)} disabled={disabled} />
+    <CopyButton text={withoutBlocks(article)} disabled={disabled} />
     {canShare && <CopyButton linkLabel={share.label} text={location.origin + share.path} disabled={disabled} />}
   </>
 }
@@ -137,7 +137,7 @@ export function StandaloneTools({ article, book, restricted, appearance, mobileO
   return <Toolbar showOutline {...outline}>
     <ViewSource key={`source-${article.id}`} article={article} appearance={appearance} />
     <ArticleCopyActions key={article.id} article={article} book={book} />
-    <DownloadButton article={article} restricted={restricted} />
+    <DownloadButton article={article} restricted={restricted} refresh />
     {mobileOutline}
   </Toolbar>
 }
@@ -158,7 +158,7 @@ export default function ReaderTools({ canEdit, mode, article, book, chapters, re
   const change = editing ? '只读' : '编辑'
   const switcher = source ? '可视化' : '源码'
   const collapsed = compact && editing
-  const download = <DownloadButton article={article} book={book} chapters={chapters} restricted={restricted}
+  const download = <DownloadButton article={article} book={book} chapters={chapters} restricted={restricted} refresh={!canEdit}
     disabled={disabled} collapsed={collapsed} />
   const saveDisabled = status?.state === 'saving' || (status?.state === 'error' && status.needsRefresh)
   const editActions = editing && <>
