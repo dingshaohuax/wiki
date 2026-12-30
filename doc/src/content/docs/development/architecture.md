@@ -17,7 +17,7 @@ Wiki 用 React 提供阅读和编辑界面，Go 负责权限校验、业务规�
 | 站长初始化、用户注册与审批、登录、密码和会话 | [`backend/internal/auth/`](https://github.com/dingshaohuax/wiki/tree/main/backend/internal/auth) |
 | 个人资料与站点注册设置 | [`backend/internal/library/`](https://github.com/dingshaohuax/wiki/tree/main/backend/internal/library) 下的 `profile.go` 和 `site_settings.go` |
 | 手册、文档、访问权限和目录排序 | [`backend/internal/library/`](https://github.com/dingshaohuax/wiki/tree/main/backend/internal/library) 下的 `handler.go`、`documents.go`、`permission.go` 和 `order.go` |
-| 加密块 | [`DocumentBlock.tsx`](https://github.com/dingshaohuax/wiki/blob/main/frontend/src/components/DocumentBlock.tsx) 负责编辑和解锁，[`api/blocks.ts`](https://github.com/dingshaohuax/wiki/blob/main/frontend/src/api/blocks.ts) 处理引用和导出，[`library/blocks.go`](https://github.com/dingshaohuax/wiki/blob/main/backend/internal/library/blocks.go) 校验权限并同步块数据 |
+| 加密块 | [`DocumentBlock.tsx`](https://github.com/dingshaohuax/wiki/blob/main/frontend/src/components/DocumentBlock.tsx) 负责编辑和解锁，[`api/blocks.ts`](https://github.com/dingshaohuax/wiki/blob/main/frontend/src/api/blocks.ts) 负责保存前拆分和导出时展开，[`library/blocks.go`](https://github.com/dingshaohuax/wiki/blob/main/backend/internal/library/blocks.go) 按权限组装正文并同步块数据 |
 | PostgreSQL 连接池与表结构 | [`platform/database/postgres.go`](https://github.com/dingshaohuax/wiki/blob/main/backend/internal/platform/database/postgres.go) 管理连接，[`library/schema.sql`](https://github.com/dingshaohuax/wiki/blob/main/backend/internal/library/schema.sql) 定义业务表 |
 | 评论管理与文件存储 | [`internal/artalk/`](https://github.com/dingshaohuax/wiki/tree/main/backend/internal/artalk) 和 [`internal/dogecloud/`](https://github.com/dingshaohuax/wiki/tree/main/backend/internal/dogecloud) 封装外部服务调用 |
 
@@ -33,9 +33,21 @@ Wiki 用 React 提供阅读和编辑界面，Go 负责权限校验、业务规�
 
 ## 加密块的存储与访问
 
-主文档的 `wiki.documents.content` 用单独一行 `:::secret{UUID}` 标记插入位置。UUID 使用小写。`wiki.document_blocks` 保存所属文档 ID、明文 Markdown、权限模式和访问密码的 bcrypt 哈希。`wiki.document_block_users` 按块 ID 和用户 ID 保存授权关系，用户改名不影响授权。删除文档会级联删除块及其授权记录。
+独立文档和手册章节都采用**分开存储、合并读取、拆分提交**。读取和保存各用一次文档请求。编辑器始终保留完整 Markdown，前端只在构造保存请求时拆分草稿。
 
-- **读取。** `GET /api/documents/{id}` 和 `GET /api/articles/{id}` 按手册、上级文档、本文及各块的权限，一次返回组装好的 Markdown 和块元数据。后端将可读块的正文放在 `:::secret{id="UUID"}` 和 `:::` 之间，移除无权查看的整行引用，为未解锁的密码块保留空容器。
+| 阶段 | 主文档 `content` | 块正文和权限 |
+| --- | --- | --- |
+| 分开存储 | 每个块在原位置保留单行引用 `:::secret{UUID}` | 块表保存正文和权限模式，授权表按用户 ID 记录授权 |
+| 合并读取（GET 响应） | 后端将可读块展开为带正文的容器，未解锁的密码块保留空容器，其余不可见块省略 | `blocks` 只含对应的元数据，不重复传输正文 |
+| 拆分提交（PUT 请求） | 前端将容器替换为单行引用 | `blocks` 携带每个块的 ID、正文及权限设置，与主文档一起提交 |
+
+读取时，后端只需按固定格式查找引用。保存时，同样一行 `:::secret{id="UUID"}` 可能是容器的开始，也可能是代码示例。前端的 `blockPayload` 复用 `md-editor` 的 `parseMarkdownBlocks` 来区分这两种情况并识别加宽的围栏，避免在 Go 中再维护一套容器解析规则。
+
+### 存储与权限校验
+
+`wiki.documents.content` 中的引用使用小写 UUID。`wiki.document_blocks` 保存所属文档 ID、明文 Markdown、权限模式和访问密码的 bcrypt 哈希。`wiki.document_block_users` 按块 ID 和用户 ID 保存授权关系，用户改名不影响授权。删除文档会级联删除块及其授权记录。
+
+- **读取。** `GET /api/documents/{id}` 和 `GET /api/articles/{id}` 在同一数据库快照中检查手册、上级文档、本文及各块的权限，确保正文与授权信息来自同一版本。独立阅读接口把文档放在 `article` 字段中。
 - **读取响应中的 `blocks`。** 每项含 `id` 和 `permission`。只有未解锁的密码块标记 `locked: true`，只有作者能收到授权名单 `users`。元数据不重复正文，接口不返回密码或哈希。
 - **授权与解锁。** 登录用户通过 `GET /api/block-users?q=关键词` 搜索用户名。读者向 `POST /api/documents/{id}/blocks/{blockId}/unlock` 提交密码，成功后凭 Cookie 重新读取文档，原编辑器就地展开正文。读者查看源码和导出时会重新读取文档，仅展开可见内容。作者导出正在编辑的文档时使用当前草稿。
 - **编辑。** `md-editor` 和 CodeMirror 直接使用完整 Markdown。可视化模式通过 `customBlocks` 注册 `secret` 容器，整篇共用一个编辑器。Wiki 在 `create` 和 `onDuplicate` 中分配新 UUID，整块副本默认仅自己可见。同一文档内剪切移动按原 ID 关联权限。
