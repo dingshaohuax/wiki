@@ -1,9 +1,9 @@
-import { createContext, use, useEffect, useRef, useState } from 'react'
+import { createContext, use, useEffect, useRef, useState, type ComponentProps } from 'react'
 import { createPortal } from 'react-dom'
-import Editor, { EditorDialog, type CustomBlock, type EditorTheme } from '@dingshaohuax/md-editor'
+import Editor, { EditorDialog, type CustomBlockDefinition, type CustomBlockRenderProps } from '@dingshaohuax/md-editor'
 import { LuCheck, LuChevronDown, LuEyeOff, LuLockKeyhole, LuSearch, LuTrash2, LuUsers, LuX } from 'react-icons/lu'
 import { request, type Article, type BlockUser, type DocumentBlock } from '../api/wiki'
-import { loadBlocks } from '../api/blocks'
+import { blockIds, loadBlocks, secretBlock, visualBlockMarkdown } from '../api/blocks'
 import { uploadFile } from '../api/upload'
 import { PasswordField, passwordError } from './Permission'
 import { renderUploadError } from './StorageNotice'
@@ -11,12 +11,11 @@ import './document-block.css'
 
 type BlockContext = {
   article: Article
-  appearance: EditorTheme
   reveal: (article: Article) => void
   update?: (id: string, changes: Partial<DocumentBlock>) => void
 }
 
-export const BlockContext = createContext<BlockContext | null>(null)
+const BlockContext = createContext<BlockContext | null>(null)
 
 function newBlockId() {
   if (crypto.randomUUID) return crypto.randomUUID()
@@ -28,10 +27,39 @@ function newBlockId() {
   return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-')
 }
 
-export const customBlock: CustomBlock = {
+const customBlocks: CustomBlockDefinition[] = [{
+  ...secretBlock,
   label: '加密块',
+  icon: <LuLockKeyhole />,
   create: newBlockId,
-  render: (id, remove) => <Block key={id} id={id} remove={remove} />,
+  render: props => <Block {...props} />,
+  focusOnInsert: root => root.querySelector<HTMLElement>('.md-editor-content[contenteditable=true]')?.focus(),
+}]
+
+type DocumentEditorProps = BlockContext & Omit<ComponentProps<typeof Editor>, 'defaultValue' | 'editable' | 'customBlocks' | 'scrollMode'> & {
+  onInvalidBlocks?: () => void
+}
+
+export function DocumentEditor({ article, reveal, update, onCreate, onInvalidBlocks, ...props }: DocumentEditorProps) {
+  const [initial] = useState(() => visualBlockMarkdown(article.content))
+  const [missingBlock, setMissingBlock] = useState(false)
+  useEffect(() => {
+    if (missingBlock && update) onInvalidBlocks?.()
+  }, [missingBlock, update, onInvalidBlocks])
+
+  return <BlockContext value={{ article, reveal, update }}>
+    <Editor {...props} customBlocks={customBlocks} defaultValue={initial} editable={!!update && !missingBlock} scrollMode="page"
+      onCreate={event => {
+        onCreate?.(event)
+        // 源码中的注释或代码围栏可能包住引用，防止下一次编辑将未解析的块当作删除。
+        if (!onInvalidBlocks || !initial.includes(':::secret{')) return
+        const missing = new Set(blockIds(initial))
+        event.editor.state.doc.forEach(node => {
+          if (node.type.name === 'customBlock' && node.attrs.kind === secretBlock.name) missing.delete(node.attrs.id)
+        })
+        setMissingBlock(missing.size > 0)
+      }} />
+  </BlockContext>
 }
 
 const choices = {
@@ -143,13 +171,14 @@ function LockedBlock({ article, id, reveal }: Pick<BlockContext, 'article' | 're
   </form>
 }
 
-function Block({ id, remove }: { id: string; remove: () => void }) {
+function Block({ id, remove, theme, editable }: CustomBlockRenderProps) {
   const ctx = use(BlockContext)
   const [dialog, setDialog] = useState<'access' | 'remove'>()
   const initial = useRef<{ raw: string; rendered: string }>(null)
   const block = ctx?.article.blocks?.find(b => b.id === id)
   if (!ctx || !block) return null
-  const { appearance, update, article } = ctx
+  const { article } = ctx
+  const update = editable ? ctx.update : undefined
   const content = block.content
   if (content === undefined) return <LockedBlock article={article} id={id} reveal={ctx.reveal} />
   const { Icon, label } = choices[block.permission]
@@ -164,7 +193,7 @@ function Block({ id, remove }: { id: string; remove: () => void }) {
         <button type="button" className="block-remove" title="删除加密块" aria-label="删除加密块" onClick={() => setDialog('remove')}><LuTrash2 /></button>
       </> : <span>{block.permission === 'password' ? '已解锁' : label}</span>}
     </div>
-    <Editor theme={appearance} scrollMode="page" editable={!!update} defaultValue={content}
+    <Editor theme={theme} scrollMode="page" editable={!!update} defaultValue={content}
       onCreate={({ editor }) => {
         initial.current = { raw: content, rendered: editor.getMarkdown() }
         editor.view.dom.setAttribute('aria-label', '加密块正文')

@@ -1,13 +1,13 @@
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent } from 'react'
 import { Link, useBlocker, useLocation, useNavigate, useParams } from 'react-router'
-import Editor, { EditorDialog, insertCustomBlock, type EditorTheme } from '@dingshaohuax/md-editor'
+import { EditorDialog, insertCustomBlock, type EditorTheme } from '@dingshaohuax/md-editor'
 import {
   LuArrowLeft, LuArrowRight, LuBookOpen, LuChevronDown, LuEllipsis, LuEyeOff, LuFilePlus2, LuFiles,
   LuFolder, LuFolderInput, LuListPlus, LuPlus, LuTrash2,
 } from 'react-icons/lu'
 import { bookEndpoint, commentConfig, getLibrary, permissionOf, profileBooksURL, request, type Access, type Article, type Book, type BookSection, type DocumentNode, type DocumentSummary, type Permission, type Session } from '../api/wiki'
-import { loadBlocks } from '../api/blocks'
-import { BlockContext, customBlock } from '../components/DocumentBlock'
+import { loadBlocks, secretBlock } from '../api/blocks'
+import { DocumentEditor } from '../components/DocumentBlock'
 import { bookURL, documentURL } from '../api/paths'
 import { isSvgCover, uploadFile } from '../api/upload'
 import useAssetAction from '../components/useAssetAction'
@@ -807,7 +807,7 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
   }
 
   function pasteAssets(event: ClipboardEvent) {
-    if (!article || !editing || locked || composing.current || (event.target as Element).closest('[data-wiki-block]')) return
+    if (!article || !editing || locked || composing.current || (event.target as Element).closest('[data-md-editor-custom-block]')) return
     const editor = instance.current
     const edit = source ? sourceInput.current?.assetEdit(article.id, event.nativeEvent)
       : editor?.isEditable && editor.view.dom.contains(event.target as Node)
@@ -859,7 +859,7 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
       outlineOpen={panel === 'outline'} onToggleOutline={toggleOutline} mobileOutline={standalone && mobileOutline}
       error={failure?.message ?? (operation?.state === 'error' ? operation.message : undefined)}
       feedback={operation?.state === 'feedback' || operation?.state === 'saving' ? operation.message : ''}
-      onInsertBlock={() => finishInput(() => { if (instance.current) insertCustomBlock(instance.current) })}
+      onInsertBlock={() => finishInput(() => { if (instance.current) insertCustomBlock(instance.current, secretBlock.name) })}
       onMode={next => finishInput(() => void changeMode(next))} onSave={save} onImport={() => pickFile(null)} />
     {book && editing && <input hidden ref={importInput} type="file" accept=".md,.markdown,.zip" onChange={e => {
       const file = e.currentTarget.files?.[0]
@@ -968,18 +968,22 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
               const editor = instance.current
               queueMicrotask(() => { if (editor) recordRich(editor); compositionEnd() })
             }}>
-            <BlockContext value={{ article, appearance, reveal, update: mode === 'write' ? updateBlock : undefined }}>
-              <Editor customBlock={customBlock} key={visualKey} theme={appearance} defaultValue={article.content} editable={mode === 'write'} scrollMode="page"
-                onUpload={mode === 'write' ? (file, signal) => uploadFile(article.id, file, signal) : undefined}
-                renderUploadError={renderUploadError}
-                renderAssetActions={assetAction}
-                onCreate={({ editor }) => {
-                  if (!connectEditor(editor)) return
-                  original.current = { raw: article.content, rendered: editor.getMarkdown() }
-                }}
-                onUpdate={({ editor, transaction }) => recordRich(editor, transaction)}
-                onOutlineChange={setOutline} onActiveAnchorChange={setAnchor} />
-            </BlockContext>
+            <DocumentEditor key={visualKey} article={article} theme={appearance} reveal={reveal}
+              update={mode === 'write' ? updateBlock : undefined}
+              onInvalidBlocks={() => {
+                setMode('source')
+                setSourceLoaded(true)
+                setOperation({ state: 'error', message: '加密块需要独立显示。请检查并移除包住整块的代码围栏、注释或其他容器。' })
+              }}
+              onUpload={mode === 'write' ? (file, signal) => uploadFile(article.id, file, signal) : undefined}
+              renderUploadError={renderUploadError}
+              renderAssetActions={assetAction}
+              onCreate={({ editor }) => {
+                if (!connectEditor(editor)) return
+                original.current = { raw: article.content, rendered: editor.getMarkdown() }
+              }}
+              onUpdate={({ editor, transaction }) => recordRich(editor, transaction)}
+              onOutlineChange={setOutline} onActiveAnchorChange={setAnchor} />
           </div>
           {(source || sourceLoaded) && <Suspense fallback={<div role="status">正在载入源码编辑器…</div>}>
             <SourceEditor appearance={appearance} ref={source ? connectSource : undefined} markdown={article.content}

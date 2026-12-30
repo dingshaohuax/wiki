@@ -56,11 +56,10 @@ func TestDocumentBlocks(t *testing.T) {
 	}
 	request("POST", "documents", `{"title":"测试","content":"初稿"}`, writer, 201)
 	request("PUT", doc, payload(1), admin, 409)
-	mixed := strings.Replace(payload(1), ":::secret{", ":::wiki-block{", 1)
-	saved := request("PUT", doc, mixed, writer, 200)
+	saved := request("PUT", doc, payload(1), writer, 200)
 	var result library.Document
 	if err := json.Unmarshal(saved.Body.Bytes(), &result); err != nil || result.Content != content {
-		t.Fatalf("保存时未规范化旧占位符或改变了空白：%q %v", result.Content, err)
+		t.Fatalf("保存时改变了正文或占位符周围的空白：%q %v", result.Content, err)
 	}
 	request("PUT", doc, payload(1), writer, 409)
 	request("GET", path, "", reader, 404)
@@ -99,12 +98,12 @@ func TestDocumentBlocks(t *testing.T) {
 		body := request("GET", uri, "", nil, 200).Body.String()
 		if strings.Contains(body, "私密内容") || strings.Contains(body, "密码内容") ||
 			strings.Contains(body, "指定内容") || strings.Contains(body, asset) ||
-			strings.Contains(body, ":::wiki-block{") || (uri == "documents/recent" && strings.Contains(body, ":::secret{")) {
+			(uri == "documents/recent" && strings.Contains(body, ":::secret{")) {
 			t.Fatalf("%s 泄露受限内容或摘要中显示了占位符：%s", uri, body)
 		}
 	}
 	page, err := library.PublicArticlePage(tx, "1", "")
-	if err != nil || strings.Contains(page.HTML, ":::secret{") || strings.Contains(page.HTML, ":::wiki-block{") || page.Description() != "公开内容" {
+	if err != nil || strings.Contains(page.HTML, ":::secret{") || page.Description() != "公开内容" {
 		t.Fatalf("首屏 HTML 或摘要展示了占位符：%s %v", page.HTML, err)
 	}
 	request("GET", asset, "", nil, 503) // 附件随文档可读，测试未配置文件服务。

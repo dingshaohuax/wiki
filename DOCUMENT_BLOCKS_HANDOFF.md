@@ -65,8 +65,6 @@ git diff --stat dfc627c...HEAD
 | `wiki.document_blocks` | UUID 主键，`document_id` 指向文档并建索引，`content` 存 Markdown，`permission` 为三种权限之一，仅密码模式有 `view_pwd` |
 | `wiki.document_block_users` | `(block_id, user_id)` 联合主键。删除文档时级联删除块和名单，删除用户时清理其授权 |
 
-兼容早期分支写入的 `:::wiki-block{UUID}` 占位符。作者打开源码时看到 `:::secret{UUID}`，下次保存自动写入新格式。仅更名无需执行 SQL，首次部署加密块仍需按下文建表和授权。
-
 文档继续用 `documents.user_id` 判断作者，块与文档共用版本号。UUID 用于定位，知道 UUID 不能获得阅读权限。
 
 ### API 和保存一致性
@@ -87,7 +85,7 @@ git diff --stat dfc627c...HEAD
 
 - [Reader.tsx](frontend/src/pages/Reader.tsx) 和 [ArticleReader.tsx](frontend/src/pages/ArticleReader.tsx) 覆盖手册和独立阅读入口。[blocks.ts](frontend/src/api/blocks.ts) 负责识别引用、加载、展开和构造请求。[useDocument.ts](frontend/src/pages/useDocument.ts) 统一管理正文、块草稿、自动保存与版本。解锁只刷新只读内容。
 - [DocumentBlock.tsx](frontend/src/components/DocumentBlock.tsx) 渲染内层编辑器、密码框、用户名检索和权限弹窗。外层编辑器只持有引用，块内编辑器不注册加密块扩展。可视化删除后在同一次编辑会话中撤销，按「仅自己可见」恢复正文，需重新确认分享范围。
-- [md-editor 补丁](frontend/patches/)为 `@dingshaohuax/md-editor@0.0.18` 增加自定义块节点、菜单和插入方法。pnpm 通过 [patchedDependencies](frontend/pnpm-workspace.yaml) 应用。升级编辑器时需要同时检查补丁、依赖版本和锁文件，使用全新安装验证。
+- `@dingshaohuax/md-editor@0.0.20` 已提供通用的单行引用块。外层编辑器通过 `customBlocks` 注册 `secret` 并设置 `unique: true`。顶栏调用 `insertCustomBlock(editor, 'secret')`，六点菜单使用同一配置，插入后通过 `focusOnInsert` 聚焦块内正文。主文档载入可视化编辑器时会临时隔开相邻的占位行，避免被列表或引用吞并。
 - [sourceBlocks.ts](frontend/src/components/source/sourceBlocks.ts) 在作者源码视图临时插入块正文和结束行 `:::`。CodeMirror 跟踪编辑范围，保护边界和换行，保存时再拆分主文档与块正文。不要用正文里出现的 `:::` 推断结束位置。
 - [ReaderTools.tsx](frontend/src/components/ReaderTools.tsx)、[DownloadButton.tsx](frontend/src/components/DownloadButton.tsx) 和 [exportDocuments.ts](frontend/src/components/exportDocuments.ts) 通过 `visibleArticle` 展开可见内容。读者入口需丢弃旧块快照，作者导出当前草稿时保留。
 - [assets.go](backend/internal/library/assets.go) 与 [cleanup_refs.go](backend/internal/library/cleanup_refs.go) 同时核对普通正文和块内引用。仅保存在块里的附件也要保留。
@@ -107,7 +105,7 @@ git diff --stat dfc627c...HEAD
 
 ## 验证和后续工作
 
-本次已在本地验证独立文档和手册、三种身份、可视化与源码切换、解锁和导出。前端 126 项测试通过，Go 的开发与生产构建测试及 `go vet` 通过。独立 PostgreSQL 实例验证了新表、增量脚本重复执行、缺失授权检测和原有 17 篇示例文档保留。另用干净目录安装依赖、打包并核对 SQL，构建了文档站。线上数据库、真实对象存储和正式发布仍需在对应环境核实。
+本次已在本地验证独立文档和手册、三种身份、可视化与源码切换、解锁和导出。前端测试通过，Go 的开发与生产构建测试及 `go vet` 通过。独立 PostgreSQL 实例验证了新表、增量脚本重复执行、缺失授权检测和原有 17 篇示例文档保留。另用干净目录安装依赖、打包并核对 SQL，构建了文档站。线上数据库、真实对象存储和正式发布仍需在对应环境核实。
 
 ### 在新环境复验
 
@@ -137,5 +135,5 @@ pnpm --dir doc build
 
 - 每篇最多 100 个顶层块，不能嵌套。单块最多 200 万字符、1,000 名授权用户，整个保存请求仍受 8 MiB 限制。
 - ZIP 导出会在展开块和改写链接后重新检查字数。单篇正文超过 200 万字符，或所有标题和正文合计超过 20 MiB，会停止打包。单篇 Markdown 可单独下载。
-- 占位符按整行匹配，写代码示例时避免把符合格式的真实 UUID 标记单独放一行。
+- 占位符按整行匹配，写代码示例时避免把符合格式的真实 UUID 标记单独放一行。若作者用代码围栏或 HTML 注释包住整个块，外层编辑器无法解析对应节点，Wiki 会切回源码提示修正，防止误删正文。
 - 块内可视化编辑器粘贴跨文档资源时保留原链接。若后续需要附件单独鉴权、加密备份或可恢复块权限的导出格式，应先明确新需求和兼容方式。

@@ -1,4 +1,3 @@
-.reader-body .node-wikiBlock:not(:has(.wiki-block)) { display: none; }
 .reader-body .wiki-block {
   margin: 1rem 0;
   min-width: 0;

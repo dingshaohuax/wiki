@@ -222,7 +222,6 @@ func validateDocument(title, content string) error {
 }
 
 func saveDocument(db *gorm.DB, id int64, d EditDocument) (Document, error) {
-	d.Content = normalizeBlockMarkers(d.Content)
 	doc := Document{Content: d.Content}
 	userID := auth.UserID(db.Statement.Context)
 	title := strings.TrimSpace(d.Title)

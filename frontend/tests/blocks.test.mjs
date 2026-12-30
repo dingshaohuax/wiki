@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { blockIds, blockPayload, expandBlocks, loadBlocks, syncBlockRefs, visibleArticle } from '../src/api/blocks.ts'
+import {
+  blockIds, blockPayload, expandBlocks, loadBlocks, secretBlock, syncBlockRefs, visibleArticle, visualBlockMarkdown,
+} from '../src/api/blocks.ts'
 import { readExportArticles } from '../src/components/exportDocuments.ts'
 import { articleForExport } from '../src/pages/documentTree.ts'
 
@@ -29,16 +31,29 @@ test('复制跳过加密块，作者的源码和导出按正文顺序包含草�
   assert.throws(() => blockPayload([{ id: b, permission: 'password' }]), /加载完整/)
 })
 
-test('新旧标记混用时按原顺序加载并规范为 secret，保留普通文字、缩进和换行', async t => {
-  const legacy = ':::wiki-block{' + b + '}'
-  const note = '行内示例 ' + legacy + '\n:::wiki-block{说明}\n:::secret{说明}'
-  const mixed = content.replace(marker(b), legacy) + '\r\n' + note
+test('编辑器和正文只识别独占一行的小写 UUID 引用，普通文字保持原样', () => {
+  assert.equal(secretBlock.name, 'secret')
+  assert.equal(secretBlock.unique, true)
+  assert.equal(secretBlock.serialize(a), marker(a))
+  assert.equal(secretBlock.parse(marker(a)), a)
+  assert.equal(secretBlock.parse('  ' + marker(a) + '\t'), a)
+  const examples = ['行内 ' + marker(b), marker(c) + ' 说明', ':::secret{说明}', marker(a.replace('1', 'A')), ':::other{' + a + '}']
+  for (const line of examples) assert.equal(secretBlock.parse(line), null)
+  const note = examples.join('\n')
+  assert.deepEqual(blockIds(note), [])
+  assert.equal(expandBlocks(note, draft.blocks), note)
+})
+
+test('可视化加载时隔开紧跟列表、引用和相邻块的占位行，加载块数据时保留源码', async t => {
+  const raw = ['- 列表', '\t' + marker(a), marker(b), '> 引用', marker(c), '正文'].join('\r\n')
+  const visual = ['- 列表', marker(a), marker(b), '> 引用', marker(c), '正文'].join('\n\n')
+  assert.equal(visualBlockMarkdown(raw), visual)
+  assert.equal(visualBlockMarkdown(visual), visual)
+  assert.deepEqual(blockIds(visual), [a, b, c])
   t.mock.method(globalThis, 'fetch', async () => Response.json({ version: draft.version, blocks: draft.blocks }))
-  const article = await loadBlocks({ ...draft, content: mixed, blocks: undefined })
-  assert.equal(article.content, content + '\r\n' + note)
-  assert.deepEqual(blockIds(mixed), [a, b, c])
-  assert.equal(expandBlocks(mixed), expandBlocks(content) + '\r\n' + note)
-  assert.equal(expandBlocks(mixed, article.blocks), expandBlocks(content, draft.blocks) + '\r\n' + note)
+  const article = await loadBlocks({ ...draft, content: raw, blocks: undefined })
+  assert.equal(article.content, raw)
+  assert.deepEqual(article.blocks, draft.blocks)
 })
 
 test('读者按最新权限查看源码和导出，跳过未授权和未解锁的块，版本变化须刷新', async t => {
