@@ -1,3 +1,5 @@
+-- Wiki 全量建表脚本，含加密块正文和指定用户授权表。
+-- 使用独立运行账号时，建表后用 psql 执行 deploy/wiki-role.sql 为 wiki_web 授权。
 CREATE SCHEMA IF NOT EXISTS "wiki";
 SET search_path TO "wiki";
 
@@ -100,6 +102,23 @@ CREATE INDEX IF NOT EXISTS documents_order_idx ON documents(book_id, position, i
 CREATE INDEX IF NOT EXISTS documents_parent_idx ON documents(book_id, parent_id, position, id);
 CREATE INDEX IF NOT EXISTS documents_recent_idx
     ON documents (created_at DESC, id DESC) WHERE visible;
+
+-- 块正文只存放在此表中。所属文档负责归属和并发版本校验。
+CREATE TABLE IF NOT EXISTS document_blocks (
+    id uuid PRIMARY KEY,
+    document_id bigint NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    content text NOT NULL DEFAULT '',
+    permission text NOT NULL DEFAULT 'hidden' CHECK (permission IN ('hidden', 'password', 'users')),
+    view_pwd text NOT NULL DEFAULT '',
+    CHECK ((permission = 'password') = (view_pwd <> ''))
+);
+CREATE INDEX IF NOT EXISTS document_blocks_document_idx ON document_blocks(document_id);
+
+CREATE TABLE IF NOT EXISTS document_block_users (
+    block_id uuid NOT NULL REFERENCES document_blocks(id) ON DELETE CASCADE,
+    user_id bigint NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    PRIMARY KEY (block_id, user_id)
+);
 
 -- 仅首次建站写入默认值，重新初始化时保留站点配置和管理员凭据。
 CREATE TABLE IF NOT EXISTS site_settings (

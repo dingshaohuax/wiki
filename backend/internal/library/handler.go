@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/dingshaohuax/wiki/backend/internal/artalk"
@@ -102,7 +101,8 @@ type NewDocument struct {
 }
 
 type EditDocument struct {
-	Version int64 `json:"version" minimum:"1"`
+	Version int64        `json:"version" minimum:"1"`
+	Blocks  []BlockDraft `json:"blocks,omitempty" maxItems:"100"`
 	DocumentDraft
 }
 
@@ -242,7 +242,12 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 		Root int64 `query:"root" minimum:"1"`
 	}
 	huma.Get(api, "/api/articles/{id}", func(ctx context.Context, in *articleInput) (*body[ArticleView], error) {
-		view, err := loadArticle(db.WithContext(ctx), in.ID, in.Root)
+		var view ArticleView
+		err := readSnapshot(db.WithContext(ctx), func(tx *gorm.DB) error {
+			var err error
+			view, err = loadArticle(tx, in.ID, in.Root)
+			return err
+		})
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, huma.Error404NotFound("这篇文档暂不可见")
 		}
@@ -251,25 +256,14 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 
 	huma.Get(api, "/api/documents/{id}", func(ctx context.Context, in *readDocument) (*body[Document], error) {
 		var out body[Document]
-		q := db.WithContext(ctx)
-		if userID := auth.UserID(ctx); userID != 0 {
-			own := q.Where("user_id = ?", userID)
-			if in.ReadOnly {
-				own = own.Where(visibleDocument)
+		err := readSnapshot(db.WithContext(ctx), func(tx *gorm.DB) error {
+			doc, err := readableDocument(tx, in.ID, in.ReadOnly, true)
+			if err != nil {
+				return err
 			}
-			err := own.Select(summaryFields+", content").First(&out.Body, in.ID).Error
-			if err == nil {
-				return &out, nil
-			}
-			if !errors.Is(err, gorm.ErrRecordNotFound) {
-				return nil, httpError(err)
-			}
-		}
-		doc, err := loadGuardedDocument(q, in.ID, true)
-		if err == nil && !doc.canRead(ctx, false) {
-			return nil, huma.Error403Forbidden("请输入访问密码")
-		}
-		out.Body = doc.Document
+			out.Body = doc.Document
+			return assembleBlocks(tx, &out.Body, doc.UserID == auth.UserID(ctx))
+		})
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, huma.Error404NotFound("这篇文档暂不可见")
 		}
@@ -337,6 +331,7 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 	allowDocument := func(op *huma.Operation) { op.MaxBodyBytes = 8 << 20 }
 	huma.Post(member, "/api/documents", func(ctx context.Context, in *body[NewDocument]) (*body[Document], error) {
 		d := in.Body
+		d.Content = stripBlockMarkers(d.Content)
 		if d.BookID == 0 {
 			doc, err := createStandalone(db.WithContext(ctx), d)
 			return &body[Document]{doc}, httpError(err)
@@ -351,7 +346,7 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 		if err != nil {
 			return nil, httpError(err)
 		}
-		return &body[Document]{Document{docs[0], d.Content}}, nil
+		return &body[Document]{Document{DocumentSummary: docs[0], Content: d.Content}}, nil
 	}, created, allowDocument)
 
 	huma.Put(member, "/api/documents/{id}/placement", func(ctx context.Context, in *update[DocumentPlacement]) (*body[DocumentSummary], error) {
@@ -365,25 +360,8 @@ func Register(api huma.API, db *gorm.DB, comments *artalk.Client) *AssetCleanup 
 	}, created, allowDocument)
 
 	huma.Put(member, "/api/documents/{id}", func(ctx context.Context, in *update[EditDocument]) (*body[Document], error) {
-		d := in.Body
-		title := strings.TrimSpace(d.Title)
-		if err := validateDocument(title, d.Content); err != nil {
-			return nil, err
-		}
-		doc := Document{Content: d.Content}
-		// 手动保存也要校验版本。仅在正文变化时替换首屏 HTML。
-		result := db.WithContext(ctx).Raw(`UPDATE documents
-			SET title = new_title, content = new_content,
-				html = CASE WHEN content = new_content THEN html ELSE ? END,
-				version = CASE WHEN (title, content) = (new_title, new_content) THEN version ELSE version + 1 END,
-				updated_at = CASE WHEN (title, content) = (new_title, new_content) THEN updated_at ELSE ? END
-			FROM (VALUES (?, ?)) AS draft(new_title, new_content)
-			WHERE id = ? AND version = ? AND user_id = ?`+returningSummary,
-			documentHTML(d.Content), time.Now(), title, d.Content, in.ID, d.Version, auth.UserID(ctx)).Scan(&doc.DocumentSummary)
-		if result.Error == nil && result.RowsAffected == 0 {
-			return nil, huma.Error409Conflict("文档已在别处修改或删除，请保留当前内容并刷新")
-		}
-		return &body[Document]{doc}, httpError(result.Error)
+		doc, err := saveDocument(db.WithContext(ctx), in.ID, in.Body)
+		return &body[Document]{doc}, httpError(err)
 	}, allowDocument)
 	type importResult struct {
 		Documents    []DocumentSummary `json:"documents"`

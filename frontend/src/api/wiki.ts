@@ -65,7 +65,15 @@ export type DocumentSummary = Access & {
 }
 export type DocumentNode = DocumentSummary & { children: DocumentNode[] }
 export type DocumentPlacement = 'before' | 'after' | 'inside'
-export type Article = DocumentSummary & { content: string }
+export type BlockUser = Pick<Profile, 'id' | 'username' | 'nickname'>
+export type DocumentBlock = {
+  id: string
+  permission: 'hidden' | 'password' | 'users'
+  locked?: boolean
+  users?: BlockUser[]
+  password?: string
+}
+export type Article = DocumentSummary & { content: string; blocks?: DocumentBlock[] }
 
 // 只有写入成功后才需要在返回时重新核对目录和最近列表。
 export let libraryRevision = 0

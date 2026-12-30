@@ -18,11 +18,12 @@ func referencedAssets(db *gorm.DB, userID int64, assets []dogecloud.Asset) (map[
 	}
 	index := indexAssetNames(assets)
 	rows, err := db.Raw(`SELECT content, html FROM documents WHERE user_id = ?
+		UNION ALL SELECT b.content, '' FROM document_blocks b JOIN documents d ON d.id = b.document_id WHERE d.user_id = ?
 		UNION ALL SELECT cover, '' FROM categories WHERE user_id = ?
 		UNION ALL SELECT cover, '' FROM books WHERE user_id = ?
 		UNION ALL SELECT avatar, banner FROM users WHERE id = ?
 		UNION ALL SELECT icon, '' FROM site_settings WHERE ? = 1`,
-		userID, userID, userID, userID, userID).Rows()
+		userID, userID, userID, userID, userID, userID).Rows()
 	if err != nil {
 		return nil, err
 	}

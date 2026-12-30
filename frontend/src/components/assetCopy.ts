@@ -90,7 +90,12 @@ export function enableAssetCopy(editor: RichEditor) {
         }
       })
       if (!hasAsset) return ''
-      return editor.markdown?.serialize({ type: 'doc', content: slice.content.toJSON() }) ?? ''
+      // 选区两端没有完整选中的容器只是上下文，不应把局部文字和图片复制成新块。
+      const content = slice.content.content.flatMap((node, i, nodes) => {
+        const open = (i === 0 && slice.openStart > 0) || (i === nodes.length - 1 && slice.openEnd > 0)
+        return open && node.type.name === 'customContainer' ? node.content.content : [node]
+      })
+      return editor.markdown?.serialize({ type: 'doc', content: content.map(node => node.toJSON()) }) ?? ''
     },
   })
 }
@@ -142,7 +147,14 @@ export function richAssetPaste(editor: RichEditor, id: number, data: DataTransfe
           const url = urls.get(source)
           if (url) element.setAttribute(attr, url + suffix(value))
         }
-        return insert(() => editor.view.pasteHTML(template.innerHTML))
+        return insert(() => {
+          const html = template.innerHTML
+          // 异步预检后原剪贴板不可再读。保留剪切标记，让编辑器区分同文档移动与复制。
+          if (!template.content.querySelector('[data-md-editor-cut]')) return editor.view.pasteHTML(html)
+          const clipboardData = new DataTransfer()
+          clipboardData.setData('text/html', html)
+          return editor.view.pasteHTML(html, new ClipboardEvent('paste', { clipboardData }))
+        })
       },
     }
     if (template.content.querySelector('[data-pm-slice],pre,code')) return
@@ -155,6 +167,8 @@ export function richAssetPaste(editor: RichEditor, id: number, data: DataTransfe
       const markdown = replaceDocumentAssets(text, assets, urls)
       const content = editor.markdown?.parse(markdown).content
       if (!content?.length) return false
+      // 整块粘贴交给编辑器生成副本 ID，并沿用其对嵌套位置的判断。
+      if (content.some(node => node.type === 'customContainer')) return editor.view.pasteText(markdown)
       // 单段资源可直接插在光标处，无需切开当前段落。
       const inline = content.length === 1 && content[0].type === 'paragraph' && content[0].content
       return editor.commands.insertContent(inline || content)
@@ -162,18 +176,18 @@ export function richAssetPaste(editor: RichEditor, id: number, data: DataTransfe
   }
 }
 
-// 整篇转换只改原 Markdown 中的地址，避免重新序列化时丢失注释、空行或命名引用。
-export function existingRichAssets(editor: RichEditor, article: Article, onChange: (raw: string) => void): AssetEdit {
+export function hasDocumentAssets(article: Article, origin: string): boolean {
+  return findDocumentAssets(article.content, article.id, origin).length > 0
+}
+
+export function existingRichAssets(editor: RichEditor, article: Article, onChange: (markdown: string) => boolean): AssetEdit {
   const { doc } = editor.state
   const assets = findDocumentAssets(article.content, article.id, location.origin)
   return {
     sources: assets,
     apply(urls) {
       if (editor.isDestroyed || !editor.isEditable || editor.state.doc !== doc) return false
-      const raw = replaceDocumentAssets(article.content, assets, urls)
-      if (!editor.commands.setContent(raw, { contentType: 'markdown', emitUpdate: false })) return false
-      onChange(raw)
-      return true
+      return onChange(replaceDocumentAssets(article.content, assets, urls))
     },
   }
 }

@@ -1,4 +1,5 @@
 import { strToU8, Zip, ZipDeflate, ZipPassThrough } from 'fflate'
+import { visibleArticle } from '../api/blocks.ts'
 import { parseAssetName } from '../api/assetName.ts'
 import { bookEndpoint, permissionOf, request, type Article, type Book, type DocumentSummary } from '../api/wiki.ts'
 import { bookURL } from '../api/paths.ts'
@@ -9,10 +10,10 @@ import { documentLinks, linkSuffix } from './documentLinks.ts'
 const MiB = 1024 * 1024
 const directoryChanged = '手册目录已变更，请保存草稿并刷新后重新导出。'
 
-export type ExportOptions = { book?: Book; chapters?: DocumentSummary[]; restricted: boolean }
+export type ExportOptions = { book?: Book; chapters?: DocumentSummary[]; restricted: boolean; refresh?: boolean }
 type Progress = (message: string) => void
 
-export async function readExportArticles(draft: Article, { book, chapters, restricted }: ExportOptions,
+export async function readExportArticles(draft: Article, { book, chapters, restricted, refresh = false }: ExportOptions,
   onProgress: Progress, signal: AbortSignal) {
   const list = chapters ?? [draft]
   if (list.length > 1000) throw new Error('一次最多导出 1,000 篇文档。')
@@ -22,7 +23,8 @@ export async function readExportArticles(draft: Article, { book, chapters, restr
   for (const item of list) {
     signal.throwIfAborted()
     if (chapters) onProgress(`正在读取文档 ${articles.length + 1}/${list.length}…`)
-    const doc = item.id === draft.id ? draft : await request<Article>(`/api/documents/${item.id}`, 'GET', undefined, signal)
+    const source = item.id === draft.id ? draft : await request<Article>(`/api/documents/${item.id}`, 'GET', undefined, signal)
+    const doc = await visibleArticle(source, signal, refresh && item.id === draft.id)
     if (doc.bookId !== item.bookId || doc.parentId !== item.parentId) throw new Error(directoryChanged)
     size += encoder.encode(doc.content).length
     if (size > 20 * MiB) throw new Error('正文合计超过 20 MiB，请分批导出。')

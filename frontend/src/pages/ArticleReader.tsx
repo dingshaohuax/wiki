@@ -1,7 +1,9 @@
 import { lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import Editor, { type EditorTheme } from '@dingshaohuax/md-editor'
+import type { EditorTheme } from '@dingshaohuax/md-editor'
 import { LuEyeOff } from 'react-icons/lu'
+import { checkBlockContent } from '../api/blocks'
 import { commentConfig, request, type Article, type Session } from '../api/wiki'
+import { DocumentEditor } from '../components/DocumentBlock'
 import DocumentSidebar from '../components/DocumentSidebar'
 import Comments from '../components/Comments'
 import { UnlockForm } from '../components/Permission'
@@ -58,6 +60,7 @@ export default function ArticleReader({ id, root, appearance, session }: Props) 
     const controller = new AbortController()
     const target = articleTarget(Number(id), Number(root))
     request<ArticleView>(`/api/articles/${target}`, 'GET', undefined, controller.signal).then(next => {
+      if (next.article) checkBlockContent(next.article)
       if (!controller.signal.aborted) setView(next)
     }).catch(e => {
       if (controller.signal.aborted) return
@@ -115,7 +118,7 @@ export default function ArticleReader({ id, root, appearance, session }: Props) 
   const mobileOutline = <MobileOutline open={panel === 'outline'} onToggle={toggleOutline}
     heading={outline?.find(h => h.id === anchor)?.title} compact={standalone} />
   return <main className={tree ? 'reader-shell' : 'reader-shell reader-standalone'} data-panel={panel}>
-    {article && <StandaloneTools article={article} book={view.book} restricted={!view.public} outlineOpen={panel === 'outline'}
+    {article && <StandaloneTools appearance={appearance} article={article} book={view.book} restricted={!view.public} outlineOpen={panel === 'outline'}
       onToggleOutline={toggleOutline} mobileOutline={standalone && mobileOutline} />}
     {!standalone && <nav className="reader-mobile" aria-label="移动端导航">
       {tree && <MobileChapters open={panel === 'chapters'} setPanel={setPanel} />}
@@ -132,7 +135,8 @@ export default function ArticleReader({ id, root, appearance, session }: Props) 
         <h1 className="reader-title">{article.title.trim() || untitled}</h1>
         <ReaderMeta article={article} voteButton={comments ? voteButton : undefined} />
         <div className="reader-body">
-          <Editor theme={appearance} defaultValue={article.content} editable={false} scrollMode="page"
+          <DocumentEditor article={article} theme={appearance}
+            reveal={next => setView(prev => prev?.article === article ? { ...prev, article: next } : prev)}
             onCreate={({ editor }) => { connectEditor(editor) }}
             onOutlineChange={setOutline} onActiveAnchorChange={setAnchor} />
         </div>

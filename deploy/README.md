@@ -4,6 +4,7 @@
 
 | 场景 | 操作 |
 | --- | --- |
+| 已有多用户站点更新程序 | 发布前[核对加密块表和授权](#已有站点启用加密块)，还缺存储配额时走[跨版本升级](#已有站点启用存储配额) |
 | 全新 Ubuntu 服务器，同时安装 Wiki 和 Artalk | [原生安装、HTTPS 和备份](native/README.md) |
 | 接入 Docker 版 Artalk 评论服务 | [首次接入](artalk/README.md#首次接入) · [设置评论权限](artalk/README.md#4-设置评论权限) |
 | 启用附件、图片和封面 | [多吉云上传和 URL 鉴权](#配置多吉云上传和-url-鉴权) |
@@ -15,7 +16,7 @@
 
 准备 Linux 主机、systemd、curl、PostgreSQL 15+、SMTP 发信账号和 HTTPS 反向代理。Redis、评论和上传均可后配。服务器命令默认在 root 的 Bash 中执行。**请勿将本地 `.env` 复制到服务器。**
 
-在开发机仓库根目录运行 `task package`。将 `dist/wiki-linux-amd64.tar.gz` 上传为服务器的 `/root/wiki.tar.gz`。ARM64 用 `task package GOARCH=arm64` 并上传对应的包。安装包只带配置模板。进入服务器解压。
+在开发机仓库根目录运行 `task package`。将 `dist/wiki-linux-amd64.tar.gz` 上传为服务器的 `/root/wiki.tar.gz`。ARM64 用 `task package GOARCH=arm64` 并上传对应的包。安装包内含程序、服务文件、安装脚本、配置模板和 SQL，不含本地 `.env`、数据库数据或 `demo.sql`。进入服务器解压。
 
 ```bash
 mkdir -p /root/wiki-release && cd /root/wiki-release
@@ -25,6 +26,8 @@ tar -xzf /root/wiki.tar.gz
 ## 初始化数据库
 
 先创建独立的空库 `wiki`，再执行[建表脚本](../backend/internal/library/schema.sql)和[运行账号授权脚本](wiki-role.sql)。以下在服务器安装包解压目录执行，使用有建表、创建角色和授权权限的 PostgreSQL 管理账号。示例假设 PostgreSQL 容器名和管理账号都叫 `postgres`。
+
+新站的 `schema.sql` 已创建 `wiki.document_blocks` 和 `wiki.document_block_users`，`wiki-role.sql` 已包含两张表的读写授权。两步都完成后无需再执行增量脚本。授权脚本包含 `psql` 元命令，请用 `psql` 运行。
 
 Wiki 运行在宿主机，`PGSQL_PARAMS` 要用宿主机能访问的地址。可用 `docker port postgres 5432/tcp` 检查本机端口映射。容器内的 `postgres:5432` 供同一网络里的 Artalk 使用。无需把数据库端口开放到公网。
 
@@ -49,9 +52,54 @@ docker exec -i postgres psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d wiki -f - <
 )
 ```
 
+## 已有站点启用加密块
+
+**请用同一版本构建并发布前后端。** 文档读取接口现在直接返回按权限组装的 Markdown，旧的块列表接口已移除。已启用加密块的站点无需额外执行 SQL，可直接[核对权限](#核对加密块表权限)。
+
+首次启用时，先备份当前数据库，升级并核对授权后再发布程序。即使没有插入加密块，新版文档保存、附件读取和清理也会用到新表。保留原库、站长和配置，已有 Artalk 无需重新初始化。
+
+已包含存储配额的多用户站点，用管理员连接 `PGSQL_PARAMS` 指向的现有库，执行新版 [document-blocks.sql](document-blocks.sql)。若还缺存储配额，请直接走下方[跨版本升级](#已有站点启用存储配额)。
+
+在新版安装包解压目录或源码根目录执行以下**一条**命令，按实际情况替换容器名和库名。自动发布的站点需提前从对应版本源码取得 SQL。
+
+```bash
+# PostgreSQL 位于名为 postgres 的 Docker 容器
+docker exec -i postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d wiki -f - < deploy/document-blocks.sql
+
+# PostgreSQL 位于宿主机
+runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 -d wiki -f - < deploy/document-blocks.sql
+```
+
+增量脚本自带事务，可重复执行，保留原有文档和权限。看到 `COMMIT` 后检查授权。备份时保留两张表，块正文是明文，请限制备份访问范围。
+
+### 核对加密块表权限
+
+脚本会自动为已存在的 `wiki_web` 授权。若使用其他运行账号，请将下面的 `my_wiki_app` 换为实际角色名，由管理员在同一个库中执行。
+
+```sql
+GRANT SELECT, INSERT, UPDATE, DELETE
+ON wiki.document_blocks, wiki.document_block_users TO my_wiki_app;
+```
+
+用以下查询检查两张表，将 `wiki_web` 换为 `PGSQL_PARAMS` 中的实际账号。两行 `ready` 都应为 `t`。若有 `f`，请先核对库名、表是否已创建以及账号的读写权限。
+
+```sql
+SELECT tbl, COALESCE(bool_and(has_table_privilege('wiki_web', to_regclass(tbl), op)), false) AS ready
+FROM (VALUES ('wiki.document_blocks'), ('wiki.document_block_users')) AS tables(tbl)
+CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE')) AS ops(op)
+GROUP BY tbl;
+```
+
 ## 已有站点启用存储配额
 
-从上一版多用户 Wiki 升级且设置了 `WIKI_AUTO_MIGRATE=false` 时，请在发布新程序前，由数据库管理员对现有 Wiki 库执行一次新版 [schema.sql](../backend/internal/library/schema.sql)。使用上面的 `psql` 命令即可，跳过建库和创建角色。自动发布不会执行数据库脚本。
+已有多用户站点若缺少下方配额字段，请备份后用数据库管理员在现有库中依次执行新版 [schema.sql](../backend/internal/library/schema.sql) 和 [wiki-role.sql](wiki-role.sql)。这条路径也会补齐加密块，无需再执行 `document-blocks.sql`。以下示例使用已存在的 `wiki_web`，会保留原密码。使用其他运行账号时，跳过第二条，按实际角色[补齐授权](#核对加密块表权限)。
+
+```bash
+docker exec -i postgres psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d wiki -f - < backend/internal/library/schema.sql
+docker exec -i postgres psql -X -U postgres -d wiki -f - < deploy/wiki-role.sql
+```
+
+在宿主机运行 PostgreSQL 时，将两行的 `docker exec -i postgres psql` 换成 `runuser -u postgres -- psql`。第一步成功后再执行第二步，最后[核对加密块表权限](#核对加密块表权限)。
 
 脚本为 `wiki.site_settings` 增加默认额度 `default_limit_mb`，为 `wiki.users` 增加可空的 `storage_limit_mb`。原有成员默认使用 100 MB，站长不限。重复执行保留已设置的额度和原有数据。超额的成员仍可阅读、编辑、复用和清理文件。
 
@@ -117,6 +165,7 @@ curl -fsSiG "https://$COMMENTS_HOST/api/v2/comments" \
 | Wiki 站长 | 初始化完成后，`/api/session` 返回 `"loginEnabled":true`。退出后点击首页右上角「立即使用」，用绑定的邮箱和验证码登录。也可在「账户安全」设置密码后用用户名和密码登录 |
 | Artalk 管理员 | 访问评论域名下的 `/sidebar/`，用 Artalk 管理员邮箱和密码登录。与 Wiki 管理员是两个账户 |
 | 评论与留言 | 访客在 `/guestbook` 和 `/guestbook/用户名` 分别留言，刷新后各自可见，其他作者的留言板不显示这些留言。公开文档可评论、回复和点赞 |
+| 加密块 | 用公开测试文档保存三种权限，作者可编辑，获授权读者和解锁后的访客只能查看和导出各自可见的部分。改密、撤销授权后刷新再检查 |
 | 访问权限 | 公开文档的 `/doc/{ID}` 会跳转到正文。隐藏父文档或为手册设密后，未登录用户不能读取子文档的原评论。重新公开后评论恢复 |
 | Wiki 内管理 | 填了 `ARTALK_ADMIN_*` 时，只有登录 Wiki 的站长能编辑和删除测试留言，普通成员和访客看不到管理操作 |
 
@@ -133,7 +182,7 @@ curl -sSG "https://$COMMENTS_HOST/api/v2/comments" \
 
 使用仓库的 `.github/workflows/deploy.yml` 前，先核对 SSH 主机公钥、root 登录方式、CPU 架构、脚本中的域名和服务器上的 `/opt/wiki/.env`。设置仓库变量 `SERVER_IP`、`SERVER_PORT`（默认 22）与密钥 `SERVER_SSH_KEY`。发布脚本依赖 curl，管理 Nginx UI 还需要 Docker 和 Python 3。
 
-1. 发布前核对本次变更有无新增配置、数据库结构或授权要求。生产配置在 `/opt/wiki/.env`，按需对照[模板](../.env.example)补齐。涉及数据库时先备份。
+1. 发布前核对本次变更有无新增配置、数据库结构或授权要求。生产配置在 `/opt/wiki/.env`，按需对照[模板](../.env.example)补齐。自动发布包不含 SQL。涉及数据库时，在触发工作流前先备份并按对应版本[升级表结构和运行账号授权](#已有站点启用加密块)。
 2. Actions 测试部署脚本，构建 Linux amd64 程序，运行前端测试、`go vet` 和后端测试。后端的开发和生产构建均使用临时 PostgreSQL 测试库。全部通过后，才上传并校验发布包，更新 `wiki.service` 并重启。**发布脚本不会同步本地 `.env`、初始化数据库、更新 Artalk 容器或修改评论策略。**
 3. 发布脚本通过正式域名检查 Wiki 首页、`/api/library` 和 `/api/session`，保留面板里的站点配置。涉及评论的改动还需[单独验收](#上线验收)。
 
@@ -164,7 +213,7 @@ systemctl show wiki -p ExecStart
 
 ## 配置多吉云上传和 URL 鉴权
 
-多吉云对整个加速域名校验签名，Wiki 根据当前文档或手册的权限决定是否签发链接。域名只配置一次，以后修改内容可见性无需操作多吉云。**全域开启后，域名下所有未签名链接都会失效，包括 Wiki 目录以外的文件。**
+加密块内的文件沿用来源文档权限。有权阅读来源文档且拿到链接的读者可以直接访问。多吉云对整个加速域名校验签名，Wiki 根据当前文档或手册的权限决定是否签发链接。域名只配置一次，以后修改内容可见性无需操作多吉云。**全域开启后，域名下所有未签名链接都会失效，包括 Wiki 目录以外的文件。**
 
 ### 多吉云控制台
 

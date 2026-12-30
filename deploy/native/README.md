@@ -81,7 +81,13 @@ Artalk 版本与 Wiki 前端依赖保持一致。以下命令从 [Artalk v2.10.1
 
 ## 初始化数据库
 
-需要 PostgreSQL 15 或更高版本。[配置模板](../../.env.example)和 systemd 都设置了 `WIKI_AUTO_MIGRATE=false`。首次由数据库管理员执行 [schema.sql](../../backend/internal/library/schema.sql) 和授权脚本。日常运行只用受限账号，不要把 `postgres` 管理员密码交给应用。
+需要 PostgreSQL 15 或更高版本。[配置模板](../../.env.example)和 systemd 都设置了 `WIKI_AUTO_MIGRATE=false`。新站按下文执行 [schema.sql](../../backend/internal/library/schema.sql) 和授权脚本，已包含加密块的两张表及其授权。日常运行只用受限账号，不要把 `postgres` 管理员密码交给应用。
+
+**已有多用户站点**请跳过建库和账号初始化，按[已有站点启用加密块](../README.md#已有站点启用加密块)核对表和授权。已启用加密块的站点无需再执行 SQL，请一起更新前后端。已有存储配额、只缺加密块的站点先备份，再执行增量脚本。使用本机 PostgreSQL 时，在新版安装包解压目录以 root 执行以下命令。
+
+```bash
+runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 -d wiki -f - < deploy/document-blocks.sql
+```
 
 ### 建库与配置
 
@@ -179,7 +185,9 @@ WHERE relnamespace = 'artalk'::regnamespace AND relname IN ('atk_comments', 'atk
 SELECT page_key FROM wiki.comment_pages ORDER BY page_key LIMIT 10;
 SELECT has_table_privilege('wiki_artalk', 'wiki.comment_pages', 'SELECT') AS can_read_paths,
        has_table_privilege('wiki_artalk', 'wiki.documents', 'SELECT') AS can_read_docs,
-       has_table_privilege('wiki_artalk', 'wiki.users', 'SELECT') AS can_read_users;
+       has_table_privilege('wiki_artalk', 'wiki.users', 'SELECT') AS can_read_users,
+       has_table_privilege('wiki_artalk', 'wiki.document_blocks', 'SELECT') AS can_read_blocks,
+       has_table_privilege('wiki_artalk', 'wiki.document_block_users', 'SELECT') AS can_read_block_users;
 SQL
 ```
 
@@ -187,7 +195,7 @@ SQL
 
 - `atk_pages` 和 `atk_comments` 各有一行，两列行级安全开关均为 `t`。
 - 空站的 `wiki.comment_pages` 只包含全站 `/guestbook`。创建账号后，视图会增加每位作者的 `/guestbook/用户ID`。公开文档对应 `/doc/{文档 ID}`。文档、全部父文档及所属手册都应公开且无密码。
-- 最后一行依次为 `t、f、f`。评论服务能查允许评论的路径，不能直接读取正文或管理员凭据。
+- 最后一行依次为 `t、f、f、f、f`。评论服务能查允许评论的路径，不能直接读取文档、用户、加密块正文或授权名单。已有站点升级后也可单独执行最后一条查询核对权限。
 
 如需在 Wiki 内编辑和删除评论，将刚才的昵称、邮箱和密码分别写入 `/opt/wiki/.env` 中的 `ARTALK_ADMIN_NAME`、`ARTALK_ADMIN_EMAIL` 和 `ARTALK_ADMIN_PASSWORD`。只使用 Artalk 后台管理时三项均留空。Wiki 服务器必须能访问评论域名并验证其 HTTPS 证书。
 
@@ -269,7 +277,7 @@ certbot renew --cert-name zhiyu --dry-run
 )
 ```
 
-备份内含凭据和 `ATK_APP_KEY`，应加密后存放在异机。多吉云文件、DNS 和证书另行备份或重新配置。
+核对 `contents.txt` 中有 `wiki.document_blocks` 和 `wiki.document_block_users` 两张表及其数据。整库备份包含加密块的明文正文和授权名单，配置文件含凭据和 `ATK_APP_KEY`，应加密后存放在异机。多吉云文件、DNS 和证书另行备份或重新配置。
 
 ### 恢复演练
 
@@ -285,6 +293,8 @@ SQL
 ```
 
 从 `files.tar.gz` 中取回配置和 Artalk 数据，按运行账号核对文件权限。保持演练环境与正式环境的存储、邮件隔离，核对授权与评论策略，再按[上线验收](../README.md#上线验收)检查。恢复评论库后无需再执行 `artalk/init.sql`。
+
+恢复的是加密块功能上线前的多用户版备份时，在启动新版 Wiki 前按[已有站点启用加密块](../README.md#已有站点启用加密块)补齐表和授权。
 
 ## 日常配置
 

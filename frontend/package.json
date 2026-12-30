@@ -15,7 +15,7 @@
     "@codemirror/search": "^6.7.3",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.3",
-    "@dingshaohuax/md-editor": "0.0.18",
+    "@dingshaohuax/md-editor": "0.0.22",
     "@dnd-kit/dom": "0.5.3",
     "@dnd-kit/react": "0.5.3",
     "@jsquash/webp": "1.5.0",
@@ -37,5 +37,6 @@
     "@vitejs/plugin-react": "^6.3.1",
     "typescript": "~7.0.2",
     "vite": "^8.4.2"
-  }
+  },
+  "packageManager": "pnpm@13.0.0-alpha.0+sha512.9c5a6d2f046cbfd48b7304f16a6c1c436cbf895d6eace52491c0e7e51330d132b8a25a9a466d688f6f068719a6be9a444adcea33b8a5ad746bf307abf6fb5b1b"
 }

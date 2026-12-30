@@ -57,6 +57,17 @@
   background: var(--source-editor-line);
 }
 
+.wiki-source-editor .source-block-boundary {
+  color: var(--source-editor-accent);
+  background: color-mix(in srgb, var(--source-editor-accent) 10%, transparent);
+  font-size: 0.875em;
+  overflow-wrap: anywhere;
+}
+
+.wiki-source-editor .source-block-body {
+  background: var(--source-editor-line);
+}
+
 .wiki-source-editor .cm-content ::selection {
   background: var(--source-editor-match);
 }

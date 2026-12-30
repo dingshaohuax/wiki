@@ -90,9 +90,10 @@ func checkCleanup(t *testing.T, db *gorm.DB, cookie *http.Cookie,
 	const path = "admin/cleanup"
 	const old = assetHash + "_20000101-000000_"
 	const doc, book, category, cached = old + "私密图.png", old + "手册封面.png", old + "分类封面.png", old + "缓存.png"
+	const block = old + "块内图片.png"
 	const abandoned, reused, other = old + "失效附件.pdf", "QxztaRaiohoVbjhwGv5Vuw_20000101-000000_复用.png", old + "未选择.png"
 	store := &cleanupStore{assetStore: assetStore{"users/1/assets/README": "ignore", "other/" + abandoned: "ignore"}}
-	for _, name := range []string{doc, book, category, cached, abandoned, reused, other} {
+	for _, name := range []string{doc, book, category, cached, block, abandoned, reused, other} {
 		store.assetStore["users/1/assets/"+name] = "file"
 	}
 	previous := http.DefaultTransport
@@ -117,6 +118,8 @@ func checkCleanup(t *testing.T, db *gorm.DB, cookie *http.Cookie,
 	}
 	exec(`UPDATE documents SET visible = false, view_pwd = 'protected', content = ?, html = ? WHERE id = 1`,
 		"![](/api/assets/doc-42/"+dogecloud.EscapeName(doc)+")", "<img src='/users/1/assets/"+dogecloud.EscapeName(cached)+"'>")
+	exec(`INSERT INTO document_blocks(id, document_id, content) VALUES ('11111111-1111-4111-8111-111111111111', 1, ?)`,
+		"![](/api/assets/doc-1/"+dogecloud.EscapeName(block)+")")
 	exec(`UPDATE books SET cover = ? WHERE id = 1`, "/api/assets/book-cover/1-ABC."+dogecloud.EscapeName(book))
 	exec(`UPDATE categories SET cover = ? WHERE id = 1`, "/api/assets/category-cover/1-ABC."+dogecloud.EscapeName(category))
 	get := func() string { return request("GET", path, "", cookie, 200).Body.String() }
@@ -149,8 +152,8 @@ func checkCleanup(t *testing.T, db *gorm.DB, cookie *http.Cookie,
 		Candidates              []struct{ Name string }
 	}
 	res := request("POST", path+"/scan", "", cookie, 200)
-	if json.Unmarshal(res.Body.Bytes(), &scan) != nil || scan.Bucket != "wiki" || scan.Total != 9 || scan.TotalBytes != 36 ||
-		scan.Used != 6 || len(scan.Candidates) != 3 || len(store.deleted) != 0 {
+	if json.Unmarshal(res.Body.Bytes(), &scan) != nil || scan.Bucket != "wiki" || scan.Total != 10 || scan.TotalBytes != 40 ||
+		scan.Used != 7 || len(scan.Candidates) != 3 || len(store.deleted) != 0 {
 		t.Fatalf("扫描结果错误：%s", res.Body)
 	}
 	for _, name := range []string{abandoned, reused, other} {
@@ -173,12 +176,12 @@ func checkCleanup(t *testing.T, db *gorm.DB, cookie *http.Cookie,
 		t.Fatalf("旧文件未命中查重：%s", hit.Body)
 	}
 	exec(`UPDATE documents SET content = ? WHERE id = 2`, "![](/api/assets/doc-2/"+dogecloud.EscapeName(later)+")")
-	names, _ := json.Marshal([]string{abandoned, doc, book, category, cached, recent, reused, later, old + "missing.png"})
+	names, _ := json.Marshal([]string{abandoned, doc, book, category, cached, block, recent, reused, later, old + "missing.png"})
 	res = request("POST", path+"/run", `{"bucket":"wiki","names":`+string(names)+`}`, cookie, 200)
 	want := []string{"users/1/assets/" + abandoned, "users/1/assets/" + reused}
 	slices.Sort(want)
 	slices.Sort(store.deleted)
-	if !slices.Equal(store.deleted, want) || !strings.Contains(res.Body.String(), `"skipped":7`) ||
+	if !slices.Equal(store.deleted, want) || !strings.Contains(res.Body.String(), `"skipped":8`) ||
 		!strings.Contains(get(), `"freedBytes":8`) || !strings.Contains(get(), `"deleted":2`) {
 		t.Fatalf("实际删除 %v，返回 %s", store.deleted, res.Body)
 	}
