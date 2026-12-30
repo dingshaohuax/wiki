@@ -45,7 +45,7 @@ export default function useDocument(onSaved: (article: Article) => void) {
   function update({ sourceBlocks, ...changes }: Changes) {
     if (!draft.current) return
     const next = { ...draft.current, ...changes }
-    if (changes.content !== undefined) next.blocks = syncBlockRefs(next.content, next.blocks, removed.current, sourceBlocks)
+    if (changes.content !== undefined) next.blocks = syncBlockRefs(next.blocks, removed.current, sourceBlocks)
     draft.current = next
     setArticle(next)
     if (failure && !changed(next, confirmed.current)) setStatus(undefined)

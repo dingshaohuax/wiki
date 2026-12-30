@@ -1,6 +1,26 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { watchImageErrors } from '../src/pages/documentPage.ts'
+import { syncDocumentPage, watchImageErrors } from '../src/pages/documentPage.ts'
+
+test('切章时公开摘要跳过已解锁的加密块，没有公开段落时回退到标题', t => {
+  const meta = {}
+  const paragraphs = [
+    { textContent: '私密内容', closest: selector => selector === '[data-md-editor-container="secret"]' },
+    { textContent: '  正文首段 ', closest: () => null },
+  ]
+  globalThis.location = { origin: 'https://wiki.example.test' }
+  globalThis.document = {
+    getElementById: () => null,
+    head: { querySelector: selector => selector.startsWith('meta') ? meta : {} },
+    querySelectorAll: () => paragraphs,
+  }
+  t.after(() => { delete globalThis.location; delete globalThis.document })
+  syncDocumentPage('/article/1', '文档标题')
+  assert.equal(meta.content, '正文首段')
+  paragraphs.pop()
+  syncDocumentPage('/article/1', '文档标题')
+  assert.equal(meta.content, '文档标题')
+})
 
 test('空替代文字的破图也有占位，换图成功后清除，原图属性不变', t => {
   globalThis.HTMLImageElement = class {

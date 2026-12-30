@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  blockIds, blockPayload, expandBlocks, loadBlocks, secretBlock, syncBlockRefs, visibleArticle, visualBlockMarkdown,
+  blockIds, blockPayload, blockReference, expandBlocks, isBlockId, loadBlocks, secretBlock, syncBlockRefs, visibleArticle, visualBlockMarkdown,
 } from '../src/api/blocks.ts'
 import { readExportArticles } from '../src/components/exportDocuments.ts'
 import { articleForExport } from '../src/pages/documentTree.ts'
@@ -10,6 +10,7 @@ const a = '11111111-1111-4111-8111-111111111111'
 const b = '22222222-2222-4222-8222-222222222222'
 const c = '33333333-3333-4333-8333-333333333333'
 const marker = id => ':::secret{' + id + '}'
+const shell = id => ':::secret{id="' + id + '"}\n\n:::'
 const content = ['开头', marker(a), '  ' + marker(b) + '\t', marker(c), '结尾'].join('\r\n')
 const draft = {
   id: 8, version: 2, title: '测试', content, bookId: 4, visible: true, parentId: null,
@@ -31,14 +32,16 @@ test('复制跳过加密块，作者的源码和导出按正文顺序包含草�
   assert.throws(() => blockPayload([{ id: b, permission: 'password' }]), /加载完整/)
 })
 
-test('编辑器和正文只识别独占一行的小写 UUID 引用，普通文字保持原样', () => {
+test('新建和整块复制各有独立 ID，Wiki 存储只识别独占一行的小写 UUID 引用', () => {
   assert.equal(secretBlock.name, 'secret')
-  assert.equal(secretBlock.unique, true)
-  assert.equal(secretBlock.serialize(a), marker(a))
-  assert.equal(secretBlock.parse(marker(a)), a)
-  assert.equal(secretBlock.parse('  ' + marker(a) + '\t'), a)
+  assert.equal(secretBlock.content, 'markdown')
+  const first = secretBlock.create()
+  const copy = secretBlock.onDuplicate(first)
+  assert.ok(isBlockId(first.id) && isBlockId(copy.id))
+  assert.notEqual(first.id, copy.id)
+  assert.equal(blockReference(a), marker(a))
+  assert.deepEqual(blockIds('  ' + marker(a) + '\t'), [a])
   const examples = ['行内 ' + marker(b), marker(c) + ' 说明', ':::secret{说明}', marker(a.replace('1', 'A')), ':::other{' + a + '}']
-  for (const line of examples) assert.equal(secretBlock.parse(line), null)
   const note = examples.join('\n')
   assert.deepEqual(blockIds(note), [])
   assert.equal(expandBlocks(note, draft.blocks), note)
@@ -46,10 +49,13 @@ test('编辑器和正文只识别独占一行的小写 UUID 引用，普通文�
 
 test('可视化加载时隔开紧跟列表、引用和相邻块的占位行，加载块数据时保留源码', async t => {
   const raw = ['- 列表', '\t' + marker(a), marker(b), '> 引用', marker(c), '正文'].join('\r\n')
-  const visual = ['- 列表', marker(a), marker(b), '> 引用', marker(c), '正文'].join('\n\n')
-  assert.equal(visualBlockMarkdown(raw), visual)
+  const visual = ['- 列表', shell(a), shell(b), '> 引用', shell(c), '正文'].join('\n\n')
+  assert.equal(visualBlockMarkdown(raw, draft.blocks), visual)
   assert.equal(visualBlockMarkdown(visual), visual)
-  assert.deepEqual(blockIds(visual), [a, b, c])
+  assert.deepEqual(blockIds(visual), [])
+  const guest = visualBlockMarkdown(raw, [{ id: b, permission: 'password' }])
+  assert.ok(guest.includes(shell(b)))
+  assert.ok(!guest.includes(a) && !guest.includes(c))
   t.mock.method(globalThis, 'fetch', async () => Response.json({ version: draft.version, blocks: draft.blocks }))
   const article = await loadBlocks({ ...draft, content: raw, blocks: undefined })
   assert.equal(article.content, raw)
@@ -87,11 +93,12 @@ test('整本导出展开其它章节的加密块，ZIP 重新导入时默认隐�
   assert.equal(docs[0].visible, true)
 })
 
-test('新插入的块默认仅自己可见，删除最后一个块显式提交空数组，撤销保留内容并收紧权限', () => {
+test('两种模式的新块默认仅自己可见，删除最后一块提交空数组，撤销恢复内容和权限', () => {
   const removed = new Map()
-  assert.equal(syncBlockRefs('普通段落', undefined, removed), undefined)
-  assert.deepEqual(syncBlockRefs(marker(b), undefined, removed), [{ id: b, permission: 'hidden', content: '' }])
-  const remaining = syncBlockRefs('普通段落', draft.blocks, removed)
+  assert.equal(syncBlockRefs(undefined, removed), undefined)
+  const empty = { id: b, content: '' }
+  assert.deepEqual(syncBlockRefs(undefined, removed, [empty]), [{ ...empty, permission: 'hidden' }])
+  const remaining = syncBlockRefs(draft.blocks, removed, [])
   assert.deepEqual(blockPayload(remaining), [])
-  assert.deepEqual(syncBlockRefs(marker(b), remaining, removed), [{ id: b, permission: 'hidden', content: '口令内容' }])
+  assert.deepEqual(syncBlockRefs(remaining, removed, [{ id: b, content: '口令内容' }]), [draft.blocks[2]])
 })

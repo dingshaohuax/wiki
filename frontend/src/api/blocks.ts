@@ -1,3 +1,4 @@
+import { parseMarkdownBlocks, serializeMarkdownBlock } from '@dingshaohuax/md-editor/markdown'
 import { request, type Article, type DocumentBlock } from './wiki.ts'
 
 const blockLine = /^[ \t]*:::secret\{([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})\}[ \t]*$/
@@ -15,24 +16,49 @@ function newBlockId() {
 
 export const secretBlock = {
   name: 'secret',
-  unique: true,
-  create: newBlockId,
-  parse: (line: string) => blockLine.exec(line)?.[1] ?? null,
-  serialize: (id: string) => `:::secret{${id}}`,
+  content: 'markdown' as const,
+  create: () => ({ id: newBlockId() }),
+  onDuplicate: () => ({ id: newBlockId() }),
 }
 
-// Wiki 的占位行可以紧跟列表、引用或带有缩进。只在载入可视化编辑器时
-// 隔开这些顶层引用，避免 Markdown 把它们当作上一段的续行或缩进代码。
-export function visualBlockMarkdown(markdown: string) {
+export function blockReference(id: string) {
+  return `:::secret{${id}}`
+}
+
+export function isBlockId(id?: string): id is string {
+  return !!id && blockLine.test(blockReference(id))
+}
+
+// 内部引用只由 Wiki 生成。手写或粘贴的同形文本按字面保留。
+export function escapeReferences(text: string) {
+  return text.replace(blockMarker, line => line.replace(':::', '\\:::'))
+}
+
+// 只把有权展示的引用转换成空容器。正文在解析后填入对应节点，避免外层
+// 未闭合的代码围栏等语法把私密内容吞进公开段落。
+export function visualBlockMarkdown(markdown: string, blocks?: { id: string }[]) {
   if (!markdown.includes(':::secret{')) return markdown
+  const visible = new Set(blocks?.map(block => block.id))
   const lines = markdown.split(/\r\n?|\n/)
-  return lines.map((line, i) => {
-    const id = secretBlock.parse(line)
-    if (!id) return line
-    const before = lines[i - 1]?.trim() ? '\n' : ''
-    const after = lines[i + 1]?.trim() && !secretBlock.parse(lines[i + 1]) ? '\n' : ''
-    return before + secretBlock.serialize(id) + after
-  }).join('\n')
+  const shells = new Map<string, string>()
+  const output: string[] = []
+  for (let i = 0; i < lines.length; i++) {
+    const id = blockLine.exec(lines[i])?.[1]
+    if (!id) {
+      output.push(lines[i])
+    } else if (visible.has(id)) {
+      const shell = serializeMarkdownBlock({ name: secretBlock.name, attrs: { id }, content: '' })
+      shells.set(shell, blockReference(id))
+      if (output.at(-1)?.trim()) output.push('')
+      output.push(shell)
+      if (lines[i + 1]?.trim()) output.push('')
+    } else if (!lines[i + 1]?.trim()) i++
+  }
+  const text = output.join('\n')
+  // 被代码块等包裹的引用不会成为容器，保持原始单行以便继续编辑和保存。
+  if (!shells.size) return text
+  for (const { raw } of parseMarkdownBlocks(text, [secretBlock])) shells.delete(raw)
+  return shells.size ? output.map(line => shells.get(line) ?? line).join('\n') : text
 }
 
 export function blockIds(markdown: string) {
@@ -61,22 +87,20 @@ export async function visibleArticle(article: Article, signal?: AbortSignal): Pr
   return { ...doc, content: expandBlocks(doc.content, blocks), visible: false }
 }
 
-// 源码中的剪切、移动按 ID 关联权限，整块复制得到独立的私密块。
-export function syncBlockRefs(markdown: string, blocks: DocumentBlock[] | undefined, removed: Map<string, DocumentBlock>,
-  source?: { id: string; content: string }[]) {
-  if (!blocks && !markdown.includes(':::secret{')) return
-  const ids = source?.map(block => block.id) ?? blockIds(markdown)
+// 两种编辑模式都提供完整块正文。移动和撤销按 ID 恢复权限，副本沿用新块默认权限。
+export function syncBlockRefs(blocks: DocumentBlock[] | undefined, removed: Map<string, DocumentBlock>,
+  source: { id: string; content: string }[] = []) {
+  if (!blocks && !source.length) return
+  if (blocks?.length === source.length && source.every(({ id, content }, i) =>
+    blocks[i].id === id && blocks[i].content === content)) return blocks
   const byId = new Map(blocks?.map(block => [block.id, block]))
-  if (blocks?.length === ids.length && ids.every((id, i) =>
-    blocks[i].id === id && (!source || blocks[i].content === source[i].content))) return blocks
-  const active = new Set(ids)
+  const active = new Set(source.map(block => block.id))
   for (const [id, block] of byId) {
-    if (!active.has(id)) removed.set(id, source ? block : { id, permission: 'hidden', content: block.content })
+    if (!active.has(id)) removed.set(id, block)
   }
-  return ids.map((id, i) => {
+  return source.map(({ id, content }) => {
     const previous = byId.get(id) ?? removed.get(id)
     removed.delete(id)
-    const content = source?.[i].content ?? previous?.content ?? ''
     if (!previous) return { id, permission: 'hidden' as const, content }
     return previous.content === content ? previous : { ...previous, content }
   })

@@ -1,12 +1,12 @@
-import { createContext, use, useEffect, useRef, useState, type ComponentProps } from 'react'
+import { createContext, memo, use, useEffect, useRef, useState, type ComponentProps } from 'react'
 import { createPortal } from 'react-dom'
-import Editor, { EditorDialog, type CustomBlockDefinition, type CustomBlockRenderProps } from '@dingshaohuax/md-editor'
+import Editor, { EditorDialog, type CustomBlockDefinition, type CustomContainerRenderProps } from '@dingshaohuax/md-editor'
 import { LuCheck, LuChevronDown, LuEyeOff, LuLockKeyhole, LuSearch, LuTrash2, LuUsers, LuX } from 'react-icons/lu'
 import { request, type Article, type BlockUser, type DocumentBlock } from '../api/wiki'
 import { loadBlocks, secretBlock, visualBlockMarkdown } from '../api/blocks'
-import { uploadFile } from '../api/upload'
+import type { RichEditor } from '../pages/readerNavigation'
 import { PasswordField, passwordError } from './Permission'
-import { renderUploadError } from './StorageNotice'
+import { fillRichBlocks } from './richBlocks'
 import './document-block.css'
 
 type BlockContext = {
@@ -21,16 +21,28 @@ const customBlocks: CustomBlockDefinition[] = [{
   ...secretBlock,
   label: '加密块',
   icon: <LuLockKeyhole />,
-  render: props => <Block {...props} />,
-  focusOnInsert: root => root.querySelector<HTMLElement>('.md-editor-content[contenteditable=true]')?.focus(),
+  render: (props: CustomContainerRenderProps) => <Block {...props} />,
 }]
 
 type DocumentEditorProps = BlockContext & Omit<ComponentProps<typeof Editor>, 'defaultValue' | 'editable' | 'customBlocks' | 'scrollMode'>
 
-export function DocumentEditor({ article, reveal, update, ...props }: DocumentEditorProps) {
-  const [initial] = useState(() => visualBlockMarkdown(article.content))
-  return <BlockContext value={{ article, reveal, update }}>
-    <Editor {...props} customBlocks={customBlocks} defaultValue={initial} editable={!!update} scrollMode="page" />
+export function DocumentEditor({ article, reveal, update, onCreate, ...props }: DocumentEditorProps) {
+  const [initial] = useState(() => visualBlockMarkdown(article.content, article.blocks))
+  const instance = useRef<RichEditor>(null)
+  function unlock(next: Article) {
+    const editor = instance.current
+    if (!editor || editor.isDestroyed || editor.isEditable) return
+    fillRichBlocks(editor, next.blocks)
+    reveal(next)
+  }
+
+  return <BlockContext value={{ article, reveal: unlock, update }}>
+    <Editor {...props} customBlocks={customBlocks} defaultValue={initial} editable={!!update} scrollMode="page"
+      onCreate={event => {
+        instance.current = event.editor
+        fillRichBlocks(event.editor, article.blocks)
+        onCreate?.(event)
+      }} />
   </BlockContext>
 }
 
@@ -115,7 +127,8 @@ function BlockSettings({ block, close, save }: {
   </EditorDialog>
 }
 
-function LockedBlock({ article, id, reveal }: Pick<BlockContext, 'article' | 'reveal'> & { id: string }) {
+// 隔离节点视图的重复渲染，避免输入框属性变化再次触发编辑器的 DOM 监听。
+const LockedBlock = memo(function LockedBlock({ article, id, reveal }: Pick<BlockContext, 'article' | 'reveal'> & { id: string }) {
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -135,50 +148,35 @@ function LockedBlock({ article, id, reveal }: Pick<BlockContext, 'article' | 're
       setBusy(false)
     }
   }
-  return <form className="wiki-block block-unlock" onSubmit={e => { e.preventDefault(); void unlock() }}>
+  return <form className="block-unlock" contentEditable={false} onSubmit={e => { e.preventDefault(); void unlock() }}>
     <div className="block-title"><LuLockKeyhole />加密块</div>
     <PasswordField value={password} onChange={value => { setPassword(value); setError('') }} invalid={!!error} busy={busy} unlock />
     <button className="btn primary" disabled={!password || busy}>{busy ? '验证中…' : '解锁'}</button>
     {error && <div role="alert">{error}</div>}
   </form>
-}
+})
 
-function Block({ id, remove, theme, editable }: CustomBlockRenderProps) {
-  const ctx = use(BlockContext)
+function Block({ attrs: { id }, remove, children, editable }: CustomContainerRenderProps) {
+  const ctx = use(BlockContext)!
   const [settings, setSettings] = useState(false)
-  const initial = useRef<{ raw: string; rendered: string }>(null)
-  const block = ctx?.article.blocks?.find(b => b.id === id)
-  if (!ctx || !block) return null
-  const { article } = ctx
+  const block = ctx.article.blocks?.find(b => b.id === id)
   const update = editable ? ctx.update : undefined
-  const content = block.content
-  if (content === undefined) return <LockedBlock article={article} id={id} reveal={ctx.reveal} />
-  const { Icon, label } = choices[block.permission]
+  const locked = !update && block?.content === undefined
+  const { Icon, label } = choices[block?.permission ?? 'hidden']
   const close = () => setSettings(false)
-  return <section className="wiki-block" aria-label="加密块">
-    <div className="block-bar">
-      <div className="block-title"><LuLockKeyhole />加密块</div>
-      {update ? <>
-        <button type="button" className="block-access" aria-label={`加密块权限，${label}`} aria-haspopup="dialog" onClick={() => setSettings(true)}>
-          <Icon />{label}{block.permission === 'users' && `（${block.users?.length}）`}<LuChevronDown />
-        </button>
-        <button type="button" className="block-remove" title="删除加密块" aria-label="删除加密块" onClick={() => remove()}><LuTrash2 /></button>
-      </> : <span>{block.permission === 'password' ? '已解锁' : label}</span>}
-    </div>
-    <Editor theme={theme} scrollMode="page" editable={!!update} defaultValue={content}
-      onCreate={({ editor }) => {
-        initial.current = { raw: content, rendered: editor.getMarkdown() }
-        editor.view.dom.setAttribute('aria-label', '加密块正文')
-      }}
-      onUpdate={({ editor }) => {
-        if (!update || !editor.isEditable) return
-        const markdown = editor.getMarkdown()
-        const original = initial.current
-        update(id, { content: original?.rendered === markdown ? original.raw : markdown })
-      }}
-      onUpload={update && ((file, signal) => uploadFile(article.id, file, signal))}
-      renderUploadError={renderUploadError} />
-    {update && settings && createPortal(
+  return <section className="wiki-block" aria-label="加密块" hidden={!update && !block}>
+    {locked ? <LockedBlock article={ctx.article} id={id} reveal={ctx.reveal} /> :
+      <div className="block-bar" contentEditable={false}>
+        <div className="block-title"><LuLockKeyhole />加密块</div>
+        {update ? <>
+          <button type="button" className="block-access" aria-label={`加密块权限，${label}`} aria-haspopup="dialog" onClick={() => setSettings(true)}>
+            <Icon />{label}{block?.permission === 'users' && `（${block.users?.length}）`}<LuChevronDown />
+          </button>
+          <button type="button" className="block-remove" title="删除加密块" aria-label="删除加密块" onClick={() => remove()}><LuTrash2 /></button>
+        </> : <span>{block?.permission === 'password' ? '已解锁' : label}</span>}
+      </div>}
+    <div className="block-body" aria-label="加密块正文" hidden={locked}>{children}</div>
+    {update && block && settings && createPortal(
       <BlockSettings block={block} close={close} save={changes => { update(id, changes); close() }} />, document.body)}
   </section>
 }

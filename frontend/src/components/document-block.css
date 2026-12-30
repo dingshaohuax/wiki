@@ -1,5 +1,4 @@
 .reader-body .wiki-block {
-  margin: 1rem 0;
   min-width: 0;
   border: 1px solid color-mix(in srgb, var(--accent) 21%, var(--line));
   border-radius: 10px;
@@ -31,18 +30,16 @@
 .wiki-block .block-bar button:hover { background: var(--playground-hover); color: var(--accent); }
 .wiki-block .block-bar .block-remove:hover { color: var(--playground-danger-text); }
 .wiki-block :is(.block-bar, .block-title) svg { font-size: 15px; }
-.reader-body .wiki-block > .md-editor-theme,
-.reader-body .wiki-block .md-editor-content { border-radius: 0 0 9px 9px; }
-.reader-body .wiki-block .md-editor-content { padding-block: 0.25rem; }
-.reader-body .wiki-block .md-editor-content[contenteditable=true] { min-height: 3.75rem; }
-.reader-body .wiki-block .md-editor-content[contenteditable=false] { padding-inline: 15px; }
-.reader-body .wiki-block .md-editor-content[contenteditable=true] > p:only-child:has(> br:only-child)::before {
+.wiki-block .block-body { padding: 0.75rem 15px; white-space: pre-wrap; }
+.reader-body [contenteditable=true] .block-body { min-height: 3.75rem; }
+.reader-body [contenteditable=true] .md-editor-custom-container-body > p:only-child:has(> br:only-child)::before {
   content: "在这里输入加密内容…";
   color: var(--muted);
   pointer-events: none;
   position: absolute;
 }
 .reader-body .block-unlock {
+  border-radius: inherit;
   display: grid;
   grid-template-columns: 1fr minmax(9rem, 16rem) max-content;
   align-items: center;

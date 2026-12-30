@@ -360,7 +360,7 @@ export default function SourceEditor(props: SourceEditorProps) {
 
       // 在粘贴后的上下文中识别资源，避免在代码块里粘贴示例时改写地址。
       const change = text ? state.replaceSelection(text) : undefined
-      const next = change ? state.update(change) : undefined
+      const next = change ? state.update({ ...change, filter: false }) : undefined
       let assets = findDocumentAssets((next?.newDoc ?? state.doc).toString(), id, location.origin)
       if (next) {
         const inserted: { from: number; to: number }[] = []

@@ -42,7 +42,7 @@ git diff --stat dfc627c...HEAD
 | 操作 | 实际行为 |
 | --- | --- |
 | 作者点「源码」 | 可修改正文和分隔行，剪切、粘贴、删除整块，清空全文，撤销或重做。密码和授权仍在可视化模式设置 |
-| 读者点「查看源码」或导出单篇 | 重新获取可读块，只展开当前已授权或已解锁的内容，跳过其余块 |
+| 读者点「查看源码」或导出单篇 | 重新获取可读块，按原位置展开已授权或已解锁的内容，不含块 ID 和分隔行，跳过其余块 |
 | 作者导出 Markdown 或 ZIP | 当前篇使用编辑草稿，含全部块。整本 ZIP 仅手册作者可导出，其他章节从服务器读取 |
 | 重新导入 | 展开后的内容成为普通正文，不恢复块、密码或用户名单。Wiki ZIP 用条目注释将原来含块的章节标为隐藏。普通 Markdown 导入默认公开 |
 | 顶栏「复制 Markdown 正文」和「创建副本」 | 所有加密块都跳过，包括作者自己的块。用户仍可以手动复制已看到的文字 |
@@ -65,7 +65,7 @@ git diff --stat dfc627c...HEAD
 | `wiki.document_blocks` | UUID 主键，`document_id` 指向文档并建索引，`content` 存 Markdown，`permission` 为三种权限之一，仅密码模式有 `view_pwd` |
 | `wiki.document_block_users` | `(block_id, user_id)` 联合主键。删除文档时级联删除块和名单，删除用户时清理其授权 |
 
-文档继续用 `documents.user_id` 判断作者，块与文档共用版本号。UUID 用于定位，知道 UUID 不能获得阅读权限。
+文档继续用 `documents.user_id` 判断作者，块与文档共用版本号。UUID 用于定位，知道 UUID 不能获得阅读权限。新版编辑器沿用以上存储格式。已部署加密块的站点无需额外执行 SQL。
 
 ### API 和保存一致性
 
@@ -84,11 +84,12 @@ git diff --stat dfc627c...HEAD
 ### 前端与编辑器
 
 - [Reader.tsx](frontend/src/pages/Reader.tsx) 和 [ArticleReader.tsx](frontend/src/pages/ArticleReader.tsx) 覆盖手册和独立阅读入口。[blocks.ts](frontend/src/api/blocks.ts) 负责识别引用、加载、展开和构造请求。[useDocument.ts](frontend/src/pages/useDocument.ts) 统一管理正文、块草稿、自动保存与版本。解锁只刷新只读内容。
-- [DocumentBlock.tsx](frontend/src/components/DocumentBlock.tsx) 渲染内层编辑器、密码框、用户名检索和权限弹窗。外层编辑器只持有引用，块内编辑器不注册加密块扩展。可视化模式点垃圾桶立即删除整块，无需确认。
-- `@dingshaohuax/md-editor@0.0.20` 已提供通用的单行引用块。外层编辑器通过 `customBlocks` 注册 `secret` 并设置 `unique: true`。顶栏调用 `insertCustomBlock(editor, 'secret')`，六点菜单使用同一配置，插入后通过 `focusOnInsert` 聚焦块内正文。主文档载入可视化编辑器时会临时隔开相邻的占位行，避免被列表或引用吞并。
-- [sourceBlocks.ts](frontend/src/components/source/sourceBlocks.ts) 在作者源码视图展开块正文并加上结束行 `:::`。整块移动时按 ID 关联原权限，整块副本默认仅自己可见。剪切密码块后若删除已保存，原密码哈希已清除，再粘贴按仅自己可见恢复。未配对的完整开始行按 Markdown 字面量转义保存。作者可自由修改分隔行。删除或破坏分隔行后，留在块外的文字会作为普通正文自动保存，按文档权限可见。编辑器不拦截、不弹窗，也不强制切换模式。
+- [DocumentBlock.tsx](frontend/src/components/DocumentBlock.tsx) 通过 `@dingshaohuax/md-editor@0.0.22` 的 `customBlocks` 注册 `secret` 容器，设置 `content: 'markdown'`。整篇文档共用一个可视化编辑器。作者点垃圾桶立即删除整块，无需确认。
+- [richBlocks.ts](frontend/src/components/richBlocks.ts) 在主文档解析出空容器后，按 ID 填入可读正文。密码解锁后原地更新，不重建编辑器。保存时先把容器拆成单行引用和独立块正文，再分别序列化，避免块内文字混入主文档。
+- Wiki 实现 `create` 和 `onDuplicate`，为新块和整块副本分配独立 UUID，默认仅自己可见。同一文档内剪切移动保留 ID 和权限。剪切密码块后若删除已保存，原密码哈希已清除，再粘贴按仅自己可见恢复。
+- [sourceBlocks.ts](frontend/src/components/source/sourceBlocks.ts) 在 CodeMirror 中使用编辑器原生容器语法。开始行是 `:::secret{id="uuid"}` 或 `:::secret{#uuid}`，结束行是 `:::`。块内正文可能提前结束容器时，自动加宽两端围栏。保存时拆回单行引用和独立块正文。作者直接修改或删除围栏时不拦截、不弹窗。留在块外的文字会作为普通正文自动保存，按文档权限可见。
 - [ReaderTools.tsx](frontend/src/components/ReaderTools.tsx)、[DownloadButton.tsx](frontend/src/components/DownloadButton.tsx) 和 [exportDocuments.ts](frontend/src/components/exportDocuments.ts) 通过 `visibleArticle` 展开可见内容。读者入口需丢弃旧块快照，作者导出当前草稿时保留。
-- [assets.go](backend/internal/library/assets.go) 与 [cleanup_refs.go](backend/internal/library/cleanup_refs.go) 同时核对普通正文和块内引用。仅保存在块里的附件也要保留。
+- [跨文档粘贴和转存](doc/src/content/docs/guide/assets.md)同时处理普通正文和块内资源。[assets.go](backend/internal/library/assets.go) 与 [cleanup_refs.go](backend/internal/library/cleanup_refs.go) 检查两处引用，保留仅在块内使用的附件。
 
 ## 初始化和上线顺序
 
@@ -122,14 +123,14 @@ pnpm --dir doc install --frozen-lockfile
 pnpm --dir doc build
 ```
 
-只查加密块时可运行 `go -C backend test ./cmd -run '^TestDocumentBlocks$' -count=1 -v`，确认输出为 PASS 且没有跳过。用例见[后端集成测试](backend/cmd/blocks_test.go)、[导出和权限测试](frontend/tests/blocks.test.mjs)、[源码编辑测试](frontend/tests/sourceBlocks.test.mjs)。
+只查加密块时可运行 `go -C backend test ./cmd -run '^TestDocumentBlocks$' -count=1 -v`，确认输出为 PASS 且没有跳过。用例见[后端集成测试](backend/cmd/blocks_test.go)、[导出和权限测试](frontend/tests/blocks.test.mjs)、[可视化编辑测试](frontend/tests/richBlocks.test.mjs)、[源码编辑测试](frontend/tests/sourceBlocks.test.mjs)。
 
 ### 交互验收清单
 
 1. 作者在公开文档里插入三个块，分别写入不同的测试文字并设置三种权限。切换源码修改其中一块，保存并刷新。用另一窗口并发编辑，确认旧版本不会覆盖新内容。
 2. 访客看到普通正文和密码框。解锁前后分别检查「查看源码」、Markdown 和 ZIP，只应新增密码块内容。被授权成员登录后能看到指定段落，仍无法编辑。再验证上级手册设密后必须先解锁上级。
 3. 改块密码、移除成员并刷新，检查旧凭据与旧授权失效。检查网页首屏、最近列表、复制正文和创建副本均无块内文字。作者导出整本再导入，原含块章节应隐藏且正文已展开。
-4. 在独立测试存储上传仅由块引用的文件，确认保存后清理扫描会保留它。按来源文档权限验证链接访问。检查手机菜单、深色模式、中文输入和切换章节时的保存。
+4. 在独立测试存储中转存普通正文和块内引用的资源，确认两处地址都已更新，清理扫描会保留仅由块引用的文件。按来源文档权限验证链接访问。检查手机菜单、深色模式、中文输入和切换章节时的保存。
 5. 用测试文字在源码里剪切移动和复制整块，确认原块保留权限、副本仅自己可见。删掉副本的两行分隔符，等自动保存后用访客窗口刷新，确认文字已按普通正文显示。
 
 ### 当前限制
@@ -137,4 +138,4 @@ pnpm --dir doc build
 - 每篇最多 100 个顶层块，不能嵌套。单块最多 200 万字符、1,000 名授权用户，整个保存请求仍受 8 MiB 限制。
 - ZIP 导出会在展开块和改写链接后重新检查字数。单篇正文超过 200 万字符，或所有标题和正文合计超过 20 MiB，会停止打包。单篇 Markdown 可单独下载。
 - 占位符按整行匹配，写代码示例时避免把符合格式的真实 UUID 标记单独放一行。
-- 块内可视化编辑器粘贴跨文档资源时保留原链接。若后续需要附件单独鉴权、加密备份或可恢复块权限的导出格式，应先明确新需求和兼容方式。
+- 若后续需要附件单独鉴权、加密备份或可恢复块权限的导出格式，应先明确新需求和兼容方式。

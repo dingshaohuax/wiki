@@ -70,6 +70,10 @@ export function waitForPreviews(body: HTMLElement, reveal: () => void) {
   }
 }
 
+function outsideSecret(element: Element) {
+  return !element.closest('[data-md-editor-container="secret"]')
+}
+
 function revealReader(initial: HTMLElement) {
   if (!window.scrollY || location.hash || document.documentElement.hasAttribute('data-reader-booting')) {
     return discardInitialArticle()
@@ -85,13 +89,15 @@ function revealReader(initial: HTMLElement) {
   const top = headings[index]?.getBoundingClientRect().top
   discardInitialArticle()
   if (top === undefined) return
-  const heading = document.querySelector('.reader-body .md-editor-content')?.querySelectorAll(selector)[index]
+  // 服务端首屏没有块内标题，需从同一组公开标题中恢复位置。
+  const rendered = document.querySelector('.reader-body .md-editor-content')?.querySelectorAll(selector)
+  const heading = rendered && Array.from(rendered).filter(outsideSecret)[index]
   if (heading) window.scrollBy({ top: heading.getBoundingClientRect().top - top, behavior: 'instant' })
 }
 
 function readerDescription(title: string) {
   for (const paragraph of document.querySelectorAll('.reader-body p')) {
-    if (paragraph.closest('[data-md-editor-custom-block]')) continue
+    if (!outsideSecret(paragraph)) continue
     const text = paragraph.textContent?.trim()
     if (!text) continue
     return text.replace(/^(.{120}).+$/su, '$1…')

@@ -12,15 +12,14 @@ import { bookURL, documentURL } from '../api/paths'
 import { isSvgCover, uploadFile } from '../api/upload'
 import useAssetAction from '../components/useAssetAction'
 import { renderUploadError } from '../components/StorageNotice'
-import { replaceAssetLink } from '../components/documentLinks'
+import { fillRichBlocks, richDraft, richSnapshot, type RichSnapshot } from '../components/richBlocks'
 import { duplicateContent } from '../components/duplicateDocument'
 import DocumentDialog, { type DocumentAction } from '../components/DocumentDialog'
 import PlacementDialog from '../components/PlacementDialog'
 import SectionDialog, { type SectionAction } from '../components/SectionDialog'
 import { BookPermissionButton, DocumentPermissionButton, PermissionDialog, UnlockForm } from '../components/Permission'
 import AssetCopyDialog, { type AssetConfirmation } from '../components/AssetCopyDialog'
-import { findDocumentAssets } from '../components/pastedAssets'
-import { existingRichAssets, resolveAssets, resolvePastedAssets, richAssetPaste, type AssetEdit } from '../components/assetCopy'
+import { existingRichAssets, hasDocumentAssets, resolveAssets, resolvePastedAssets, richAssetPaste, type AssetEdit } from '../components/assetCopy'
 import Comments from '../components/Comments'
 import DocumentSidebar from '../components/DocumentSidebar'
 import SidebarEditor from '../components/DocumentSidebar/Editor'
@@ -41,7 +40,6 @@ type Manual = Directory & { book?: Book; categoryName?: string; canEdit: boolean
 type PermissionAction = { type: 'permission'; target: DocumentNode | Book }
 type Action = DocumentAction | PermissionAction | SectionAction | { type: 'placement'; node: DocumentNode }
 type Operation = { state: 'saving' | 'error' | 'feedback'; message: string } | { state: 'saved'; savedAt: number }
-type RichSnapshot = { raw: string; rendered: string }
 
 async function getArticle(chapter: DocumentSummary, editing: boolean) {
   const doc = await request<Article>(`/api/documents/${chapter.id}${editing ? '' : '?readonly=true'}`)
@@ -108,7 +106,7 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
   const inserted = useRef<{ id: number; focusTitle: boolean } | null>(null)
   const title = useRef<HTMLTextAreaElement>(null)
   const voteButton = useRef<HTMLButtonElement>(null)
-  const original = useRef<RichSnapshot & { converted?: RichSnapshot }>({ raw: '', rendered: '' })
+  const original = useRef<RichSnapshot>(null)
   const sourceInput = useRef<SourceEditorHandle>(null)
   const [sourceLoaded, setSourceLoaded] = useState(false)
   const [revision, setRevision] = useState(0)
@@ -745,24 +743,7 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
 
   function recordRich(editor: RichEditor, transaction?: RichEditor['state']['tr']) {
     if (mode !== 'write' || editor !== instance.current || editor.isDestroyed || !editor.isEditable || editor.view.composing) return
-    const markdown = editor.getMarkdown()
-    // 撤销和重做整篇转换时也保留编辑器无法往返渲染的原始 Markdown。
-    const { converted } = original.current
-    const { raw, rendered } = converted?.rendered === markdown ? converted : original.current
-    const step = transaction?.steps.length === 1 ? transaction.steps[0] : undefined
-    if (article && markdown !== rendered && editor.markdown && transaction && step &&
-      'attr' in step && (step.attr === 'src' || step.attr === 'url')) {
-      const before = editor.markdown.serialize(transaction.before.toJSON())
-      if (before !== article.content) {
-        const content = replaceAssetLink(article.content, before, markdown)
-        // 只有原文换址后仍与当前编辑器完全一致，才采用保留原格式的版本。
-        if (content && editor.markdown.serialize(editor.markdown.parse(content)) === markdown) {
-          return update({ content })
-        }
-      }
-    }
-    const newline = raw.match(/\r\n?|\n/)?.[0] ?? '\n'
-    update({ content: markdown === rendered ? raw : markdown.replace(/\r\n?|\n/g, newline) })
+    if (original.current) update(richDraft(editor, original.current, article, transaction))
   }
 
   function focusEditor() {
@@ -807,7 +788,7 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
   }
 
   function pasteAssets(event: ClipboardEvent) {
-    if (!article || !editing || locked || composing.current || (event.target as Element).closest('[data-md-editor-custom-block]')) return
+    if (!article || !editing || locked || composing.current || (event.target as Element).closest('input, textarea')) return
     const editor = instance.current
     const edit = source ? sourceInput.current?.assetEdit(article.id, event.nativeEvent)
       : editor?.isEditable && editor.view.dom.contains(event.target as Node)
@@ -820,7 +801,7 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
 
   // 打开菜单时按转存规则检查当前草稿，避免每次输入都解析全文。
   function checkAssetReferences(id: number) {
-    setHasReferencedAssets(article?.id === id && findDocumentAssets(article.content, id, window.location.origin).length > 0)
+    setHasReferencedAssets(article?.id === id && hasDocumentAssets(article, window.location.origin))
   }
 
   function convertAssets() {
@@ -828,9 +809,12 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
     closePanel()
     const editor = instance.current
     const edit = source ? sourceInput.current?.assetEdit(article.id)
-      : editor && existingRichAssets(editor, article, raw => {
-        original.current.converted = { raw, rendered: editor.getMarkdown() }
-        update({ content: raw })
+      : editor && existingRichAssets(editor, article, (content, blocks) => {
+        if (!original.current) return false
+        fillRichBlocks(editor, blocks, content)
+        original.current.converted = richSnapshot(editor, { content, blocks })
+        update({ content, sourceBlocks: blocks })
+        return true
       })
     if (!edit?.sources.length) return setOperation({ state: 'feedback', message: '本文没有引用其他文档的资源。' })
     void copyAssets(article.id, edit, true)
@@ -975,7 +959,7 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
               renderAssetActions={assetAction}
               onCreate={({ editor }) => {
                 if (!connectEditor(editor)) return
-                original.current = { raw: article.content, rendered: editor.getMarkdown() }
+                original.current = richSnapshot(editor, article)
               }}
               onUpdate={({ editor, transaction }) => recordRich(editor, transaction)}
               onOutlineChange={setOutline} onActiveAnchorChange={setAnchor} />

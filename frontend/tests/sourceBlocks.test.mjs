@@ -2,12 +2,13 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { history, redo, undo } from '@codemirror/commands'
 import { EditorState } from '@codemirror/state'
-import { blockIds, syncBlockRefs } from '../src/api/blocks.ts'
+import { blockIds, isBlockId, syncBlockRefs } from '../src/api/blocks.ts'
 import { sameSource, sourceDocument } from '../src/components/source/sourceBlocks.ts'
 
 const first = 'bda236ea-d769-4ca1-9532-ccd63e289b21'
 const last = '53bba41d-890b-4259-979c-80124b6054cb'
 const marker = id => ':::secret{' + id + '}'
+const header = id => ':::secret{id="' + id + '"}'
 const markdown = ['前言', marker(first), '中间', marker(last), '结尾'].join('\n')
 const blocks = [{ id: first, content: '私密' }, { id: last, content: '' }]
 
@@ -25,7 +26,7 @@ function editor(data, readOnly = false) {
 test('源码中同时编辑正文和多个块，普通正文只回传占位符', () => {
   const source = editor({ markdown, blocks })
   const { doc } = source.state
-  assert.equal(doc.toString(), ['前言', marker(first), '私密', ':::', '中间', marker(last), '', ':::', '结尾'].join('\n'))
+  assert.equal(doc.toString(), ['前言', header(first), '私密', ':::', '中间', header(last), '', ':::', '结尾'].join('\n'))
   source.update([
     { from: 0, insert: '# 标题\n' },
     { from: doc.line(3).from, insert: '🍓\n' },
@@ -66,9 +67,12 @@ test('删除开始行或破坏结束行后，留在块外的内容作为普通�
   source.update({ from: doc.line(2).from, to: doc.line(3).from })
   assert.deepEqual(source.read(), { markdown: ['前言', '私密', ':::', '中间', marker(last), '结尾'].join('\n'), blocks: [blocks[1]] })
   undo(source)
-  source.update({ from: doc.line(4).from, to: doc.line(4).to, insert: '普通文字' })
+  source.update([
+    { from: doc.line(2).from, insert: ':' },
+    { from: doc.line(4).from, to: doc.line(4).to, insert: '普通文字' },
+  ])
   assert.deepEqual(blockIds(source.read().markdown), [last])
-  assert.equal(source.read().markdown, ['前言', '\\' + marker(first), '私密', '普通文字', '中间', marker(last), '结尾'].join('\n'))
+  assert.equal(source.read().markdown, ['前言', ':' + header(first), '私密', '普通文字', '中间', marker(last), '结尾'].join('\n'))
   assert.deepEqual(source.read().blocks, [blocks[1]])
   undo(source)
   assert.deepEqual(source.read(), { markdown, blocks })
@@ -84,16 +88,17 @@ test('剪切整块再粘贴到末尾保留正文和授权，复制出独立的�
   const from = doc.line(2).from
   const text = doc.sliceString(from, doc.line(4).to)
   source.update({ from, to: doc.line(5).from }, 'delete.cut')
-  const afterCut = syncBlockRefs(source.read().markdown, [authorized, { ...blocks[1], permission: 'hidden' }], removed, source.read().blocks)
+  const afterCut = syncBlockRefs([authorized, { ...blocks[1], permission: 'hidden' }], removed, source.read().blocks)
   assert.deepEqual(afterCut.map(b => b.id), [last])
   source.update({ from: source.state.doc.length, insert: '\n' + text }, 'input.paste')
   assert.deepEqual(source.read().blocks, [blocks[1], blocks[0]])
-  const moved = syncBlockRefs(source.read().markdown, afterCut, removed, source.read().blocks)
+  const moved = syncBlockRefs(afterCut, removed, source.read().blocks)
   assert.deepEqual(moved[1], authorized)
   source.update({ from: 0, insert: text + '\n' }, 'input.paste')
-  const copied = syncBlockRefs(source.read().markdown, moved, removed, source.read().blocks)
+  const copied = syncBlockRefs(moved, removed, source.read().blocks)
   assert.equal(copied.length, 3)
   assert.notEqual(copied[0].id, first)
+  assert.equal(source.state.doc.line(1).text, header(copied[0].id))
   assert.equal(copied[0].permission, 'hidden')
   assert.equal(copied[0].content, '私密')
   assert.deepEqual(copied[2], authorized)
@@ -104,7 +109,7 @@ test('剪切整块再粘贴到末尾保留正文和授权，复制出独立的�
 
 test('普通文档可以粘贴外部加密块，新块与原文档 ID 隔离，编辑后仍保留', () => {
   const source = editor({ markdown: '' })
-  source.update({ from: 0, insert: [marker(first), '粘贴', ':::'].join('\n') }, 'input.paste')
+  source.update({ from: 0, insert: [header(first), '粘贴', ':::'].join('\n') }, 'input.paste')
   const { id } = source.read().blocks[0]
   assert.notEqual(id, first)
   assert.ok(undo(source))
@@ -114,7 +119,7 @@ test('普通文档可以粘贴外部加密块，新块与原文档 ID 隔离，�
   source.update({ from: source.state.doc.line(2).to, insert: '的文字' })
   const { markdown, blocks } = source.read()
   assert.equal(markdown, marker(id))
-  assert.deepEqual(syncBlockRefs(markdown, undefined, new Map(), blocks), [{ id, content: '粘贴的文字', permission: 'hidden' }])
+  assert.deepEqual(syncBlockRefs(undefined, new Map(), blocks), [{ id, content: '粘贴的文字', permission: 'hidden' }])
 })
 
 test('撤销整块删除时恢复最新正文，块内独立的 ::: 不会提前结束该块', () => {
@@ -124,6 +129,7 @@ test('撤销整块删除时恢复最新正文，块内独立的 ::: 不会提前
   const before = source.read()
   assert.equal(before.blocks[0].content, '私密' + text)
   const copied = source.state.doc.toString()
+  assert.equal(copied, ':' + header(first) + '\n私密' + text + '\n::::')
   source.dispatch(source.state.update({ selection: { anchor: 0, head: source.state.doc.length }, userEvent: 'select' }))
   source.update({ from: 0, to: source.state.doc.length }, 'delete.cut')
   assert.equal(source.read().markdown, '')
@@ -136,7 +142,7 @@ test('撤销整块删除时恢复最新正文，块内独立的 ::: 不会提前
 
 test('允许改写 UUID、跨行删除和重新补全分隔符', () => {
   const source = editor({ markdown: marker(first), blocks: [blocks[0]] })
-  source.update({ from: 0, to: marker(first).length, insert: marker(last) })
+  source.update({ from: 0, to: header(first).length, insert: ':::secret{#' + last + '}' })
   assert.deepEqual(source.read(), { markdown: marker(last), blocks: [{ id: last, content: '私密' }] })
   source.update({ from: source.state.doc.line(2).to, to: source.state.doc.length })
   assert.deepEqual(blockIds(source.read().markdown), [])
@@ -175,4 +181,95 @@ test('仅有一个加密块时也可以在块前后追加普通正文', () => {
   assert.deepEqual(source.read(), { markdown: '前言\n' + data.markdown + '\n结尾', blocks: data.blocks })
   undo(source)
   assert.deepEqual(source.read(), data)
+})
+
+test('使用原生顶层 Markdown 语义，代码、引用、提示、转义和未闭合容器均为普通文字', () => {
+  const sample = [header(first), '示例', ':::'].join('\n')
+  for (const text of [
+    '~~~md\n' + sample + '\n~~~',
+    '> ' + sample.replaceAll('\n', '\n> '),
+    '::::tip\n' + sample + '\n::::',
+    '\\' + sample,
+    '    ' + sample.replaceAll('\n', '\n    '),
+    ':::' + sample,
+    ':::secret{id=oops}\n示例\n:::',
+    ':::secret\n未闭合',
+  ]) {
+    const source = editor({ markdown: '' })
+    source.update({ from: 0, insert: text }, 'input.paste')
+    assert.deepEqual(source.read(), { markdown: text })
+  }
+})
+
+test('手写缺省和非法 ID 的容器分配稳定 ID，紧邻的空容器也会独立保存', () => {
+  const source = editor({ markdown: '' })
+  const insert = [':::secret', '私密', ':::', ':::secret{#invalid}', ':::', ':::secret{#' + first + '}', '末尾', ':::'].join('\n')
+  source.update({ from: 0, insert })
+  const before = source.read()
+  const ids = blockIds(before.markdown)
+  assert.ok(ids.every(isBlockId))
+  assert.equal(new Set(ids).size, 3)
+  assert.equal(ids[2], first)
+  assert.deepEqual(before.blocks, ['私密', '', '末尾'].map((content, index) => ({ id: ids[index], content })))
+  source.update({ from: source.state.doc.line(2).to, insert: '修改' }, 'input.paste')
+  assert.equal(source.read().markdown, before.markdown)
+  assert.ok(undo(source))
+  assert.deepEqual(source.read(), before)
+  assert.ok(undo(source))
+  assert.deepEqual(source.read(), { markdown: '' })
+  assert.ok(redo(source))
+  assert.deepEqual(source.read(), before)
+})
+
+test('粘贴含围栏代码、提示和独立结束行的副本，剪切后仍保留新 ID', () => {
+  const content = [':::tip', '提示', ':::', '::::', '~~~md', ':::::::', header(last), '~~~', '保密尾段'].join('\n')
+  const data = { markdown: marker(first), blocks: [{ id: first, content }] }
+  const source = editor(data)
+  const raw = source.state.doc.toString()
+  assert.equal(raw, '::' + header(first) + '\n' + content + '\n:::::')
+  assert.deepEqual(source.read(), data)
+  source.update({ from: 0, insert: raw + '\n' }, 'input.paste')
+  const [copy, real] = source.read().blocks
+  assert.notEqual(copy.id, first)
+  assert.equal(copy.content, content)
+  assert.deepEqual(real, data.blocks[0])
+  assert.equal(source.read().markdown, marker(copy.id) + '\n' + marker(first))
+  const copied = source.state.doc.sliceString(0, source.state.doc.length - raw.length - 1)
+  source.update({ from: 0, to: copied.length + 1 }, 'delete.cut')
+  assert.deepEqual(source.read(), data)
+  source.update({ from: source.state.doc.length, insert: '\n' + copied }, 'input.paste')
+  const moved = { markdown: marker(first) + '\n' + marker(copy.id), blocks: [real, copy] }
+  assert.deepEqual(source.read(), moved)
+  assert.ok(undo(source))
+  assert.deepEqual(source.read(), data)
+  assert.ok(redo(source))
+  assert.deepEqual(source.read(), moved)
+})
+
+test('内部单行占位不能作为源码插入主文档或块正文', () => {
+  const source = editor({ markdown: marker(first), blocks: [blocks[0]] })
+  source.update([
+    { from: 0, insert: marker(last) + '\n' },
+    { from: source.state.doc.line(3).from, insert: marker(last) + '\n' },
+  ], 'input.paste')
+  assert.deepEqual(source.read(), {
+    markdown: '\\' + marker(last) + '\n' + marker(first),
+    blocks: [{ id: first, content: '私密\n\\' + marker(last) }],
+  })
+})
+
+test('列表和引用后仍能载入原块，无法解析的历史上下文不会将私密正文还原为普通文字', () => {
+  for (const prefix of ['- 清单', '> 引用', '~~~md']) {
+    const data = { markdown: prefix + '\r\n' + marker(first), blocks: [blocks[0]] }
+    const source = editor(data)
+    if (prefix !== '~~~md') assert.ok(source.state.doc.toString().includes(header(first)))
+    assert.deepEqual(source.read(), data)
+    source.update({ from: 0, insert: '前言\n' })
+    assert.deepEqual(source.read(), { ...data, markdown: '前言\r\n' + data.markdown })
+  }
+  const data = { markdown: marker(first), blocks: [{ id: first, content: '~~~md\n未闭合' }] }
+  const source = editor(data)
+  assert.deepEqual(source.read(), data)
+  source.update({ from: source.state.doc.length, insert: '\n新段落' })
+  assert.deepEqual(source.read(), { ...data, markdown: data.markdown + '\n新段落' })
 })

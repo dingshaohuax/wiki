@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { enableAssetCopy, existingRichAssets, resolveAssets, resolvePastedAssets } from '../src/components/assetCopy.ts'
+import { enableAssetCopy, existingRichAssets, hasDocumentAssets, resolveAssets, resolvePastedAssets, richAssetPaste } from '../src/components/assetCopy.ts'
 import { saveDocumentSettings } from '../src/api/documentSettings.ts'
 import { documentAssetSource, findDocumentAssets, replaceDocumentAssets } from '../src/components/pastedAssets.ts'
 
@@ -48,16 +48,50 @@ test('可视化复制单个音频、视频或附件时也会写入对应 Markdow
   let serialize
   enableAssetCopy({
     view: { setProps: props => { serialize = props.clipboardTextSerializer } },
-    markdown: { serialize: ({ content }) => content[0].type.name },
+    markdown: { serialize: ({ content }) => content[0].type },
   })
   function clipboard(name, attrs) {
-    const node = { type: { name }, attrs }
-    return serialize({ content: { descendants: visit => visit(node), toJSON: () => [node] } })
+    const node = { type: { name }, attrs, toJSON: () => ({ type: name, attrs }) }
+    return serialize({ content: { descendants: visit => visit(node), content: [node] } })
   }
   for (const name of ['image', 'audio', 'video']) assert.equal(clipboard(name, { src: source }), name)
   assert.equal(clipboard('attachment', { url: source }), 'attachment')
   assert.equal(clipboard('link', { href: source }), '')
   assert.equal(clipboard('audio', { src: 'https://example.com/song.mp3' }), '')
+})
+
+test('含图片的选区只保留完整选中的容器，局部复制不带外层 ID', () => {
+  let serialize
+  enableAssetCopy({
+    view: { setProps: props => { serialize = props.clipboardTextSerializer } },
+    markdown: { serialize: ({ content }) => content.map(node => node.type) },
+  })
+  const picture = { type: { name: 'image' }, attrs: { src: source }, toJSON: () => ({ type: 'image' }) }
+  const block = { type: { name: 'customContainer' }, content: { content: [picture] }, toJSON: () => ({ type: 'customContainer' }) }
+  const selection = (openStart, openEnd, ...content) =>
+    serialize({ content: { descendants: visit => visit(picture), content }, openStart, openEnd })
+  assert.deepEqual(selection(0, 0, block), ['customContainer'])
+  assert.deepEqual(selection(2, 2, block), ['image'])
+  assert.deepEqual(selection(2, 1, block, block, block), ['image', 'customContainer', 'image'])
+})
+
+test('含图片的 Markdown 容器转存后通过编辑器原生粘贴，普通图片仍内联插入', t => {
+  globalThis.location = { origin }
+  t.after(() => { delete globalThis.location })
+  const image = `![图](${source}#detail)`
+  const block = `::::secret{id="id1"}\n${image}\n::::`
+  const selection = { $from: { parent: { type: { spec: {} } }, marks: () => [] }, eq: () => true }
+  const editor = {
+    isEditable: true, state: { doc: {}, selection },
+    markdown: { parse: text => ({ content: [text.startsWith('::::')
+      ? { type: 'customContainer' } : { type: 'paragraph', content: [{ type: 'image' }] }] }) },
+    view: { pasteText(text) { assert.equal(text, block.replace(source, target)); return true } },
+    commands: { insertContent(content) { assert.deepEqual(content, [{ type: 'image' }]); return true } },
+  }
+  for (const text of [block, image]) {
+    const paste = richAssetPaste(editor, 7, { getData: type => type === 'text/plain' ? text : '' })
+    assert.equal(paste.apply(new Map([[source, target]])), true)
+  }
 })
 
 test('跨文档粘贴跟随已保存的设置，引用跳过预检，手动转换仍需确认', async t => {
@@ -168,14 +202,47 @@ test('整篇转换只改原文图片地址，预检期间编辑过的正文不�
   t.after(() => { delete globalThis.location })
   const content = `段落\r\n\r\n<!-- 编辑注释 -->\n\n\n![图](${source})\n\n![共享][x]\n\n[x]: ${source}`
   let saved
-  const editor = { isEditable: true, state: { doc: {} }, commands: { setContent: () => true } }
-  const edit = existingRichAssets(editor, { id: 7, content }, raw => { saved = raw })
+  const editor = { isEditable: true, state: { doc: {} } }
+  const edit = existingRichAssets(editor, { id: 7, content }, raw => { saved = raw; return true })
   assert.deepEqual(edit.sources, find(content))
   const urls = new Map([[source, target]])
   assert.equal(edit.apply(urls), true)
   assert.equal(saved, content.replace(source, target))
   editor.state.doc = {}
   assert.equal(edit.apply(urls), false)
+})
+
+test('普通正文和各加密块独立换址，仅回传块 ID 和原格式正文', t => {
+  globalThis.location = { origin }
+  t.after(() => { delete globalThis.location })
+  const editor = { isEditable: true, state: { doc: {} } }
+  const first = 'ec25f80b-094d-4852-a534-1aff74b38d81'
+  const second = 'ec25f80b-094d-4852-a534-1aff74b38d82'
+  const refs = `:::secret{${first}}\r\n\r\n:::secret{${second}}`
+  const image = `<!-- 备注 -->\r\n\r\n![图](${source}#detail)`
+  const file = `[资料](${other} "attachment")`
+  const article = { id: 7, content: refs, blocks: [
+    { id: first, content: image, permission: 'password', password: 'private' },
+    { id: second, content: file, permission: 'users', users: [{ id: 9 }] },
+  ] }
+  assert.equal(hasDocumentAssets(article, origin), true)
+  assert.equal(hasDocumentAssets({ ...article, blocks: [] }, origin), false)
+  const content = image + '\n\n' + refs
+  assert.equal(hasDocumentAssets({ id: 7, content }, origin), true)
+  const urls = new Map([[source, target], [other, other.replace('doc-4', 'doc-7')]])
+  const edit = existingRichAssets(editor, { ...article, content }, (markdown, blocks) => {
+    assert.equal(markdown, content.replace(source, target))
+    assert.deepEqual(blocks, [
+      { id: first, content: image.replace(source, target) },
+      { id: second, content: file.replace(other, urls.get(other)) },
+    ])
+    return true
+  })
+  assert.deepEqual(edit.sources.map(asset => asset.source), [source, source, other])
+  assert.equal(edit.apply(urls), true)
+  assert.equal(existingRichAssets(editor, article, () => false).apply(urls), false)
+  const incomplete = { ...article, blocks: [article.blocks[0], { id: second, permission: 'password' }] }
+  assert.equal(existingRichAssets(editor, incomplete, assert.fail).apply(urls), false)
 })
 
 test('仅转换获准复制的图片，保留相同地址的普通链接、标题、URL 后缀和混合换行', () => {
