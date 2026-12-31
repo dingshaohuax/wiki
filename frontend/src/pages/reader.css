@@ -179,7 +179,7 @@
   min-height: calc(100dvh - var(--reader-header));
 }
 @media (width <= 62rem) {
-  .reader-shell { --md-editor-padding-inline: .875rem; }
+  .reader-shell { --md-editor-padding-inline: 1.5rem 1rem; }
 }
 /* 仅当启动超时、静态正文已可见时才让阅读器在后台完成布局。 */
 html:not([data-reader-booting]) #root:has(~ #initial-article) .reader-shell {
