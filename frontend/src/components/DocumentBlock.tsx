@@ -155,7 +155,6 @@ const LockedBlock = memo(function LockedBlock({ article, id, reveal }: Pick<Bloc
     }
   }
   return <form className="block-unlock" contentEditable={false} onSubmit={e => { e.preventDefault(); void unlock() }}>
-    <div className="block-title"><LuLockKeyhole />加密块</div>
     <PasswordField value={password} onChange={value => { setPassword(value); setError('') }} invalid={!!error} busy={busy} unlock />
     <button className="btn primary" disabled={!password || busy}>{busy ? '验证中…' : '解锁'}</button>
     {error && <div role="alert">{error}</div>}
@@ -171,15 +170,15 @@ function Block({ attrs: { id }, children, editable }: CustomContainerRenderProps
   const { label } = choices[block?.permission ?? 'hidden']
   const close = () => setSettings(false)
   return <section className="wiki-block" aria-label="加密块" hidden={!update && !block}>
-    {locked ? <LockedBlock article={ctx.article} id={id} reveal={ctx.reveal} /> :
-      <div className="block-bar" contentEditable={false}>
-        <div className="block-title"><LuLockKeyhole />加密块</div>
-        {update ?
-          <button type="button" className="block-access" aria-label={`加密块权限，${label}`} aria-haspopup="dialog" onClick={() => setSettings(true)}>
-            {label}{block?.permission === 'users' && `（${block.users?.length}）`}<LuChevronDown />
-          </button> : <span>{block?.permission === 'password' ? '已解锁' : label}</span>}
-      </div>}
-    <div className="block-body" aria-label="加密块正文" hidden={locked}>{children}</div>
+    <div className="block-bar md-editor-tab-bar" contentEditable={false}>
+      <div className="block-title"><LuLockKeyhole />加密块</div>
+      {update ?
+        <button type="button" className="block-access" aria-label={`加密块权限，${label}`} aria-haspopup="dialog" onClick={() => setSettings(true)}>
+          {label}{block?.permission === 'users' && `（${block.users?.length}）`}<LuChevronDown />
+        </button> : <span>{block?.permission === 'password' && !locked ? '已解锁' : label}</span>}
+    </div>
+    {locked && <LockedBlock article={ctx.article} id={id} reveal={ctx.reveal} />}
+    <div className={update ? 'block-body md-editor-custom-container' : 'block-body'} aria-label="加密块正文" hidden={locked}>{children}</div>
     {update && block && settings && createPortal(
       <BlockSettings block={block} close={close} save={changes => { update(id, changes); close() }} />, document.body)}
   </section>
