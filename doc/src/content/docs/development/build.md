@@ -15,7 +15,7 @@ task start
 
 `task build` 按 `frontend/pnpm-lock.yaml` 安装依赖，检查 TypeScript 并用 Vite 构建前端。Go 再将前端资源嵌入 `dist/wiki`（Windows 为 `dist/wiki.exe`）。
 
-加密块使用 `@dingshaohuax/md-editor@0.0.25` 提供的 Markdown 容器，安装时无需额外补丁。升级时请核对[版本声明](https://github.com/dingshaohuax/wiki/blob/main/frontend/package.json)、[pnpm 配置](https://github.com/dingshaohuax/wiki/blob/main/frontend/pnpm-workspace.yaml)和锁文件，并按下文验证加密块。
+加密块使用 `@dingshaohuax/md-editor@0.0.26` 提供的 Markdown 容器，安装时无需额外补丁。升级时请核对[版本声明](https://github.com/dingshaohuax/wiki/blob/main/frontend/package.json)、[pnpm 配置](https://github.com/dingshaohuax/wiki/blob/main/frontend/pnpm-workspace.yaml)和锁文件，并按下文验证加密块。
 
 启动后打开 [http://localhost:18081/](http://localhost:18081/)。打包后不需要单独运行 Vite。运行时需要 PostgreSQL，Redis 可选。`task start` 读取根目录 `.env`，直接运行二进制时需由运行环境注入变量。
 
