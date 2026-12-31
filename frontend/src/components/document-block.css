@@ -46,8 +46,6 @@
 .wiki-block .block-title {
   min-height: 2.625rem;
   padding-inline: 0.75rem;
-  color: var(--vizel-primary);
-  box-shadow: inset 0 -2px currentColor;
   font-weight: 500;
   white-space: nowrap;
 }
