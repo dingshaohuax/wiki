@@ -1,39 +1,83 @@
 .reader-body .wiki-block {
+  --wiki-block-edge: 10px;
+  position: relative;
   min-width: 0;
-  border: 1px solid color-mix(in srgb, var(--accent) 21%, var(--line));
-  border-radius: 10px;
   background: var(--playground-surface);
   white-space: normal;
   color: var(--ink);
 }
-.reader-body .wiki-block:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+.reader-body .wiki-block::before, .wiki-block .block-bar::after {
+  content: "";
+  position: absolute;
+  height: var(--wiki-block-edge);
+  background: var(--vizel-border);
+  mask: url("./document-block-edge.svg") center / 100% 100% no-repeat;
+  pointer-events: none;
 }
-.wiki-block .block-bar, .wiki-block .block-title, .wiki-block .block-bar button {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font: 500 13px/1.5 system-ui, sans-serif;
+.reader-body .wiki-block::before {
+  inset: auto -4px 7px;
+  scale: 1 -1;
+}
+.reader-body .wiki-block::after {
+  content: "";
+  display: block;
+  box-sizing: border-box;
+  height: 7px;
+  border: 1px solid var(--vizel-border);
+  border-top: 0;
+  border-radius: 0 0 13px 13px / 0 0 7px 7px;
+  pointer-events: none;
 }
 .wiki-block .block-bar {
-  min-height: 42px;
-  border-radius: 9px 9px 0 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--accent) 10%, var(--line));
-  background: color-mix(in srgb, var(--accent) 5%, var(--playground-surface));
-  padding: 4px 10px 4px 15px;
-  color: var(--muted);
+  position: relative;
+  justify-content: space-between;
+  border: 1px solid var(--vizel-border);
+  border-radius: var(--vizel-radius-lg) var(--vizel-radius-lg) 0 0;
   user-select: none;
 }
-.wiki-block .block-title { margin-right: auto; color: var(--accent); font-weight: 600; white-space: nowrap; }
-.wiki-block .block-bar > span { margin-right: 5px; }
-.wiki-block .block-bar button { padding: 0 6px; min-height: 32px; border-radius: 6px; color: inherit; }
-.wiki-block .block-bar button:hover { background: var(--playground-hover); color: var(--accent); }
-.wiki-block :is(.block-bar, .block-title) svg { font-size: 15px; }
-.wiki-block .block-body { padding: 0.75rem 15px; white-space: pre-wrap; }
-.reader-body [contenteditable=true] .wiki-block > :is(.block-bar, .block-body) {
-  padding-inline-start: var(--md-editor-child-inset, 15px);
+.wiki-block .block-bar::after {
+  inset: calc(100% + 1px) -5px auto;
 }
-.reader-body [contenteditable=true] .block-body { min-height: 3.75rem; }
+.wiki-block .block-title, .wiki-block .block-access {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+.wiki-block .block-title {
+  min-height: 2.625rem;
+  padding-inline: 0.75rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.wiki-block .block-title svg { font-size: 1rem; }
+.wiki-block .block-bar > span { margin-inline-end: 0.75rem; }
+.wiki-block .block-access {
+  min-height: 2rem;
+  padding-inline: 0.5rem;
+  margin-inline-end: 0.25rem;
+  border-radius: var(--vizel-radius-sm);
+}
+.wiki-block .block-access svg { flex: none; }
+.wiki-block .block-access:is(:hover, :focus-visible) {
+  background: var(--vizel-hover-bg);
+  color: var(--vizel-foreground);
+}
+.reader-body .wiki-block :is(.block-body, .block-unlock) {
+  padding: calc(var(--wiki-block-edge) + 4px) 0;
+}
+.wiki-block .block-body { white-space: pre-wrap; }
+
+/* md-editor 按最近容器的左侧 8px 判断整块。只扩展正文的命中范围，外框、手柄和块前光标保持原位。 */
+.reader-body .wiki-block .block-body.md-editor-custom-container {
+  --wiki-block-gutter: calc(8px + 0.5rem);
+  min-height: 3rem;
+  margin: 0;
+  margin-inline-start: calc(-1 * var(--wiki-block-gutter));
+  padding-inline-start: var(--wiki-block-gutter);
+  border: 0;
+  border-radius: 0;
+}
+
 .reader-body [contenteditable=true] .md-editor-custom-container-body > p:only-child:has(> br:only-child)::before {
   content: "在这里输入加密内容…";
   color: var(--muted);
@@ -41,20 +85,77 @@
   position: absolute;
 }
 .reader-body .block-unlock {
-  border-radius: inherit;
   display: grid;
-  grid-template-columns: 1fr minmax(9rem, 16rem) max-content;
+  grid-template-columns: 1fr auto;
   align-items: center;
   gap: 10px;
-  padding: 14px 16px;
-  background: color-mix(in srgb, var(--accent) 4%, var(--playground-surface));
 }
 .block-unlock .btn { min-height: 38px; min-width: 5rem; }
-.block-unlock [role=alert] { grid-column: 2 / -1; font-size: 13px; color: var(--playground-danger-text); }
-.block-users { display: grid; gap: 8px; }
-.block-users label { display: flex; align-items: center; position: relative; }
-.block-users label svg { position: absolute; left: 10px; color: var(--muted); }
-.block-users label input { width: 100%; padding-left: 34px; }
+.block-unlock [role=alert] { grid-column: 1 / -1; font-size: 13px; color: var(--playground-danger-text); }
+
+.block-dialog .md-editor-dialog-form { gap: 10px; }
+.block-permissions {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ink) 6%, var(--playground-surface));
+}
+.block-permissions label {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  border-radius: 7px;
+  color: var(--muted);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.block-permissions svg { font-size: 16px; }
+.block-permissions input[type=radio] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+.block-permissions label:hover { color: var(--accent); }
+.block-permissions label:has(:checked) {
+  color: var(--accent);
+  background: var(--playground-surface);
+  box-shadow: 0 1px 3px #0001;
+  font-weight: 600;
+}
+.block-permissions label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.block-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  height: 8.75rem;
+}
+.block-settings > p:only-child {
+  margin-block: auto;
+  text-align: center;
+  color: var(--muted);
+}
+.block-settings > p svg { display: block; margin: 0 auto 10px; font-size: 26px; }
+.block-dialog .chapter-hint {
+  display: flex;
+  gap: 7px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.block-dialog .chapter-hint svg { flex: none; margin-top: 2px; font-size: 15px; }
+.block-user-search { display: flex; align-items: center; position: relative; }
+.block-user-search svg { position: absolute; left: 10px; color: var(--muted); }
+.block-user-search input[type=search] { width: 100%; padding: 9px 12px 9px 34px; }
+.block-users { display: grid; gap: 8px; overflow-y: auto; overscroll-behavior: contain; }
 .block-users small { font-size: 13px; color: var(--muted); }
 .block-chips { display: flex; flex-wrap: wrap; gap: 5px; }
 .block-chips button, .block-matches button {
@@ -64,11 +165,13 @@
 .block-chips button, .block-matches button:hover, .block-matches button[aria-pressed=true] {
   color: var(--accent); background: var(--playground-hover, color-mix(in srgb, var(--accent) 8%, var(--playground-surface)));
 }
-.block-matches { display: grid; gap: 2px; overflow-y: auto; max-height: 10rem; }
-.block-matches button { min-height: 35px; }
+.block-matches { display: grid; gap: 2px; }
+.block-matches button { min-height: 30px; }
 .block-matches button svg { margin-left: auto; flex: none; }
 @media (max-width: 540px) {
-  .reader-body .block-unlock { grid-template-columns: 1fr auto; padding: 12px; }
-  .block-unlock .block-title, .block-unlock [role=alert] { grid-column: 1 / -1; }
-  .wiki-block .block-bar { gap: 2px; padding-inline: 10px 4px; }
+  .block-user-search input[type=search] { font-size: 16px; }
+}
+@media (max-width: 420px) {
+  .block-permissions label { flex-basis: auto; min-height: 40px; font-size: 13px; }
+  .block-permissions svg { display: none; }
 }
