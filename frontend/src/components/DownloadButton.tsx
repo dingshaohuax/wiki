@@ -83,7 +83,7 @@ export default function DownloadButton({ article, collapsed, disabled, ...option
 }) {
   const [open, setOpen] = useState(false)
   return <>
-    <button aria-label="导出" title="导出 Markdown 或 ZIP" disabled={!article || disabled} onClick={() => setOpen(true)}>
+    <button aria-label="导出" title="导出" disabled={!article || disabled} onClick={() => setOpen(true)}>
       <LuDownload />{collapsed && '导出'}
     </button>
     {open && article && createPortal(

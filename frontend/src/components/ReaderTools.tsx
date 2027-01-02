@@ -46,7 +46,8 @@ function Toolbar({ showOutline, outlineOpen, onToggleOutline, children }: Outlin
 }
 
 function CopyButton({ text, linkLabel, disabled }: { text: string; linkLabel?: string; disabled?: boolean }) {
-  const label = linkLabel ? '复制' + linkLabel : '复制 Markdown 正文'
+  const label = linkLabel ? '分享' : '复制为 Markdown'
+  const contentLabel = linkLabel ?? 'Markdown 正文'
   const notice = useRef<HTMLDivElement>(null)
   const [result, setResult] = useState<{ copied: boolean }>()
 
@@ -81,9 +82,9 @@ function CopyButton({ text, linkLabel, disabled }: { text: string; linkLabel?: s
       onToggle={e => { if (e.newState === 'closed') setResult(undefined) }}>
       {result && (result.copied ? <span role="status">
         <LuCheck aria-hidden="true" strokeWidth={2.75} />
-        {linkLabel ?? 'Markdown 正文'}已复制
+        已复制
       </span> :
-        <label>自动复制失败，请手动{label}
+        <label>自动复制失败，请手动复制{contentLabel}
           {linkLabel ? <input readOnly value={text} onClick={e => e.currentTarget.select()} /> :
             <textarea readOnly rows={6} value={text} onClick={e => e.currentTarget.select()} />}
         </label>)}
@@ -137,7 +138,7 @@ export default function ReaderTools({ canEdit, mode, article, book, chapters, re
       disabled={disabled || !article} onClick={() => onMode(source ? 'write' : 'source')}>
       <LuCodeXml />{collapsed && switcher}
     </button>
-    {book && <button aria-label="导入" title="导入 Markdown 或 ZIP" disabled={disabled} onClick={onImport}>
+    {book && <button aria-label="导入" title="导入" disabled={disabled} onClick={onImport}>
       <LuUpload />{collapsed && '导入'}
     </button>}
   </>
