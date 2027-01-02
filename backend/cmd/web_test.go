@@ -29,7 +29,7 @@ func TestWebRoutes(t *testing.T) {
 		response := httptest.NewRecorder()
 		mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
 		html := response.Body.String()
-		if strings.Contains(html, "新一代知识构建与分享工具") != (path == "/") {
+		if strings.Contains(html, `class="landing-story"`) != (path == "/") {
 			t.Errorf("GET %s 静态首页内容错误", path)
 		}
 		if response.Code != http.StatusOK || response.Header().Get("Cache-Control") != "no-store" ||
