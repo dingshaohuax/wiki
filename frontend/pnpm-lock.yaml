@@ -218,7 +218,7 @@ snapshots:
 					"specifier": "^6.44.3",
 					"version": "6.44.3",
 				},
-				"@dingshaohuax/md-editor": "0.0.27",
+				"@dingshaohuax/md-editor": "0.0.29",
 				"@dnd-kit/dom": "0.5.3",
 				"@dnd-kit/react": "0.5.3",
 				"@jsquash/webp": "1.5.0",
@@ -506,8 +506,8 @@ snapshots:
 			},
 		},
 
-		"@dingshaohuax/md-editor@0.0.27": {
-			"integrity": "sha512-xHE8fGUNhr0KGC2HKmx2sj/HnfJc0+TDmLIS94NiDFW4L/80C0DxLU1Xj0EyVbqTMNVZniw1HO9iv0aWsQQobg==",
+		"@dingshaohuax/md-editor@0.0.29": {
+			"integrity": "sha512-A6YVDYYq+p4vki6qEA2ePqSFz6vsA6MwNXZye71/xZQiFweAEikL2rftzihSCQ7SqBMBbMqIc8aJsVhae5ZqUQ==",
 			"peerDependencies": {
 				"@tiptap/extension-blockquote": {
 					"version": "3.35.2",
