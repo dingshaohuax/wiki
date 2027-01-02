@@ -15,7 +15,11 @@
   overflow-wrap: anywhere;
 }
 .reader-chapter:has(> button[popovertarget]) > :is(a, .document-section-title) { padding-inline-end: 2.5rem; }
-.reader-chapter > a:not([aria-current]):hover { background: var(--playground-hover, #f1f1f1); color: var(--ink); }
+.reader-chapter > a:not([aria-current]):hover,
+.reader-chapter:has(> :popover-open) > :is(a:not([aria-current]), .document-section-title) {
+  background: var(--playground-hover, #f1f1f1);
+  color: var(--ink);
+}
 .reader-chapter > [aria-current=page] {
   background: var(--playground-hover, rgb(127 163 255 / 16%));
   color: var(--playground-accent, #07f);
@@ -49,7 +53,6 @@
 .document-tree [data-section]:not(:has(> ul)) .reader-chapter > .icon-btn { opacity: 1; pointer-events: auto; }
 .document-tree :is(a[draggable=false], .document-section-title[tabindex]) { touch-action: manipulation; user-select: none; cursor: grab; }
 .document-permission { margin-inline-end: 5px; vertical-align: -.12em; }
-.reader-chapter .reader-menu hr { margin: 4px 6px; border: 0; border-top: 1px solid var(--line); }
 .document-branch[data-dragging] { outline: 1px dashed var(--playground-muted); outline-offset: -1px; border-radius: .5rem; }
 .document-branch[data-dragging] > * { opacity: 0; }
 .document-drag-preview { position: fixed; pointer-events: none; }

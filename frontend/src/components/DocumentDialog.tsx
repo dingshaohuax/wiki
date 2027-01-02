@@ -59,7 +59,7 @@ export default function DocumentDialog({ action, base, busy, error, onConfirm, o
 
   return <EditorDialog form className="chapter-dialog" title={deleting ? '删除文档' : node.title}
     aria-describedby="chapter-hint" busy={busy} busyLabel={deleting ? '正在删除…' : '正在保存…'}
-    confirmLabel={confirmLabel}
+    confirmLabel={confirmLabel} destructive={deleting}
     onConfirm={() => onConfirm(slug)} onDismiss={onCancel} cancelRef={cancel}
     initialFocusRef={type === 'slug' ? input : cancel}>
     {deleting ? <div id="chapter-hint">

@@ -45,7 +45,7 @@ git diff --stat dfc627c...HEAD
 | 读者点「查看源码」或导出单篇 | 重新读取文档并校验权限，按原位置展开已授权或已解锁的内容，不含块 ID 和分隔行，跳过其余块 |
 | 作者导出 Markdown 或 ZIP | 当前篇使用编辑草稿，含全部块。整本 ZIP 仅手册作者可导出，其他章节从服务器读取 |
 | 重新导入 | 展开后的内容成为普通正文，不恢复块、密码或用户名单。Wiki ZIP 用条目注释将含已展开块正文的章节标为隐藏。普通 Markdown 导入默认公开 |
-| 顶栏「复制 Markdown 正文」和「创建副本」 | 所有加密块都跳过，包括作者自己的块。用户仍可以手动复制已看到的文字 |
+| 顶栏「复制 Markdown 正文」和文档菜单「副本」 | 所有加密块都跳过，包括作者自己的块。用户仍可以手动复制已看到的文字 |
 
 ### 访问边界
 
@@ -97,7 +97,7 @@ git diff --stat dfc627c...HEAD
 
 - [Reader.tsx](frontend/src/pages/Reader.tsx) 和 [ArticleReader.tsx](frontend/src/pages/ArticleReader.tsx) 处理手册和独立阅读入口。可视化编辑器和 CodeMirror 直接使用服务端返回的完整 Markdown。[useDocument.ts](frontend/src/pages/useDocument.ts) 管理草稿、自动保存与版本，提交前通过 [blockPayload](frontend/src/api/blocks.ts) 拆分正文和块。
 - 加载时按返回的元数据核对容器。如果未闭合的代码围栏等导致编辑器无法识别服务端返回的块，页面会报告加载错误，避免下次自动保存把块正文写入普通段落。这项检查不限制作者打开文档后的编辑和删除。
-- [DocumentBlock.tsx](frontend/src/components/DocumentBlock.tsx) 通过 `@dingshaohuax/md-editor@0.0.26` 的 `customBlocks` 注册 `secret` 容器，设置 `content: 'markdown'`。整篇文档共用一个可视化编辑器。作者可从加密块标题旁的六点菜单选择「删除」，直接删除整块。
+- [DocumentBlock.tsx](frontend/src/components/DocumentBlock.tsx) 通过 `@dingshaohuax/md-editor@0.0.27` 的 `customBlocks` 注册 `secret` 容器，设置 `content: 'markdown'`。整篇文档共用一个可视化编辑器。作者可从加密块标题旁的六点菜单选择「删除」，直接删除整块。
 - Wiki 实现 `create` 和 `onDuplicate`，为新块和整块副本分配独立 UUID，默认仅自己可见。同一文档内剪切移动保留 ID 和权限。剪切密码块后若删除已保存，原密码哈希已清除，再粘贴按仅自己可见恢复。
 - 作者源码也支持 `:::secret{#uuid}` 简写。块内正文可能提前结束容器时，自动加宽两端围栏。作者直接修改或删除围栏时不拦截、不弹窗。留在块外的文字会作为普通正文自动保存，按文档权限可见。
 - [ReaderTools.tsx](frontend/src/components/ReaderTools.tsx)、[DownloadButton.tsx](frontend/src/components/DownloadButton.tsx) 和 [exportDocuments.ts](frontend/src/components/exportDocuments.ts) 处理只读源码和导出。读者每次操作重新请求文档，作者导出编辑中的当前篇时保留草稿。

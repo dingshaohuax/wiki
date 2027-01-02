@@ -1,12 +1,13 @@
 import { Accessibility, defaultPreset, PointerActivationConstraints, PointerSensor } from '@dnd-kit/dom'
 import { DragDropProvider, DragOverlay, useDraggable, useDroppable, type DragEndEvent, type DragMoveEvent } from '@dnd-kit/react'
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import {
-  LuCopy, LuEllipsisVertical, LuEyeOff, LuFilePlus, LuFolder, LuFolderInput, LuGroup, LuLink2, LuLockKeyhole,
+  LuEyeOff, LuFilePlus, LuFiles, LuFolder, LuFolderInput, LuGroup, LuLink2, LuLockKeyhole,
   LuPencilLine, LuShield, LuTrash2, LuUngroup, LuUpload,
 } from 'react-icons/lu'
 import { permissionOf, type BookSection, type DocumentNode, type DocumentPlacement, type Permission } from '../../api/wiki'
 import { itemKey, type Move, type OutlineItem } from '../../pages/documentTree'
+import DocumentMenu from '../DocumentMenu'
 import { SidebarTree, type BranchBindings, type BranchEditor, type SidebarProps, type TreeState } from './index'
 
 type EditorProps = SidebarProps<DocumentNode> & TreeState & {
@@ -86,42 +87,41 @@ function PermissionIcon({ node }: { node: DocumentNode }) {
 }
 
 function BranchMenu({ node, navigation }: Pick<BranchProps, 'node' | 'navigation'>) {
-  const actionsId = useId()
   const disabled = navigation.disabled || navigation.moving
-  return <>
-    <button className="icon-btn" aria-label={node.title + '的操作'} popoverTarget={actionsId} disabled={disabled}>
-      <LuEllipsisVertical size={16} aria-hidden="true" />
+  const label = node.title + '的操作'
+  if ('documents' in node) return <DocumentMenu label={label} disabled={disabled}>
+    <button disabled={disabled} title="在分组中新建文档" onClick={() => navigation.onInsertInSection(node.id)}>
+      <LuFilePlus aria-hidden />新建
     </button>
-    <div id={actionsId} className="reader-menu" popover="auto" onClickCapture={e => e.currentTarget.hidePopover()}
-      onBeforeToggle={e => { if (e.newState === 'open' && !('documents' in node)) navigation.onOpenMenu(node.id) }}>
-      {'documents' in node ? <>
-        <button disabled={disabled} onClick={() => navigation.onInsertInSection(node.id)}><LuFilePlus aria-hidden="true" />新建文档</button>
-        <button disabled={disabled} onClick={() => navigation.onImportInSection(node.id)}><LuUpload aria-hidden="true" />导入文档</button>
-        <hr />
-        <button disabled={disabled} onClick={() => navigation.onRenameSection(node)}><LuPencilLine aria-hidden="true" />重命名</button>
-        <button disabled={disabled} onClick={() => navigation.onDissolveSection(node)}><LuUngroup aria-hidden="true" />解散分组</button>
-      </> : <>
-        <button disabled={disabled} onClick={() => navigation.onInsertChild(node.id)}><LuFilePlus aria-hidden="true" />插入子文档</button>
-        <button disabled={disabled} onClick={() => navigation.onImportChild(node.id)}><LuUpload aria-hidden="true" />导入子文档</button>
-        <button disabled={disabled} onClick={() => navigation.onDuplicate(node)}><LuCopy aria-hidden="true" />创建副本</button>
-        {!node.parentId && navigation.hasSections && <button disabled={disabled} onClick={() => navigation.onAssignSection(node)}>
-          <LuGroup aria-hidden="true" />移动到分组
-        </button>}
-        <button disabled={disabled || !!node.children.length}
-          title={node.children.length ? '请先移走子文档，再移动本文' : '移出手册或加入其他手册'}
-          onClick={() => navigation.onRequestPlacement(node)}><LuFolder aria-hidden="true" />移动文档</button>
-        <hr />
-        <button disabled={disabled} onClick={() => navigation.onRequestPermission(node)}><LuShield aria-hidden="true" />权限设置</button>
-        <button disabled={disabled} onClick={() => navigation.onRequestSlugChange(node)}><LuLink2 aria-hidden="true" />自定义 Slug</button>
-        {node.id === navigation.selectedId && navigation.onConvertAssets && <button disabled={disabled} onClick={navigation.onConvertAssets}
-          title="将引用其他文档的图片、音视频和附件改为跟随本文权限">
-          <LuFolderInput aria-hidden="true" />转存引用资源
-        </button>}
-        <hr />
-        <button disabled={disabled} className="danger" onClick={() => navigation.onRequestDelete(node)}><LuTrash2 aria-hidden="true" />删除文档</button>
-      </>}
-    </div>
-  </>
+    <button disabled={disabled} title="导入文档到此分组" onClick={() => navigation.onImportInSection(node.id)}>
+      <LuUpload aria-hidden />导入
+    </button>
+    <hr />
+    <button disabled={disabled} title="重命名分组" onClick={() => navigation.onRenameSection(node)}><LuPencilLine aria-hidden />重命名</button>
+    <button disabled={disabled} title="解散分组，保留文档" onClick={() => navigation.onDissolveSection(node)}><LuUngroup aria-hidden />解散分组</button>
+  </DocumentMenu>
+
+  return <DocumentMenu label={label} disabled={disabled} onOpen={() => navigation.onOpenMenu(node.id)}>
+    <button disabled={disabled} title="插入子文档" onClick={() => navigation.onInsertChild(node.id)}><LuFilePlus aria-hidden />插入</button>
+    <button disabled={disabled} title="导入子文档" onClick={() => navigation.onImportChild(node.id)}><LuUpload aria-hidden />导入</button>
+    <button disabled={disabled} title="创建副本" onClick={() => navigation.onDuplicate(node)}><LuFiles aria-hidden />副本</button>
+    <hr />
+    {!node.parentId && navigation.hasSections && <button disabled={disabled} title="移入或移出分组" onClick={() => navigation.onAssignSection(node)}>
+      <LuGroup aria-hidden />分组
+    </button>}
+    <button disabled={disabled || !!node.children.length}
+      title={node.children.length ? '请先移走子文档，再移动本文' : '移出手册或加入其他手册'}
+      onClick={() => navigation.onRequestPlacement(node)}><LuFolder aria-hidden />移动</button>
+    <button disabled={disabled} title="设置文档访问权限" onClick={() => navigation.onRequestPermission(node)}><LuShield aria-hidden />权限</button>
+    <button disabled={disabled} title="自定义链接路径（Slug）" onClick={() => navigation.onRequestSlugChange(node)}><LuLink2 aria-hidden />路径</button>
+    {node.id === navigation.selectedId && navigation.onConvertAssets && <button disabled={disabled} onClick={navigation.onConvertAssets}
+      title="将引用其他文档的图片、音视频和附件改为跟随本文权限">
+      <LuFolderInput aria-hidden />转存资源
+    </button>}
+    <hr />
+    <button disabled={disabled} className="danger" title={node.children.length ? '删除文档及其子文档' : '删除文档'}
+      onClick={() => navigation.onRequestDelete(node)}><LuTrash2 aria-hidden />删除</button>
+  </DocumentMenu>
 }
 
 function EditableBranch({ node, root, ancestors, render, navigation }: BranchProps) {

@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect
 import { Link, useBlocker, useLocation, useNavigate, useParams } from 'react-router'
 import { EditorDialog, insertCustomBlock, type EditorTheme } from '@dingshaohuax/md-editor'
 import {
-  LuArrowLeft, LuArrowRight, LuBookOpen, LuChevronDown, LuEllipsis, LuEyeOff, LuFilePlus2, LuFiles,
+  LuArrowLeft, LuArrowRight, LuBookOpen, LuChevronDown, LuEyeOff, LuFilePlus2, LuFiles,
   LuFolder, LuFolderInput, LuListPlus, LuPlus, LuTrash2,
 } from 'react-icons/lu'
 import { bookEndpoint, commentConfig, getLibrary, permissionOf, profileBooksURL, request, type Access, type Article, type Book, type BookSection, type DocumentNode, type DocumentSummary, type Permission, type Session } from '../api/wiki'
@@ -15,6 +15,7 @@ import { renderUploadError } from '../components/StorageNotice'
 import { richDraft, richSnapshot, type RichSnapshot } from '../components/richBlocks'
 import { duplicateContent } from '../components/duplicateDocument'
 import DocumentDialog, { type DocumentAction } from '../components/DocumentDialog'
+import DocumentMenu from '../components/DocumentMenu'
 import PlacementDialog from '../components/PlacementDialog'
 import SectionDialog, { type SectionAction } from '../components/SectionDialog'
 import { BookPermissionButton, DocumentPermissionButton, PermissionDialog, UnlockForm } from '../components/Permission'
@@ -937,15 +938,13 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
               <LuFolder /><span>{categoryName || '未分类'}</span><LuChevronDown />
             </button>
             <DocumentPermissionButton permission={permissionOf(current)} onClick={() => ask({ type: 'permission', target: current })} />
-            <button title="文档操作" aria-label="文档操作" popoverTarget="document-options"><LuEllipsis /></button>
-            <div id="document-options" className="reader-menu" popover="auto" onClickCapture={e => e.currentTarget.hidePopover()}
-              onBeforeToggle={e => { if (e.newState === 'open') checkAssetReferences(article.id) }}>
-              <button onClick={() => finishInput(() => void prepareDocument(current, 'placement'))}><LuFolder />移动文档</button>
-              <button onClick={() => finishInput(() => void prepareDocument(current, 'duplicate'))}><LuFiles />创建副本</button>
-              {hasReferencedAssets && <button onClick={() => finishInput(convertAssets)}><LuFolderInput />转存引用资源</button>}
+            <DocumentMenu standalone label="文档操作" onOpen={() => checkAssetReferences(article.id)}>
+              <button title="创建副本" onClick={() => finishInput(() => void prepareDocument(current, 'duplicate'))}><LuFiles aria-hidden />副本</button>
+              <button title="移动到其他分类或手册" onClick={() => finishInput(() => void prepareDocument(current, 'placement'))}><LuFolder aria-hidden />移动</button>
+              {hasReferencedAssets && <button title="转存引用其他文档的资源" onClick={() => finishInput(convertAssets)}><LuFolderInput aria-hidden />转存资源</button>}
               <hr />
-              <button className="danger" onClick={() => ask({ type: 'delete', node: current })}><LuTrash2 />删除文档</button>
-            </div>
+              <button className="danger" title="删除文档" onClick={() => ask({ type: 'delete', node: current })}><LuTrash2 aria-hidden />删除</button>
+            </DocumentMenu>
           </div> : <ReaderMeta article={article} voteButton={showComments ? voteButton : undefined} />}
           <div className="reader-body" hidden={source} data-empty={editing && !article.content}
             onCompositionStart={compositionStart} onCompositionEnd={() => {

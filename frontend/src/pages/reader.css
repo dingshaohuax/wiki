@@ -264,9 +264,37 @@ html:not([data-reader-booting]) #root:has(~ #initial-article) .reader-shell {
 .reader-book-category:is(:hover, :focus-visible) { color: var(--accent); }
 .reader-book .icon-btn { width: 100%; }
 .reader-book .reader-menu button { padding-inline: .75rem; white-space: nowrap; }
-.reader-chapter .reader-menu button:not(.danger) { color: inherit; }
-.reader-chapter .reader-menu button { min-height: 0; padding: .375rem .75rem; gap: 8px; border-radius: 4px; white-space: nowrap; }
-.reader-chapter .reader-menu svg { font-size: 15px; }
+.document-menu {
+  min-inline-size: 6rem;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  position-try-fallbacks: flip-block, --document-menu-center;
+}
+/* 横屏等上下空间都不够的场景，菜单在视口内居中并可滚动。 */
+@position-try --document-menu-center {
+  position-area: none;
+  inset: 0;
+  margin: auto;
+}
+.document-menu button {
+  min-height: 32px;
+  padding-inline: .625rem;
+  gap: 9px;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+.document-menu svg { font-size: 15px; }
+.document-menu hr { margin: 4px 6px; border: 0; border-top: 1px solid var(--line); }
+.document-menu button:focus-visible {
+  background: var(--playground-hover, #edf4ff);
+  box-shadow: inset 0 0 0 2px var(--playground-focus, var(--accent));
+}
+.document-menu .danger:is(:hover:enabled, :focus-visible) {
+  background: color-mix(in srgb, var(--playground-danger-text) 9%, var(--playground-surface));
+}
+@media (pointer: coarse) {
+  .document-menu button { min-height: 44px; }
+}
 .reader-shell .chapter-dialog, .chapter-dialog:is(.export-dialog, .block-dialog) {
   --vizel-primary: var(--accent);
   width: min(26rem, calc(100% - 2rem));
@@ -281,6 +309,7 @@ html:not([data-reader-booting]) #root:has(~ #initial-article) .reader-shell {
   overflow-wrap: anywhere;
 }
 .chapter-dialog::backdrop { background: #0005; }
+.chapter-dialog > .md-editor-dialog-header { justify-content: space-between; }
 .chapter-dialog .md-editor-dialog-form { gap: 14px; }
 .chapter-dialog :is(p, input, select) { font-size: 14px; line-height: 1.5; }
 .chapter-dialog :is(input, select) { min-width: 0; padding: 8px 12px; border: 1px solid var(--playground-control-border); background: var(--playground-surface); border-radius: 6px; }
@@ -294,7 +323,7 @@ html:not([data-reader-booting]) #root:has(~ #initial-article) .reader-shell {
   font-size: 14px; color: var(--muted); line-height: 1.65;
 }
 .export-dialog[open] { display: grid; gap: 4px; }
-.export-dialog .md-editor-dialog-header { margin-bottom: 4px; justify-content: space-between; }
+.export-dialog .md-editor-dialog-header { margin-bottom: 4px; }
 .export-dialog p { padding: 10px; }
 .export-option {
   display: flex; gap: 12px; align-items: center; padding: 12px 10px;

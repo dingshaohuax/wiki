@@ -27,15 +27,11 @@ export default function AssetCopyDialog({ counts, visibilityHints, deletedCount,
   const confirmLabel = convert ? '确认转存' : '复制'
   return <EditorDialog className="chapter-dialog" title={title} confirmLabel={confirmLabel}
     initialFocusRef={cancelButton} aria-describedby="asset-copy-hint"
+    headerStart={<button type="button" className="md-editor-dialog-button" ref={cancelButton}
+      aria-label={cancelLabel} title={cancelLabel} onClick={cancel}><LuX aria-hidden="true" /></button>}
     onConfirm={() => finish('copy')} onDismiss={cancel}>
-    {() => <>
-      <header className="md-editor-dialog-header">
-        <div className="md-editor-dialog-header-start">
-          <h2 className="md-editor-dialog-title">{title}</h2>
-        </div>
-        <button type="button" className="md-editor-dialog-button" ref={cancelButton}
-          aria-label={cancelLabel} title={cancelLabel} onClick={cancel}><LuX aria-hidden="true" /></button>
-      </header>
+    {({ header }) => <>
+      {header}
       <div>
         <div id="asset-copy-hint">
           <p>{convert ? `将为 ${summary} 生成本文专用的地址。` : `本次将复制 ${summary}。`}</p>
