@@ -5,7 +5,7 @@ import { LuCheck, LuChevronDown, LuEyeOff, LuInfo, LuLockKeyhole, LuSearch, LuUs
 import { request, type Article, type BlockUser, type DocumentBlock } from '../api/wiki'
 import { refreshArticle, secretBlock } from '../api/blocks'
 import type { RichEditor } from '../pages/readerNavigation'
-import { PasswordField, passwordError } from './Permission'
+import { PasswordField, passwordError, PermissionSegments } from './Permission'
 import './document-block.css'
 
 type BlockContext = {
@@ -114,22 +114,12 @@ function BlockSettings({ block, close, save }: {
       permission: mode, password: mode === 'password' ? password || block.password : undefined,
       users: mode === 'users' ? users : undefined,
     })}>
-    <div className="block-permissions" role="radiogroup" aria-label="加密块访问权限">
-      {(Object.keys(choices) as DocumentBlock['permission'][]).map(value => {
-        const { Icon, label } = choices[value]
-        return <label key={value}>
-          <input type="radio" name="block-permission" value={value} checked={mode === value}
-            ref={mode === value ? selected : undefined} onChange={() => setMode(value)} />
-          <Icon aria-hidden="true" />{label}
-        </label>
-      })}
-    </div>
-    <div className="block-settings">
-      <p role="status">{mode === 'hidden' && <LuEyeOff aria-hidden="true" />}{choices[mode].hint}</p>
+    <PermissionSegments name="block-permission" label="加密块访问权限" choices={choices}
+      choice={mode} onChange={setMode} selected={selected}>
       {mode === 'password' && <PasswordField value={password} onChange={setPassword} invalid={!!invalid} keep={keep} busy={false} />}
       {invalid && <p role="alert">{invalid}</p>}
       {mode === 'users' && <UserPicker selected={users} change={setUsers} />}
-    </div>
+    </PermissionSegments>
     <p className="chapter-hint"><LuInfo aria-hidden="true" />读者需先有本文的阅读权限。图片和附件沿用文档权限，有链接的文档读者可直接访问。</p>
   </EditorDialog>
 }

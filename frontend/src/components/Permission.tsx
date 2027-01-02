@@ -1,5 +1,6 @@
 import { EditorDialog } from '@dingshaohuax/md-editor'
-import { useRef, useState, type Ref } from 'react'
+import { useRef, useState, type ReactNode, type Ref } from 'react'
+import type { IconType } from 'react-icons'
 import { LuChevronDown, LuEye, LuEyeOff, LuGlobe, LuLockKeyhole } from 'react-icons/lu'
 import type { Permission } from '../api/wiki'
 import './permission.css'
@@ -52,6 +53,29 @@ export function PasswordField({ value, onChange, busy, invalid, keep, unlock }: 
   </div>
 }
 
+export function PermissionSegments<T extends string>({ name, label, choices, choice, onChange, selected, busy, children }: {
+  name: string; label: string; choices: Record<T, { Icon: IconType; label: string; hint: string }>
+  choice: T; onChange: (value: T) => void; selected: Ref<HTMLInputElement>; busy?: boolean; children?: ReactNode
+}) {
+  const { Icon, hint } = choices[choice]
+  return <>
+    <div className="permission-segments" role="radiogroup" aria-label={label}>
+      {(Object.keys(choices) as T[]).map(value => {
+        const { Icon, label } = choices[value]
+        return <label key={value}>
+          <input type="radio" name={name} value={value} checked={choice === value} disabled={busy}
+            ref={choice === value ? selected : undefined} onChange={() => onChange(value)} />
+          <Icon aria-hidden="true" />{label}
+        </label>
+      })}
+    </div>
+    <div className="permission-details">
+      <p role="status"><Icon aria-hidden="true" />{hint}</p>
+      {children}
+    </div>
+  </>
+}
+
 export function PermissionOptions({ choice, onChange, busy, inherited, selected, moving }: {
   choice: Permission; onChange: (value: Permission) => void; busy: boolean; inherited: boolean
   selected?: Ref<HTMLInputElement>; moving?: boolean
@@ -80,17 +104,27 @@ export function PermissionDialog({ scope, title, permission, inherited, nested, 
   const keep = permission === 'password'
   const invalid = setting && passwordError(password)
   const book = scope === 'book'
-  return <EditorDialog form className="chapter-dialog" title={scopes[scope] + '权限设置'} initialFocusRef={selected}
-    aria-describedby="permission-target" busy={busy} busyLabel="正在保存…" confirmLabel="保存"
+  const passwordField = setting && <>
+    <PasswordField value={password} onChange={setPassword} busy={busy} invalid={!!invalid} keep={keep} />
+    {invalid && <p role="alert">{invalid}</p>}
+  </>
+  return <EditorDialog form className={book ? 'chapter-dialog book-permission-dialog' : 'chapter-dialog'}
+    title={book ? `手册权限设置.${title}` : '文档权限设置'} initialFocusRef={selected}
+    aria-describedby={book ? undefined : 'permission-target'} busy={busy} busyLabel="正在保存…" confirmLabel="保存"
     confirmDisabled={!!invalid || (setting && !keep && !password)}
     onConfirm={() => onConfirm(choice, setting && password ? password : undefined)} onDismiss={onCancel}>
-    <p id="permission-target">{title}</p>
-    <PermissionOptions choice={choice} onChange={setChoice} busy={busy} inherited={!!inherited} selected={selected} />
-    {setting && <PasswordField value={password} onChange={setPassword} busy={busy} invalid={!!invalid} keep={keep} />}
-    {(invalid || error) && <p role="alert">{invalid || error}</p>}
-    {(inherited || nested || book) && <div className="chapter-hint">
+    {book ? <PermissionSegments name="permission" label="访问权限" choices={options}
+      choice={choice} onChange={setChoice} busy={busy} selected={selected}>
+      {passwordField}
+    </PermissionSegments> : <>
+      <p id="permission-target">{title}</p>
+      <PermissionOptions choice={choice} onChange={setChoice} busy={busy} inherited={!!inherited} selected={selected} />
+      {passwordField}
+    </>}
+    {!invalid && error && <p role="alert">{error}</p>}
+    {(inherited || nested) && <div className="chapter-hint">
       {inherited && <p>{inherited}</p>}
-      {(nested || book) && <p>{book ? '此设置适用于全书，各篇文档仍可单独设限。' : '下级文档继承此权限，并保留各自的设置。'}</p>}
+      {nested && <p>下级文档继承此权限，并保留各自的设置。</p>}
     </div>}
   </EditorDialog>
 }
