@@ -245,6 +245,13 @@ html:not([data-reader-booting]) #root:has(~ #initial-article) .reader-shell {
   gap: 7px;
 }
 .reader-book { gap: 13px; margin: 0 10px 24px; line-height: 1.42; font-size: 17px; }
+/* 按编辑权限预留按钮和滚动条的位置，切换读写时保持书名的起点和换行不变。 */
+.reader-chapters[data-can-edit] { scrollbar-gutter: stable; }
+.reader-chapters[data-can-edit] .reader-book {
+  display: grid;
+  grid-template-columns: auto 1fr repeat(2, 28px);
+  gap: 6px;
+}
 .reader-book > img { flex: none; width: 42px; height: 50px; border-radius: 5px; object-fit: cover; }
 .reader-book-info { min-width: 0; }
 .reader-book-category {
@@ -255,7 +262,7 @@ html:not([data-reader-booting]) #root:has(~ #initial-article) .reader-shell {
 .reader-book-category svg { flex: none; }
 .reader-book-category span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .reader-book-category:is(:hover, :focus-visible) { color: var(--accent); }
-.reader-book .icon-btn { margin-inline-start: auto; }
+.reader-book .icon-btn { width: 100%; }
 .reader-book .reader-menu button { padding-inline: .75rem; white-space: nowrap; }
 .reader-chapter .reader-menu button:not(.danger) { color: inherit; }
 .reader-chapter .reader-menu button { min-height: 0; padding: .375rem .75rem; gap: 8px; border-radius: 4px; white-space: nowrap; }

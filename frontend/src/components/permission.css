@@ -1,7 +1,3 @@
-.reader-book:has(.book-permission) { gap: 6px }
-.reader-book:has(.book-permission) .icon-btn { width: 28px }
-.reader-book .book-permission + .icon-btn { margin-inline-start: 0 }
-
 :is(.block-dialog, .book-permission-dialog) .md-editor-dialog-form { gap: 10px; }
 .permission-segments {
   display: flex;

@@ -856,7 +856,7 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
       {mobileOutline}
     </nav>}
     {panel && <button className="reader-backdrop" aria-label="关闭导航" tabIndex={-1} onClick={closePanel} />}
-    {book && <aside className="reader-chapters" id="reader-chapters" inert={panel === 'outline'}>
+    {book && <aside className="reader-chapters" id="reader-chapters" data-can-edit={canEdit || undefined} inert={panel === 'outline'}>
       <div className="reader-book">
         <img src={book.cover || '/covers/sea.svg'} data-svg={isSvgCover(book.cover)} alt="" />
         <div className="reader-book-info">
