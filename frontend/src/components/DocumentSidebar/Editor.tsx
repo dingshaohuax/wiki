@@ -98,7 +98,7 @@ function BranchMenu({ node, navigation }: Pick<BranchProps, 'node' | 'navigation
     </button>
     <hr />
     <button disabled={disabled} title="重命名分组" onClick={() => navigation.onRenameSection(node)}><LuPencilLine aria-hidden />重命名</button>
-    <button disabled={disabled} title="解散分组，保留文档" onClick={() => navigation.onDissolveSection(node)}><LuUngroup aria-hidden />解散分组</button>
+    <button disabled={disabled} title="解散分组，保留文档" onClick={() => navigation.onDissolveSection(node)}><LuUngroup aria-hidden />解散</button>
   </DocumentMenu>
 
   return <DocumentMenu label={label} disabled={disabled} onOpen={() => navigation.onOpenMenu(node.id)}>

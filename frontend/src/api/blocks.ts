@@ -89,7 +89,7 @@ export async function refreshArticle(article: Article, signal?: AbortSignal) {
   return next
 }
 
-// 读者主动查看源码或导出时重新核对权限。作者草稿和刚读取的其他章节直接使用。
+// 读者导出时重新核对权限。作者草稿和刚读取的其他章节直接使用。
 export async function visibleArticle(article: Article, signal?: AbortSignal, refresh = true): Promise<Article> {
   const source = refresh ? await refreshArticle(article, signal) : article
   const content = expandBlocks(source)

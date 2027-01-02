@@ -1,12 +1,12 @@
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent } from 'react'
 import { Link, useBlocker, useLocation, useNavigate, useParams } from 'react-router'
-import { EditorDialog, insertCustomBlock, type EditorTheme } from '@dingshaohuax/md-editor'
+import { EditorDialog, type EditorTheme } from '@dingshaohuax/md-editor'
 import {
   LuArrowLeft, LuArrowRight, LuBookOpen, LuChevronDown, LuEyeOff, LuFilePlus2, LuFiles,
   LuFolder, LuFolderInput, LuListPlus, LuPlus, LuTrash2,
 } from 'react-icons/lu'
 import { bookEndpoint, commentConfig, getLibrary, permissionOf, profileBooksURL, request, type Access, type Article, type Book, type BookSection, type DocumentNode, type DocumentSummary, type Permission, type Session } from '../api/wiki'
-import { checkBlockContent, secretBlock, withoutBlocks } from '../api/blocks'
+import { checkBlockContent, withoutBlocks } from '../api/blocks'
 import { DocumentEditor } from '../components/DocumentBlock'
 import { bookURL, documentURL } from '../api/paths'
 import { isSvgCover, uploadFile } from '../api/upload'
@@ -838,13 +838,12 @@ function DocumentReader({ username, path, standalone, categoryName: initialCateg
     heading={outline?.find(h => h.id === anchor)?.title} compact={!!standalone} />
 
   return <main className={book ? 'reader-shell' : 'reader-shell reader-standalone'} data-panel={panel} data-source={source || undefined}>
-    <ReaderTools canEdit={canEdit} mode={mode} article={articleForExport(current, article)} appearance={appearance} book={book} chapters={book && editing ? documents : undefined}
+    <ReaderTools canEdit={canEdit} mode={mode} article={articleForExport(current, article)} book={book} chapters={book && editing ? documents : undefined}
       restricted={(!!book && permissionOf(book) !== 'public') || pathToChapter.some(d => permissionOf(d) !== 'public')}
       canShare={book?.visible !== false && pathToChapter.every(d => d.visible)} disabled={locked || moving || showSkeleton} status={toolbarStatus}
       outlineOpen={panel === 'outline'} onToggleOutline={toggleOutline} mobileOutline={standalone && mobileOutline}
       error={failure?.message ?? (operation?.state === 'error' ? operation.message : undefined)}
       feedback={operation?.state === 'feedback' || operation?.state === 'saving' ? operation.message : ''}
-      onInsertBlock={() => finishInput(() => { if (instance.current) insertCustomBlock(instance.current, secretBlock.name) })}
       onMode={next => finishInput(() => void changeMode(next))} onSave={save} onImport={() => pickFile(null)} />
     {book && editing && <input hidden ref={importInput} type="file" accept=".md,.markdown,.zip" onChange={e => {
       const file = e.currentTarget.files?.[0]

@@ -88,7 +88,7 @@ test('新建和整块复制各有独立 ID，普通 Markdown 只转义独占一�
   assert.equal(blockPayload({ content: blockReference(a) }).content, '\\' + blockReference(a))
 })
 
-test('读者查看源码和导出重新读取完整文档，按最新权限展开正文，版本变化须刷新', async t => {
+test('读者导出时重新读取完整文档，按最新权限展开正文，版本变化须刷新', async t => {
   const reply = { ...draft, content: '开头\r\n' + container(b, ''), blocks: [{ id: b, permission: 'password', locked: true }] }
   const fetch = t.mock.method(globalThis, 'fetch', async url => {
     assert.equal(url, '/api/documents/8')

@@ -1,10 +1,9 @@
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  LuCheck, LuCodeXml, LuCopy, LuEllipsis, LuEye, LuLink2, LuList, LuLockKeyhole, LuPencil, LuSave, LuUpload,
+  LuCheck, LuCodeXml, LuCopy, LuEllipsis, LuEye, LuLink2, LuList, LuPencil, LuSave, LuUpload,
 } from 'react-icons/lu'
-import { EditorDialog, type EditorTheme } from '@dingshaohuax/md-editor'
-import { visibleArticle, withoutBlocks } from '../api/blocks'
+import { withoutBlocks } from '../api/blocks'
 import type { Article } from '../api/wiki'
 import { articleShareLink, type ArticleBook } from '../pages/articleMenu'
 import type { SaveState } from '../pages/useDocument'
@@ -15,8 +14,6 @@ import SaveStatus from './SaveStatus'
 import './article-link.css'
 
 export type Mode = 'read' | 'write' | 'source'
-
-const SourceEditor = lazy(() => import('./source'))
 
 type OutlineProps = {
   outlineOpen: boolean
@@ -35,8 +32,6 @@ type Props = OutlineProps & ExportOptions & {
   onMode: (mode: Mode) => void
   onSave: () => void
   onImport: () => void
-  onInsertBlock: () => void
-  appearance: EditorTheme
   feedback: string
 }
 
@@ -106,43 +101,17 @@ function ArticleCopyActions({ article, book, canShare = true, disabled }: {
   </>
 }
 
-function ViewSource({ article, appearance, disabled }: { article: Article; appearance: EditorTheme; disabled?: boolean }) {
-  const [snapshot, setSnapshot] = useState<Article>()
-  const [source, setSource] = useState<string>()
-  const [error, setError] = useState('')
-  const close = () => { setSnapshot(undefined); setSource(undefined); setError('') }
-  useEffect(() => {
-    if (!snapshot) return
-    const controller = new AbortController()
-    visibleArticle(snapshot, controller.signal).then(doc => {
-      if (!controller.signal.aborted) setSource(doc.content)
-    }).catch(e => { if (!controller.signal.aborted) setError(e.message) })
-    return () => controller.abort()
-  }, [snapshot])
-  return <>
-    <button aria-label="查看源码" title="查看源码" disabled={disabled} onClick={() => setSnapshot(article)}><LuCodeXml /></button>
-    {snapshot && createPortal(<EditorDialog className="chapter-dialog source-dialog" title="Markdown 源码（只读）"
-      confirmLabel="关闭" onDismiss={close} onConfirm={close}>
-      {error ? <p role="alert">{error}</p> : source === undefined ? <p role="status">正在读取正文…</p> :
-        <Suspense fallback={<div role="status">正在载入源码…</div>}>
-          <SourceEditor appearance={appearance} readOnly markdown={source} />
-        </Suspense>}
-    </EditorDialog>, document.body)}
-  </>
-}
-
-export function StandaloneTools({ article, book, restricted, appearance, mobileOutline, ...outline }: OutlineProps & {
-  article: Article; book?: ArticleBook; restricted: boolean; appearance: EditorTheme
+export function StandaloneTools({ article, book, restricted, mobileOutline, ...outline }: OutlineProps & {
+  article: Article; book?: ArticleBook; restricted: boolean
 }) {
   return <Toolbar showOutline {...outline}>
-    <ViewSource key={`source-${article.id}`} article={article} appearance={appearance} />
     <ArticleCopyActions key={article.id} article={article} book={book} />
     <DownloadButton article={article} restricted={restricted} refresh />
     {mobileOutline}
   </Toolbar>
 }
 
-export default function ReaderTools({ canEdit, mode, article, book, chapters, restricted, canShare, disabled, status, error, onMode, onSave, onImport, onInsertBlock, appearance,
+export default function ReaderTools({ canEdit, mode, article, book, chapters, restricted, canShare, disabled, status, error, onMode, onSave, onImport,
   outlineOpen, onToggleOutline, mobileOutline, feedback }: Props) {
   const [compact, setCompact] = useState(false)
   useEffect(() => {
@@ -164,9 +133,6 @@ export default function ReaderTools({ canEdit, mode, article, book, chapters, re
   const editActions = editing && <>
     <button aria-label="保存" title="保存" aria-keyshortcuts="Control+S Meta+S"
       disabled={disabled || saveDisabled || !article} onClick={onSave}><LuSave />{collapsed && '保存'}</button>
-    {!source && <button aria-label="插入加密块" title="插入加密块" disabled={disabled || !article} onClick={onInsertBlock}>
-      <LuLockKeyhole />{collapsed && '插入加密块'}
-    </button>}
     <button aria-label={switcher} title={switcher} aria-pressed={source}
       disabled={disabled || !article} onClick={() => onMode(source ? 'write' : 'source')}>
       <LuCodeXml />{collapsed && switcher}
@@ -180,7 +146,6 @@ export default function ReaderTools({ canEdit, mode, article, book, chapters, re
     {(editing || status || error || feedback) &&
       <SaveStatus key={article?.id} status={status} error={error} feedback={feedback} />}
     {!collapsed && editActions}
-    {!editing && article && <ViewSource key={`source-${article.id}`} article={article} appearance={appearance} disabled={disabled} />}
     {article && <ArticleCopyActions key={`copy-${article.id}`} article={article} book={book} canShare={canShare} disabled={disabled} />}
     {!collapsed && download}
     {canEdit && <button aria-label={change} title={change} disabled={disabled} onClick={() => onMode(editing ? 'read' : 'write')}>

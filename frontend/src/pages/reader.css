@@ -731,21 +731,3 @@ body:has(.reader-standalone) #initial-reader :is(.reader-chapters, .reader-mobil
   .reader-standalone .reader-mobile button { flex-shrink: 1; }
   .reader-standalone .reader-mobile [aria-expanded=true] > svg:last-child { transform: rotate(180deg); }
 }
-
-.chapter-dialog.source-dialog {
-  width: min(58rem, calc(100% - 2rem));
-  color: var(--ink);
-  background: var(--playground-surface);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 12px 16px 16px;
-}
-.source-dialog .wiki-source-editor {
-  --md-editor-padding-inline: 12px;
-  --reader-top: 0px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  max-height: 65dvh;
-  overflow: auto;
-}
-.source-dialog .wiki-source-editor .cm-editor { min-height: min(12rem, 40dvh); }

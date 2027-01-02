@@ -15,7 +15,6 @@ export default function DocumentDialog({ action, base, busy, error, onConfirm, o
   const { node, type } = action
   const deleting = type === 'delete'
   const nested = node.children.length > 0
-  const confirmLabel = deleting ? (nested ? '一起删除' : '确认删除') : '保存'
   const input = useRef<HTMLInputElement>(null)
   const cancel = useRef<HTMLButtonElement>(null)
   const [value, setValue] = useState(node.slug ?? '')
@@ -59,13 +58,10 @@ export default function DocumentDialog({ action, base, busy, error, onConfirm, o
 
   return <EditorDialog form className="chapter-dialog" title={deleting ? '删除文档' : node.title}
     aria-describedby="chapter-hint" busy={busy} busyLabel={deleting ? '正在删除…' : '正在保存…'}
-    confirmLabel={confirmLabel} destructive={deleting}
+    confirmLabel={deleting ? undefined : '保存'} destructive={deleting}
     onConfirm={() => onConfirm(slug)} onDismiss={onCancel} cancelRef={cancel}
     initialFocusRef={type === 'slug' ? input : cancel}>
-    {deleting ? <div id="chapter-hint">
-      <p>{nested ? '当前文档下存在子文档，是否一起删除？' : `确定删除「${node.title}」吗？`}</p>
-      <p className="chapter-hint">{nested ? `删除后，「${node.title}」及其全部子文档无法恢复。` : '删除后无法恢复。'}</p>
-    </div> : <>
+    {deleting ? <p id="chapter-hint">要永久删除「{node.title}」{nested && '及所有子文档'}吗？</p> : <>
       <input ref={input} type="text" value={value} placeholder="例如 getting-started"
         autoComplete="off" autoCapitalize="none" spellCheck={false} disabled={busy}
         aria-label="Slug" aria-describedby="chapter-hint" aria-invalid={!!error}

@@ -118,7 +118,7 @@ export default function ArticleReader({ id, root, appearance, session }: Props) 
   const mobileOutline = <MobileOutline open={panel === 'outline'} onToggle={toggleOutline}
     heading={outline?.find(h => h.id === anchor)?.title} compact={standalone} />
   return <main className={tree ? 'reader-shell' : 'reader-shell reader-standalone'} data-panel={panel}>
-    {article && <StandaloneTools appearance={appearance} article={article} book={view.book} restricted={!view.public} outlineOpen={panel === 'outline'}
+    {article && <StandaloneTools article={article} book={view.book} restricted={!view.public} outlineOpen={panel === 'outline'}
       onToggleOutline={toggleOutline} mobileOutline={standalone && mobileOutline} />}
     {!standalone && <nav className="reader-mobile" aria-label="移动端导航">
       {tree && <MobileChapters open={panel === 'chapters'} setPanel={setPanel} />}
